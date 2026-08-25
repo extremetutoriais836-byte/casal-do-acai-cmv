@@ -54,7 +54,7 @@ export default function FichaTecnicaPage() {
     <>
       <PageTitulo
         titulo="Ficha técnica"
-        subtitulo="O que vai em cada copo, quanto custa cada ingrediente e quanto ele pesa no custo total."
+        subtitulo="O que vai em cada copo e quanto custa cada ingrediente. São só os ingredientes: a taxa de entrega e os custos fixos não estão aqui."
       />
 
       {carregando ? (
@@ -109,7 +109,7 @@ export default function FichaTecnicaPage() {
                   <span className="shrink-0 text-right">
                     <span className="block font-extrabold text-brand-deep">{brl(cmv)}</span>
                     <span className="block text-[11px] text-muted">
-                      {cmvPct != null ? `${pct(cmvPct)} do preço` : "custo do copo"}
+                      {cmvPct != null ? `${pct(cmvPct)} do preço (sem a taxa)` : "custo do copo"}
                     </span>
                   </span>
 
