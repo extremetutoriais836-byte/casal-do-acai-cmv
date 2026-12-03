@@ -399,10 +399,17 @@ export function simularDesconto(r: ResultadoCopo, descontoPct: number): Resultad
 }
 
 /* ------------------------------------------------------------------ *
- *  Faixas de CMV (config_app) — usado pelo selo de cada copo
+ *  Faixas de CMV por tamanho de copo (chave `faixas_cmv` de config_app).
+ *
+ *  A v1 usava estas faixas como semáforo: custo até R$ 4,50 no copo de
+ *  300 ml era "ideal", acima de R$ 6,00 era "acima do teto". O selo saiu
+ *  do app porque o instrumento era errado — uma faixa fixa em reais não
+ *  sabe por quanto a loja vende nem quanto ela gasta, então acusava
+ *  problema em quem vendia caro e silenciava em quem vendia barato.
+ *  Quem responde isso agora é a sobra e o piso, que olham o preço.
+ *
+ *  O tipo fica porque a chave continua no banco e lib/config.ts a lê.
  * ------------------------------------------------------------------ */
-
-export type FaixaStatus = "ideal" | "atencao" | "acima" | null;
 
 export interface FaixaCmv {
   tamanho: string;
@@ -410,63 +417,4 @@ export interface FaixaCmv {
   teto: number;
 }
 
-export function faixaStatus(cmv: number, faixa: FaixaCmv | undefined | null): FaixaStatus {
-  if (!faixa) return null;
-  if (cmv <= faixa.ideal) return "ideal";
-  if (cmv <= faixa.teto) return "atencao";
-  return "acima";
-}
 
-/** Acha a faixa cujo "tamanho" aparece no nome do copo (ex.: "Copo 300 ml"). */
-export function faixaDoCopo(nomeCopo: string, faixas: FaixaCmv[]): FaixaCmv | undefined {
-  const nome = nomeCopo.toLowerCase();
-  return faixas.find((f) => nome.includes(f.tamanho.toLowerCase()));
-}
-
-/* ================================================================== *
- *  LEGADO — motor v1, ainda usado pelo /dashboard antigo.
- *  Sai na fase 6, quando o dashboard passa a usar calcularCopo().
- *  Não usar em código novo.
- * ================================================================== */
-
-export interface ParamsLucro {
-  cmv: number;
-  precoVenda: number;
-  modelo: ModeloEntrega;
-  taxaPlataforma?: number;
-  metaLucro?: number;
-  taxaPropria?: number;
-}
-
-export interface ResultadoLucro {
-  taxa: number;
-  comissao: number;
-  valorLiquido: number;
-  lucroReal: number;
-  precoEquilibrio: number;
-  precoIdeal: number;
-  margemPct: number | null;
-}
-
-/** @deprecated use calcularCopo() */
-export function calcularLucro({
-  cmv,
-  precoVenda,
-  modelo,
-  taxaPlataforma = TAXA_PLATAFORMA_PADRAO,
-  metaLucro = META_LUCRO_PADRAO,
-  taxaPropria = TAXA_PROPRIA,
-}: ParamsLucro): ResultadoLucro {
-  const taxa = modelo === "propria" ? taxaPropria : taxaPlataforma;
-  const fator = 1 - taxa / 100;
-  const valorLiquido = precoVenda * fator;
-  return {
-    taxa,
-    comissao: precoVenda - valorLiquido,
-    valorLiquido,
-    lucroReal: valorLiquido - cmv,
-    precoEquilibrio: fator > 0 ? cmv / fator : NaN,
-    precoIdeal: fator > 0 ? (cmv + metaLucro) / fator : NaN,
-    margemPct: precoVenda > 0 ? ((valorLiquido - cmv) / precoVenda) * 100 : null,
-  };
-}
