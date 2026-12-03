@@ -33,11 +33,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
     const admin = getSupabaseAdmin();
     const [cobranca, { data: r }] = await Promise.all([
       lerConfigCobranca(admin),
-      admin.from("restaurantes").select("acesso, bloqueado").eq("id", user.id).maybeSingle(),
+      admin.from("restaurantes").select("acesso, acesso_ate, bloqueado").eq("id", user.id).maybeSingle(),
     ]);
     if (!r || !temAcesso(r, cobranca)) {
       return NextResponse.json(
-        { erro: "Os bônus fazem parte da compra. Libere o acesso para baixar." },
+        { erro: "Os bônus fazem parte da assinatura. Assine ou renove para baixar." },
         { status: 403 }
       );
     }

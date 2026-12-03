@@ -94,11 +94,20 @@ export function interpretarEvento(corpo: unknown): EventoAsaas | null {
 }
 
 /**
- * Evento atrasado não pode desfazer um estorno. Se a cobrança já está
- * estornada e chega um "confirmado" velho, ele só é registrado.
+ * Cada pagamento estende a assinatura UMA vez. Por isso:
+ *   - cartão manda PAYMENT_CONFIRMED e, dias depois, PAYMENT_RECEIVED para a
+ *     MESMA cobrança. Se ela já estava paga, o segundo aviso só registra —
+ *     senão um pagamento valeria dois meses.
+ *   - evento atrasado não desfaz um estorno: cobrança já estornada que
+ *     recebe um "confirmado" velho só registra.
+ *   - estorno de cobrança que nunca foi paga não tira mês nenhum.
  */
 export function decidirAcao(statusAtualDaCompra: string | null, ev: EventoAsaas): AcaoEvento {
-  if (ev.acao === "liberar" && statusAtualDaCompra && STATUS_DESFEITOS.has(statusAtualDaCompra)) {
+  const atual = statusAtualDaCompra ?? "";
+  if (ev.acao === "liberar" && (STATUS_PAGOS.has(atual) || STATUS_DESFEITOS.has(atual))) {
+    return "registrar";
+  }
+  if (ev.acao === "revogar" && atual && !STATUS_PAGOS.has(atual)) {
     return "registrar";
   }
   return ev.acao;

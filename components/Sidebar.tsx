@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Check, ClipboardList, Gift, LogOut, PlayCircle, ShieldCheck } from "lucide-react";
+import { CalendarCheck2, Check, ClipboardList, Gift, LogOut, PlayCircle, ShieldCheck } from "lucide-react";
+import { dataBR } from "@/lib/format";
 import { supabase } from "@/lib/supabase";
 import { Logo } from "./Logo";
 import { NAV_ITENS, type NavItem } from "./nav";
@@ -39,7 +40,7 @@ export function Sidebar({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { contadores, abrirTutorial, restaurante } = useApp();
+  const { contadores, abrirTutorial, restaurante, config } = useApp();
 
   const feitas = NAV_ITENS.filter(
     (i) => i.requer && etapaConcluida(i, contadores, restaurante)
@@ -154,6 +155,33 @@ export function Sidebar({
               <span className="block truncate text-xs text-muted">Guia do iFood e e-books</span>
             </span>
           </Link>
+          {config.cobrancaAtiva && (
+            <Link
+              href="/assinatura"
+              onClick={onNavigate}
+              className={`group flex items-center gap-3 rounded-xl px-3 py-2.5 transition-colors ${
+                pathname === "/assinatura" ? "bg-brand/10 text-brand-deep" : "text-ink hover:bg-line/50"
+              }`}
+            >
+              <span
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                  pathname === "/assinatura" ? "bg-brand text-white" : "bg-line/70 text-muted group-hover:bg-line"
+                }`}
+              >
+                <CalendarCheck2 size={16} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-semibold">Minha assinatura</span>
+                <span className="block truncate text-xs text-muted">
+                  {restaurante?.acesso === "liberado"
+                    ? "Cortesia, sem prazo"
+                    : restaurante?.acesso_ate
+                      ? `Válida até ${dataBR(restaurante.acesso_ate)}`
+                      : "Assinar"}
+                </span>
+              </span>
+            </Link>
+          )}
         </div>
 
         {mostrarAdmin && (

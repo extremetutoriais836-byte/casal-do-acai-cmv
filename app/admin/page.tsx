@@ -17,6 +17,8 @@ interface RestauranteAdmin {
   onboarding_ok: boolean;
   bloqueado: boolean;
   acesso: string;
+  acesso_ate: string | null;
+  assinatura_valida: boolean;
   created_at: string;
   fichas: number;
 }
@@ -55,7 +57,8 @@ export default function AdminPage() {
 
   const [statusCobranca, setStatusCobranca] = useState<StatusCobranca | null>(null);
   const [cobrancaAtiva, setCobrancaAtiva] = useState(false);
-  const [preco, setPreco] = useState("");
+  const [precoPrimeiro, setPrecoPrimeiro] = useState("");
+  const [precoRenovacao, setPrecoRenovacao] = useState("");
   const [msgCobranca, setMsgCobranca] = useState<string | null>(null);
 
   async function carregar() {
@@ -83,8 +86,10 @@ export default function AdminPage() {
       const ml = map.get("meta_lucro_padrao");
       if (ml != null) setMeta(String(ml));
       setCobrancaAtiva(map.get("cobranca_ativa") === true);
-      const pr = map.get("preco_acesso");
-      setPreco(typeof pr === "number" ? String(pr).replace(".", ",") : "");
+      const p1 = map.get("preco_primeiro_mes");
+      const p2 = map.get("preco_renovacao");
+      setPrecoPrimeiro(p1 != null ? String(p1).replace(".", ",") : "");
+      setPrecoRenovacao(p2 != null ? String(p2).replace(".", ",") : "");
     }
     setCarregando(false);
   }
@@ -151,27 +156,41 @@ export default function AdminPage() {
 
   async function gravarCobranca(ativa: boolean) {
     setMsgCobranca(null);
-    const valor = Number(preco.replace(/\./g, "").replace(",", "."));
-    if (!(valor > 0)) {
-      setMsgCobranca("Defina um preço maior que zero.");
+    const num = (v: string) => Number(v.replace(/\./g, "").replace(",", "."));
+    const p1 = num(precoPrimeiro);
+    const p2 = num(precoRenovacao);
+    if (!(p1 > 0) || !(p2 > 0)) {
+      setMsgCobranca("Defina os dois preços, maiores que zero.");
       return;
     }
-    const r1 = await fetch("/api/admin/config", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ chave: "preco_acesso", valor }),
-    });
-    const r2 = await fetch("/api/admin/config", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ chave: "cobranca_ativa", valor: ativa }),
-    });
-    if (r1.ok && r2.ok) {
+    const gravar = (chave: string, valor: unknown) =>
+      fetch("/api/admin/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ chave, valor }),
+      });
+    const rs = await Promise.all([
+      gravar("preco_primeiro_mes", p1),
+      gravar("preco_renovacao", p2),
+      gravar("cobranca_ativa", ativa),
+    ]);
+    if (rs.every((r) => r.ok)) {
       setCobrancaAtiva(ativa);
-      setMsgCobranca(ativa ? "Cobrança ligada. Contas novas agora pagam para entrar." : "Salvo. A cobrança está desligada.");
+      setMsgCobranca(
+        ativa ? "Cobrança ligada. Contas novas agora assinam para entrar." : "Salvo. A cobrança está desligada."
+      );
     } else {
       setMsgCobranca("Falha ao salvar.");
     }
+  }
+
+  async function maisUmMes(r: RestauranteAdmin) {
+    await fetch("/api/admin", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ restauranteId: r.id, maisUmMes: true }),
+    });
+    await carregar();
   }
 
   async function mudarAcesso(r: RestauranteAdmin) {
@@ -252,10 +271,11 @@ export default function AdminPage() {
 
       {/* Venda do acesso */}
       <Card className="mb-8">
-        <h2 className="text-sm font-bold text-ink">Venda do acesso (Asaas)</h2>
+        <h2 className="text-sm font-bold text-ink">Assinatura (Asaas)</h2>
         <p className="mt-1 text-xs text-muted">
-          Desligada, todo mundo que cria conta entra. Ligada, conta NOVA paga para entrar; quem já
-          tinha conta continua com acesso.
+          Desligada, todo mundo que cria conta entra. Ligada, conta NOVA assina para entrar: o
+          primeiro mês por um preço, cada renovação de 1 mês por outro. Quem já tinha conta antes
+          de ligar fica como cortesia, sem prazo.
         </p>
 
         {statusCobranca && (
@@ -274,18 +294,28 @@ export default function AdminPage() {
 
         <div className="mt-4 flex flex-wrap items-end gap-3">
           <label>
-            <Rotulo ajuda="Pagamento único, em reais">Preço do acesso</Rotulo>
+            <Rotulo ajuda="1ª compra = 1 mês">Primeiro mês (R$)</Rotulo>
             <Input
               inputMode="decimal"
-              className="w-36"
-              value={preco}
-              onChange={(e) => setPreco(e.target.value)}
-              placeholder="Ex: 97,00"
+              className="w-32"
+              value={precoPrimeiro}
+              onChange={(e) => setPrecoPrimeiro(e.target.value)}
+              placeholder="49,90"
+            />
+          </label>
+          <label>
+            <Rotulo ajuda="Cada mês a mais">Renovação (R$)</Rotulo>
+            <Input
+              inputMode="decimal"
+              className="w-32"
+              value={precoRenovacao}
+              onChange={(e) => setPrecoRenovacao(e.target.value)}
+              placeholder="19,90"
             />
           </label>
           {cobrancaAtiva ? (
             <>
-              <Botao onClick={() => gravarCobranca(true)}>Salvar preço</Botao>
+              <Botao onClick={() => gravarCobranca(true)}>Salvar preços</Botao>
               <Botao variante="secundario" onClick={() => gravarCobranca(false)}>
                 Desligar cobrança
               </Botao>
@@ -299,7 +329,7 @@ export default function AdminPage() {
                 Ligar cobrança
               </Botao>
               <Botao variante="secundario" onClick={() => gravarCobranca(false)}>
-                Só salvar o preço
+                Só salvar os preços
               </Botao>
             </>
           )}
@@ -465,17 +495,25 @@ export default function AdminPage() {
                   <td className="px-4 py-3 text-center">{r.onboarding_ok ? "✓" : "—"}</td>
                   <td className="px-4 py-3 text-center font-semibold text-brand-deep">{r.fichas}</td>
                   <td className="px-4 py-3 text-center">
-                    <button
-                      onClick={() => mudarAcesso(r)}
-                      title={r.acesso === "liberado" ? "Tirar o acesso" : "Liberar à mão (ex.: pagou por fora)"}
-                      className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${
-                        r.acesso === "liberado"
-                          ? "bg-profit-soft text-profit hover:opacity-80"
-                          : "bg-warn-soft text-warn hover:opacity-80"
-                      }`}
-                    >
-                      {r.acesso === "liberado" ? "liberado" : "pendente · liberar"}
-                    </button>
+                    <SeloAcesso r={r} />
+                    <div className="mt-1 flex justify-center gap-1">
+                      <button
+                        onClick={() => mudarAcesso(r)}
+                        title={r.acesso === "liberado" ? "Tirar a cortesia" : "Dar cortesia sem prazo"}
+                        className="rounded px-1.5 py-0.5 text-[10px] font-semibold text-muted ring-1 ring-line hover:text-brand"
+                      >
+                        {r.acesso === "liberado" ? "tirar cortesia" : "cortesia"}
+                      </button>
+                      {r.acesso !== "liberado" && (
+                        <button
+                          onClick={() => maisUmMes(r)}
+                          title="Somar 1 mês (ex.: pagou por fora do app)"
+                          className="rounded px-1.5 py-0.5 text-[10px] font-semibold text-muted ring-1 ring-line hover:text-brand"
+                        >
+                          +1 mês
+                        </button>
+                      )}
+                    </div>
                   </td>
                   <td className="px-4 py-3 text-right">
                     <button
@@ -504,6 +542,21 @@ export default function AdminPage() {
         </div>
       )}
     </div>
+  );
+}
+
+function SeloAcesso({ r }: { r: RestauranteAdmin }) {
+  if (r.acesso === "liberado") {
+    return <span className="rounded-full bg-profit-soft px-2.5 py-1 text-[11px] font-semibold text-profit">cortesia</span>;
+  }
+  if (!r.acesso_ate) {
+    return <span className="rounded-full bg-warn-soft px-2.5 py-1 text-[11px] font-semibold text-warn">sem assinatura</span>;
+  }
+  const data = new Date(r.acesso_ate).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
+  return r.assinatura_valida ? (
+    <span className="rounded-full bg-profit-soft px-2.5 py-1 text-[11px] font-semibold text-profit">até {data}</span>
+  ) : (
+    <span className="rounded-full bg-loss-soft px-2.5 py-1 text-[11px] font-semibold text-loss">venceu {data}</span>
   );
 }
 

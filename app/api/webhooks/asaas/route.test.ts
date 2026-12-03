@@ -68,89 +68,111 @@ function evento(ev: string, idEvento: string, status: string, extra: Linha = {})
 }
 
 const conta = () => db.restaurantes.find((r) => r.id === CONTA)!;
+const DIA = 86_400_000;
+/** Dias de validade a partir de agora (arredondado). */
+const diasDeValidade = () =>
+  conta().acesso_ate ? Math.round((new Date(String(conta().acesso_ate)).getTime() - Date.now()) / DIA) + 0 : null; // + 0: troca -0 por 0
 
 beforeEach(() => {
   process.env.ASAAS_WEBHOOK_TOKEN = TOKEN;
   db = {
-    restaurantes: [{ id: CONTA, acesso: "pendente" }],
+    restaurantes: [{ id: CONTA, acesso: "pendente", acesso_ate: null }],
     compras: [{ restaurante_id: CONTA, asaas_payment_id: "pay_1", status: "PENDING" }],
     eventos_webhook: [],
   };
 });
 
-describe("webhook do Asaas", () => {
+describe("webhook do Asaas — assinatura mensal", () => {
   it("sem token: 401 e nada muda", async () => {
     const r = await POST(req(evento("PAYMENT_CONFIRMED", "e1", "CONFIRMED"), null));
     expect(r.status).toBe(401);
-    expect(conta().acesso).toBe("pendente");
+    expect(conta().acesso_ate).toBeNull();
   });
 
   it("token errado: 401 e nada muda", async () => {
     const r = await POST(req(evento("PAYMENT_CONFIRMED", "e1", "CONFIRMED"), "outro-token-de-mesmo-tam"));
     expect(r.status).toBe(401);
-    expect(conta().acesso).toBe("pendente");
+    expect(conta().acesso_ate).toBeNull();
   });
 
   it("sem ASAAS_WEBHOOK_TOKEN configurado: 503, nunca aceita", async () => {
     delete process.env.ASAAS_WEBHOOK_TOKEN;
     const r = await POST(req(evento("PAYMENT_CONFIRMED", "e1", "CONFIRMED")));
     expect(r.status).toBe(503);
-    expect(conta().acesso).toBe("pendente");
+    expect(conta().acesso_ate).toBeNull();
   });
 
-  it("pagamento confirmado libera e registra o evento", async () => {
+  it("primeiro pagamento: 1 mês de validade, a partir de agora", async () => {
     const r = await POST(req(evento("PAYMENT_CONFIRMED", "e1", "CONFIRMED")));
     expect(r.status).toBe(200);
-    expect(conta().acesso).toBe("liberado");
-    expect(conta().acesso_liberado_em).toBeTruthy();
+    expect(diasDeValidade()).toBeGreaterThanOrEqual(28);
+    expect(diasDeValidade()).toBeLessThanOrEqual(31);
+    expect(conta().acesso).toBe("pendente"); // assinante não vira cortesia
     expect(db.compras[0].status).toBe("CONFIRMED");
     expect(db.eventos_webhook.map((e) => e.event_id)).toContain("e1");
   });
 
-  it("evento repetido não faz nada de novo", async () => {
+  it("cartão avisa duas vezes (confirmado + recebido): estende UMA vez", async () => {
     await POST(req(evento("PAYMENT_CONFIRMED", "e1", "CONFIRMED")));
-    const primeiro = conta().acesso_liberado_em;
-    const r = await POST(req(evento("PAYMENT_CONFIRMED", "e1", "CONFIRMED")));
-    expect(await r.json()).toMatchObject({ duplicado: true });
-    expect(conta().acesso_liberado_em).toBe(primeiro);
+    const depoisDoPrimeiro = conta().acesso_ate;
+    await POST(req(evento("PAYMENT_RECEIVED", "e2", "RECEIVED")));
+    expect(conta().acesso_ate).toBe(depoisDoPrimeiro);
+    expect(db.compras[0].status).toBe("RECEIVED");
   });
 
-  it("estorno revoga", async () => {
+  it("evento repetido não faz nada de novo", async () => {
+    await POST(req(evento("PAYMENT_CONFIRMED", "e1", "CONFIRMED")));
+    const antes = conta().acesso_ate;
+    const r = await POST(req(evento("PAYMENT_CONFIRMED", "e1", "CONFIRMED")));
+    expect(await r.json()).toMatchObject({ duplicado: true });
+    expect(conta().acesso_ate).toBe(antes);
+  });
+
+  it("renovar antes de vencer soma ao vencimento (não perde dias)", async () => {
+    conta().acesso_ate = new Date(Date.now() + 10 * DIA).toISOString();
+    db.compras.push({ restaurante_id: CONTA, asaas_payment_id: "pay_2", status: "PENDING" });
+    await POST(req({ ...evento("PAYMENT_RECEIVED", "e9", "RECEIVED"), payment: { ...evento("x", "x", "RECEIVED").payment, id: "pay_2" } }));
+    expect(diasDeValidade()).toBeGreaterThanOrEqual(10 + 28);
+    expect(diasDeValidade()).toBeLessThanOrEqual(10 + 31);
+  });
+
+  it("estorno tira o mês de volta", async () => {
     await POST(req(evento("PAYMENT_CONFIRMED", "e1", "CONFIRMED")));
     await POST(req(evento("PAYMENT_REFUNDED", "e2", "REFUNDED")));
-    expect(conta().acesso).toBe("pendente");
+    expect(diasDeValidade()).toBe(0);
     expect(db.compras[0].status).toBe("REFUNDED");
+  });
+
+  it("estorno de um mês mantém o outro mês pago", async () => {
+    conta().acesso_ate = new Date(Date.now() + 45 * DIA).toISOString(); // ~1,5 mês pago
+    db.compras[0].status = "RECEIVED";
+    await POST(req(evento("PAYMENT_REFUNDED", "e2", "REFUNDED")));
+    expect(diasDeValidade()).toBeGreaterThanOrEqual(14);
+    expect(diasDeValidade()).toBeLessThanOrEqual(17);
   });
 
   it("confirmado atrasado não desfaz o estorno", async () => {
     await POST(req(evento("PAYMENT_CONFIRMED", "e1", "CONFIRMED")));
     await POST(req(evento("PAYMENT_REFUNDED", "e2", "REFUNDED")));
     await POST(req(evento("PAYMENT_RECEIVED", "e3", "RECEIVED")));
-    expect(conta().acesso).toBe("pendente");
+    expect(diasDeValidade()).toBe(0);
     expect(db.compras[0].status).toBe("REFUNDED");
   });
 
-  it("estorno de uma cobrança não tira quem tem outra paga", async () => {
-    db.compras.push({ restaurante_id: CONTA, asaas_payment_id: "pay_2", status: "RECEIVED" });
-    conta().acesso = "liberado";
-    await POST(req(evento("PAYMENT_REFUNDED", "e2", "REFUNDED")));
-    expect(conta().acesso).toBe("liberado");
-  });
-
-  it("cobrança sem compra local, mas com a conta na referência, ainda libera", async () => {
+  it("cobrança sem compra local, mas com a conta na referência, ainda estende", async () => {
     db.compras = [];
     await POST(req(evento("PAYMENT_RECEIVED", "e1", "RECEIVED")));
-    expect(conta().acesso).toBe("liberado");
+    expect(diasDeValidade()).toBeGreaterThanOrEqual(28);
     expect(db.compras).toHaveLength(1);
   });
 
-  it("referência de conta que não existe não libera ninguém", async () => {
+  it("referência de conta que não existe não estende ninguém", async () => {
     db.compras = [];
     const r = await POST(req(evento("PAYMENT_RECEIVED", "e1", "RECEIVED", {
       externalReference: "11111111-2222-3333-4444-555555555555",
     })));
     expect(r.status).toBe(200);
-    expect(conta().acesso).toBe("pendente");
+    expect(conta().acesso_ate).toBeNull();
     expect(db.compras).toHaveLength(0);
   });
 

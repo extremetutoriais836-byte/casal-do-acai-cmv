@@ -1,12 +1,17 @@
 import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
-import { decidirAcao, interpretarEvento, STATUS_PAGOS, tokenConfere } from "@/lib/asaas";
+import { decidirAcao, interpretarEvento, tokenConfere } from "@/lib/asaas";
+import { estenderUmMes, reduzirUmMes } from "@/lib/acesso";
 
 /**
  * POST /api/webhooks/asaas — o Asaas avisa aqui quando uma cobrança muda.
  *
  * Configure no painel do Asaas (Integrações > Webhooks): esta URL, o mesmo
  * token de ASAAS_WEBHOOK_TOKEN, e os eventos de cobrança.
+ *
+ * Assinatura mensal: cada pagamento confirmado soma 1 mês à validade
+ * (`acesso_ate`) — uma vez só por pagamento, mesmo que o Asaas avise duas
+ * vezes (confirmado e recebido). Estorno tira o mês de volta.
  *
  * Regras:
  *   - Sem o token certo no cabeçalho `asaas-access-token`: 401, nada muda.
@@ -80,30 +85,22 @@ export async function POST(request: Request) {
       );
       if (error) throw error;
 
-      if (acao === "liberar") {
-        const { error: e2 } = await admin
+      if (acao === "liberar" || acao === "revogar") {
+        const { data: conta, error: e2 } = await admin
           .from("restaurantes")
-          .update({ acesso: "liberado", acesso_liberado_em: new Date().toISOString() })
+          .select("acesso_ate")
           .eq("id", restauranteId)
-          .eq("acesso", "pendente");
+          .maybeSingle();
         if (e2) throw e2;
-      }
-
-      if (acao === "revogar") {
-        // Só revoga se não houver OUTRA cobrança paga da mesma conta.
-        const { data: outras } = await admin
-          .from("compras")
-          .select("status")
-          .eq("restaurante_id", restauranteId)
-          .neq("asaas_payment_id", ev.pagamentoId);
-        const aindaPaga = ((outras ?? []) as { status: string }[]).some((o) => STATUS_PAGOS.has(o.status));
-        if (!aindaPaga) {
-          const { error: e3 } = await admin
-            .from("restaurantes")
-            .update({ acesso: "pendente" })
-            .eq("id", restauranteId);
-          if (e3) throw e3;
-        }
+        const agora = new Date();
+        const nova =
+          acao === "liberar"
+            ? estenderUmMes(conta?.acesso_ate ?? null, agora)
+            : reduzirUmMes(conta?.acesso_ate ?? null, agora);
+        const mudanca: Record<string, unknown> = { acesso_ate: nova.toISOString() };
+        if (acao === "liberar") mudanca.acesso_liberado_em = agora.toISOString();
+        const { error: e3 } = await admin.from("restaurantes").update(mudanca).eq("id", restauranteId);
+        if (e3) throw e3;
       }
     } else {
       // Cobrança que não nasceu no app (ex.: link avulso). Fica no log;

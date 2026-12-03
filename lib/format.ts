@@ -169,3 +169,14 @@ export function mascaraDocumento(v: string): string {
     .replace(/\.(\d{3})(\d)/, ".$1/$2")
     .replace(/(\d{4})(\d{1,2})$/, "$1-$2");
 }
+
+/** 10/04/2026, no fuso de São Paulo. */
+export function dataBR(iso: string | Date | null | undefined): string {
+  if (!iso) return "—";
+  return new Intl.DateTimeFormat("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  }).format(new Date(iso));
+}

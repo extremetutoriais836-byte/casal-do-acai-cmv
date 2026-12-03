@@ -6,7 +6,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
  */
 
 let usuario: { id: string } | null;
-let conta: { acesso: string; bloqueado: boolean } | null;
+let conta: { acesso: string; acesso_ate?: string | null; bloqueado: boolean } | null;
 let config: { chave: string; valor: unknown }[];
 let assinados: { arquivo: string; validade: number; download: unknown }[];
 
@@ -49,7 +49,7 @@ beforeEach(() => {
   conta = { acesso: "liberado", bloqueado: false };
   config = [
     { chave: "cobranca_ativa", valor: true },
-    { chave: "preco_acesso", valor: 97 },
+    { chave: "preco_primeiro_mes", valor: 49.9 },
   ];
   assinados = [];
 });
@@ -68,6 +68,18 @@ describe("download dos bônus", () => {
     expect(r.status).toBeGreaterThanOrEqual(300);
     expect(r.status).toBeLessThan(400);
     expect(r.headers.get("location")).toContain("a-montagem.pdf");
+  });
+
+  it("assinatura em dia baixa", async () => {
+    conta = { acesso: "pendente", acesso_ate: new Date(Date.now() + 86_400_000).toISOString(), bloqueado: false };
+    expect((await chamar("a-montagem")).status).toBe(200);
+  });
+
+  it("assinatura vencida: 403", async () => {
+    conta = { acesso: "pendente", acesso_ate: new Date(Date.now() - 1000).toISOString(), bloqueado: false };
+    const r = await chamar("a-montagem");
+    expect(r.status).toBe(403);
+    expect(assinados).toHaveLength(0);
   });
 
   it("cobrança ligada e conta pendente: 403, nenhum link gerado", async () => {

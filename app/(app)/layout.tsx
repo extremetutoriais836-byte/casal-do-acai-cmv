@@ -8,15 +8,20 @@ import { OnboardingModal } from "@/components/OnboardingModal";
 import { Logo } from "@/components/Logo";
 import { NavegacaoEtapas } from "@/components/NavegacaoEtapas";
 import { LiberarAcesso } from "@/components/LiberarAcesso";
+import { AvisoVencimento } from "@/components/AvisoVencimento";
+import { temAcesso } from "@/lib/acesso";
 
 function Shell({ children }: { children: React.ReactNode }) {
   const { carregando, restaurante, config } = useApp();
 
-  // Cobrança ligada e conta sem pagamento: a tela de compra toma o lugar do
-  // app. Desligada, todo mundo entra — é assim que o app se comporta até o
-  // admin ligar a cobrança.
+  // Cobrança ligada e sem assinatura em dia: a tela de compra toma o lugar
+  // do app. Desligada, todo mundo entra — é assim que o app se comporta até
+  // o admin ligar a cobrança. /assinatura fica sempre aberta.
   const aguardandoPagamento =
-    !carregando && config.cobrancaAtiva && restaurante?.acesso !== "liberado";
+    !carregando &&
+    Boolean(restaurante) &&
+    !temAcesso(restaurante!, { ativa: config.cobrancaAtiva }) &&
+    !restaurante!.bloqueado;
   const [drawer, setDrawer] = useState(false);
   const [admin, setAdmin] = useState(false);
 
@@ -83,6 +88,7 @@ function Shell({ children }: { children: React.ReactNode }) {
             <LiberarAcesso />
           ) : (
             <>
+              <AvisoVencimento />
               {children}
               <NavegacaoEtapas />
             </>

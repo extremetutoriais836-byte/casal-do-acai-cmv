@@ -91,7 +91,7 @@ export default function CadastroPage() {
       </div>
       <div className="rounded-2xl bg-white p-7 shadow-2xl">
         <h1 className="text-xl font-extrabold text-brand-deep">Criar sua conta</h1>
-        <p className="mt-1 text-sm text-muted">Acesso vitalício, incluído na sua compra.</p>
+        <p className="mt-1 text-sm text-muted">Leva menos de um minuto.</p>
 
         <form onSubmit={criar} className="mt-5 space-y-4">
           <Campo label="Seu nome" type="text" value={nome} onChange={setNome} autoComplete="name" required />

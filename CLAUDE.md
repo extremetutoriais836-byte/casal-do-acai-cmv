@@ -8,7 +8,8 @@ A linha `@AGENTS.md` acima importa as regras específicas desta versão do Next.
 ## O que é este projeto
 
 **Calculadora de custo e preço para dono de açaiteria**, produto da **Locus Company**, vendido
-com acesso vitalício pelo Asaas e acompanhado de bônus para baixar (Guia de boas práticas do
+por **assinatura mensal** pelo Asaas (R$ 49,90 o primeiro mês, R$ 19,90 cada renovação) e
+acompanhado de bônus para baixar (Guia de boas práticas do
 iFood e quatro e-books do Casal do Açaí). O público abriu a
 loja no iFood e não sabe precificar — não sabe o que é CMV, margem ou ponto de equilíbrio.
 Cada tela responde uma pergunta que ele já se faz, e o app termina numa frase:
@@ -54,16 +55,22 @@ ASAAS_WEBHOOK_TOKEN=...                 # SERVER-ONLY — o mesmo token cadastra
 # ASAAS_API_URL=...                     # opcional: força o endereço da API
 ```
 
-**Venda do acesso (Asaas).** Desligada por padrão (`config_app.cobranca_ativa = false`): todo
-mundo entra. O admin define o preço e liga no `/admin`. Ligada:
-1. Conta nova nasce `acesso = 'pendente'` e vê `components/LiberarAcesso.tsx` no lugar do app.
-2. `POST /api/checkout {documento}` cria cliente + cobrança `billingType: UNDEFINED` no Asaas,
-   com `externalReference = id da conta` (da SESSÃO, nunca do corpo), e devolve o `invoiceUrl`.
-   Cobrança PENDING com o mesmo preço é retomada, não duplicada.
-3. `POST /api/webhooks/asaas` (cabeçalho `asaas-access-token` = `ASAAS_WEBHOOK_TOKEN`) libera
-   em `PAYMENT_CONFIRMED`/`PAYMENT_RECEIVED`, revoga em `PAYMENT_REFUNDED` (se não houver outra
-   cobrança paga). Idempotente por `eventos_webhook.event_id`, gravado no FIM.
-4. A tela de compra confere o restaurante a cada 5 s e some quando o acesso libera.
+**Assinatura mensal (Asaas).** Desligada por padrão (`config_app.cobranca_ativa = false`): todo
+mundo entra. O admin define os dois preços e liga no `/admin`. Ligada:
+1. Conta nova nasce `acesso = 'pendente'` e sem `acesso_ate`: vê `LiberarAcesso` no lugar do app
+   — "Assine por R$ 49,90" (nunca pagou) ou "Sua assinatura venceu, renove por R$ 19,90".
+2. `POST /api/checkout` decide o PREÇO no servidor: sem nenhuma `compras` paga → `primeira`
+   (`preco_primeiro_mes`); com → `renovacao` (`preco_renovacao`). CPF/CNPJ só se ainda não há
+   cliente no Asaas. Cobrança `billingType: UNDEFINED`, `externalReference = id da conta` (da
+   SESSÃO). Cobrança PENDING do mesmo tipo e preço é retomada, não duplicada.
+3. `POST /api/webhooks/asaas` (cabeçalho `asaas-access-token`): pagamento confirmado →
+   `acesso_ate = estenderUmMes(max(agora, acesso_ate))`. **Uma vez por pagamento**: cartão manda
+   CONFIRMED e depois RECEIVED da mesma cobrança, e o segundo só registra. Estorno →
+   `reduzirUmMes`. Idempotente por `eventos_webhook.event_id`, gravado no FIM.
+4. Tem acesso (`temAcesso`, lib/acesso.ts): não bloqueado E (cobrança desligada OU cortesia
+   `acesso='liberado'` OU `acesso_ate` no futuro). As contas anteriores à cobrança são cortesia.
+5. Faltando ≤ 5 dias, `AvisoVencimento` avisa no topo; `/assinatura` mostra validade, renova e
+   lista os pagamentos. Renovar antes de vencer não perde dias.
 No painel do Asaas: webhook para `<site>/api/webhooks/asaas`, eventos de cobrança, mesmo token.
 
 `lib/supabase.ts` falha **alto e claro** se as chaves estiverem ausentes, no valor de
@@ -133,6 +140,9 @@ Os `.sql` na raiz são migrações idempotentes:
     (RLS: dono só LÊ as suas); `config_app` `cobranca_ativa` (false) e `preco_acesso` (null);
     trigger BEFORE INSERT `define_acesso_inicial` (usuário não escolhe o próprio acesso) e
     `protege_colunas_assinatura` estendida para `acesso`/`asaas_customer_id`.
+25. `schema_assinatura_mensal.sql` — `restaurantes.acesso_ate`, `compras.tipo`
+    ('primeira'|'renovacao'), `config_app` `preco_primeiro_mes` (49,90) e `preco_renovacao`
+    (19,90); triggers estendidos para proteger `acesso_ate`. (`preco_acesso` fica, sem uso.)
 24. `schema_materiais.sql` — bucket PRIVADO `materiais` no Storage (só PDF, até 50 MB), sem
     policy de leitura: download só por `/api/materiais/<slug>`.
 
@@ -153,7 +163,7 @@ Os `.sql` na raiz são migrações idempotentes:
 - `restaurantes` — "perfil" do dono. **`id = auth.uid()`** (1 usuário = 1 restaurante).
   Usadas pelo app: `nome_loja`, `telefone`, `modelo_entrega`, `taxa_plataforma`, `meta_lucro`,
   `folga_pct`, `copos_mes`, `meta_mensal`, `copo_principal`, `onboarding_ok`, `bloqueado`,
-  `acesso`, `asaas_customer_id` (as duas últimas: só service role escreve).
+  `acesso`, `acesso_ate`, `asaas_customer_id` (as três últimas: só service role escreve).
   Legado sem UI: `faturamento_estimado`, `ifood_conectado`, `plano`, `status_assinatura`, `trial_*`.
 - `insumos` — matéria-prima. `custo_por_unidade` é coluna **GERADA** (`preco_pago / quantidade_embalagem`).
 - `fichas_tecnicas` — os copos. `preco_venda` (o que cobra HOJE; 0 = não informado),
@@ -164,7 +174,7 @@ Os `.sql` na raiz são migrações idempotentes:
 - `custos_fixos` — gastos mensais. A tela edita a linha `descricao = 'Gastos da loja'`;
   as demais linhas somam a ela (ficam atrás de "Detalhar gastos").
 - `compras` — uma linha por cobrança no Asaas (`asaas_payment_id` único, `status` do Asaas,
-  `invoice_url`). Escrita só pela service role (checkout e webhook).
+  `tipo` primeira|renovacao, `invoice_url`). Escrita só pela service role (checkout e webhook).
 - Storage `materiais` — os PDFs dos bônus; catálogo e textos em `lib/materiais.ts`.
 - `mapeamentos_ifood` — De-Para produto iFood → ficha. `unique(restaurante_id, ifood_produto_id)`.
 - `pedidos_simulados` — **snapshot** financeiro de cada venda simulada (valores congelados).
@@ -183,6 +193,7 @@ app/
             dashboard/      etapa 4 — "Seu preço no iFood"
             ficha-tecnica/  "A conta completa" (aceita ?copo=<id>)
             bonus/          "Seus bônus" (guia do iFood + e-books)
+            assinatura/     "Minha assinatura" (validade, renovar, pagamentos)
   admin/ · api/admin/ · api/admin/config/ · api/admin/materiais/   painel interno (ADMIN_EMAILS)
   api/checkout/            cria/retoma a cobrança no Asaas
   api/webhooks/asaas/      libera/revoga o acesso
@@ -192,7 +203,8 @@ components/
   AppContext.tsx   sessão, restaurante, config e contadores de etapa
   Sidebar.tsx · nav.ts · NavegacaoEtapas.tsx (só "voltar", só no celular)
   CardCardapioPadrao.tsx · LevarOsPrecos.tsx · OnboardingModal.tsx · Toast.tsx
-  LiberarAcesso.tsx (tela de compra) · AdminMateriais.tsx (upload dos PDFs) · Logo.tsx
+  LiberarAcesso.tsx (tela de compra/renovação) · PagarAssinatura.tsx (o pagamento em si)
+  AvisoVencimento.tsx · AdminMateriais.tsx (upload dos PDFs) · Logo.tsx
   ui.tsx           primitivos (Card, Input, Chip, Interruptor, Dica, ...)
 lib/
   calculo.ts       O MOTOR. Puro: sem Supabase, sem React. Toda conta mora aqui.
@@ -200,7 +212,7 @@ lib/
   templates.ts     cardápio padrão: leitura dos modelos + importador idempotente
   precos.ts        saída: texto para WhatsApp e CSV
   asaas.ts         SERVER-ONLY: cliente HTTP do Asaas + decisões do webhook (puras, testadas)
-  acesso.ts        SERVER-ONLY: config de cobrança e "esta conta tem acesso?"
+  acesso.ts        assinatura: temAcesso, estenderUmMes/reduzirUmMes, preço da próxima compra
   materiais.ts     catálogo dos bônus (textos, arquivo no bucket, nome do download)
   restaurante.ts · config.ts · format.ts · erros.ts
   supabase.ts (browser, lazy) · supabaseServer.ts · supabaseAdmin.ts (service role)
@@ -257,7 +269,8 @@ public/locus-logo-escuro.svg · locus-logo-claro.svg · locus-simbolo.svg   a ma
   triggers de `restaurantes` garantem isso também no INSERT. A tela de compra esconde a
   calculadora no cliente; o que é conteúdo pago de verdade — os PDFs — é conferido no
   servidor (`/api/materiais/<slug>` + `temAcesso()`), com link assinado de 2 minutos.
-- **`lib/asaas.ts`, `lib/acesso.ts`, `lib/supabaseAdmin.ts` nunca em `"use client"`.**
+- **`lib/asaas.ts` e `lib/supabaseAdmin.ts` nunca em `"use client"`.** (`lib/acesso.ts` é puro
+  e a tela usa `temAcesso`/`diasRestantes`; o preço cobrado, porém, só o servidor decide.)
 - **iFood / assinatura antiga:** as tabelas da versão SaaS seguem no banco, sem UI.
 
 ## Validação

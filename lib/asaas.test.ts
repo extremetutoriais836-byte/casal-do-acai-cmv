@@ -106,6 +106,15 @@ describe("decidirAcao", () => {
     const e = interpretarEvento(corpo("PAYMENT_REFUNDED"))!;
     expect(decidirAcao("CONFIRMED", e)).toBe("revogar");
   });
+  it("cartão: RECEIVED depois de CONFIRMED não estende de novo", () => {
+    const e = interpretarEvento(corpo("PAYMENT_RECEIVED"))!;
+    expect(decidirAcao("CONFIRMED", e)).toBe("registrar");
+    expect(decidirAcao("RECEIVED", e)).toBe("registrar");
+  });
+  it("estorno de cobrança que nunca foi paga não tira mês", () => {
+    const e = interpretarEvento(corpo("PAYMENT_REFUNDED"))!;
+    expect(decidirAcao("PENDING", e)).toBe("registrar");
+  });
 });
 
 describe("vencimento", () => {

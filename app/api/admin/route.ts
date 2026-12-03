@@ -3,6 +3,7 @@ import { getSupabaseServer } from "@/lib/supabaseServer";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { isAdminEmail } from "@/lib/admin";
 import { STATUS_PAGOS } from "@/lib/asaas";
+import { estenderUmMes } from "@/lib/acesso";
 
 /** Confere a sessão e devolve o e-mail se for admin (senão null). */
 async function emailAdmin(): Promise<string | null> {
@@ -30,7 +31,7 @@ export async function GET(request: Request) {
     const [{ data: restaurantes }, { data: fichas }, { data: compras }] = await Promise.all([
       admin
         .from("restaurantes")
-        .select("id, nome, email, telefone, onboarding_ok, bloqueado, acesso, created_at")
+        .select("id, nome, email, telefone, onboarding_ok, bloqueado, acesso, acesso_ate, created_at")
         .order("created_at", { ascending: false }),
       admin.from("fichas_tecnicas").select("restaurante_id"),
       admin.from("compras").select("restaurante_id, status, valor"),
@@ -41,9 +42,12 @@ export async function GET(request: Request) {
       fichasPorRest.set(f.restaurante_id, (fichasPorRest.get(f.restaurante_id) ?? 0) + 1);
     }
 
+    const agora = Date.now();
     const lista = ((restaurantes as AdminRow[]) ?? []).map((r) => ({
       ...r,
       fichas: fichasPorRest.get(r.id) ?? 0,
+      // Calculado aqui, com o relógio do servidor, e não na tela.
+      assinatura_valida: Boolean(r.acesso_ate) && new Date(r.acesso_ate as string).getTime() > agora,
     }));
 
     const seteDias = corteSeteDias();
@@ -75,9 +79,10 @@ export async function GET(request: Request) {
 
 /**
  * Ações sobre uma conta:
- *   { restauranteId, bloqueado: boolean }         revogar / restaurar tudo
- *   { restauranteId, acesso: 'liberado'|'pendente' } liberar à mão (ex.: pagou
- *                                                  por fora do app) ou tirar
+ *   { restauranteId, bloqueado: boolean }            revogar / restaurar tudo
+ *   { restauranteId, acesso: 'liberado'|'pendente' } cortesia sem prazo, ou tirar
+ *   { restauranteId, maisUmMes: true }               +1 mês de assinatura (ex.:
+ *                                                    pagou por fora do app)
  */
 export async function POST(request: Request) {
   const email = await emailAdmin();
@@ -87,6 +92,7 @@ export async function POST(request: Request) {
     restauranteId?: string;
     bloqueado?: boolean;
     acesso?: string;
+    maisUmMes?: boolean;
   };
   const mudanca: Record<string, unknown> = {};
   if (typeof body.bloqueado === "boolean") mudanca.bloqueado = body.bloqueado;
@@ -94,12 +100,20 @@ export async function POST(request: Request) {
     mudanca.acesso = body.acesso;
     if (body.acesso === "liberado") mudanca.acesso_liberado_em = new Date().toISOString();
   }
-  if (!body.restauranteId || Object.keys(mudanca).length === 0) {
+  if (!body.restauranteId || (Object.keys(mudanca).length === 0 && !body.maisUmMes)) {
     return NextResponse.json({ erro: "Parâmetros inválidos." }, { status: 400 });
   }
 
   try {
     const admin = getSupabaseAdmin();
+    if (body.maisUmMes) {
+      const { data: atual } = await admin
+        .from("restaurantes")
+        .select("acesso_ate")
+        .eq("id", body.restauranteId)
+        .maybeSingle();
+      mudanca.acesso_ate = estenderUmMes(atual?.acesso_ate ?? null, new Date()).toISOString();
+    }
     const { error } = await admin
       .from("restaurantes")
       .update(mudanca)
@@ -119,6 +133,7 @@ interface AdminRow {
   onboarding_ok: boolean;
   bloqueado: boolean;
   acesso: string;
+  acesso_ate: string | null;
   created_at: string;
 }
 
