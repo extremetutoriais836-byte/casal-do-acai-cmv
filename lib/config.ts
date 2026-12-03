@@ -9,6 +9,8 @@ export interface TutorialVideos {
   passo_2: string | null;
   passo_3: string | null;
   passo_4: string | null;
+  /** Slide dos bônus. Pode faltar em config gravada antes dele existir. */
+  bonus?: string | null;
 }
 
 export interface TaxasEntrega {
@@ -21,6 +23,12 @@ export interface ConfigApp {
   faixasCmv: FaixaCmv[];
   taxasEntrega: TaxasEntrega;
   metaLucroPadrao: number;
+  /** Conta nova só usa o app depois de pagar (checkout Asaas). */
+  cobrancaAtiva: boolean;
+  /** Primeira compra (1 mês), em reais. null = vendas ainda não abertas. */
+  precoPrimeiroMes: number | null;
+  /** Cada renovação de 1 mês, em reais. */
+  precoRenovacao: number | null;
 }
 
 export const CONFIG_PADRAO: ConfigApp = {
@@ -30,6 +38,7 @@ export const CONFIG_PADRAO: ConfigApp = {
     passo_2: null,
     passo_3: null,
     passo_4: null,
+    bonus: null,
   },
   faixasCmv: [
     { tamanho: "300 ml", ideal: 4.5, teto: 6.0 },
@@ -40,6 +49,9 @@ export const CONFIG_PADRAO: ConfigApp = {
   ],
   taxasEntrega: { propria: 15.5, plataforma: 30.0 },
   metaLucroPadrao: 4.0,
+  cobrancaAtiva: false,
+  precoPrimeiroMes: null,
+  precoRenovacao: null,
 };
 
 /**
@@ -64,6 +76,9 @@ export async function getConfigApp(client: SupabaseClient): Promise<ConfigApp> {
         (map.get("taxas_entrega") as TaxasEntrega) ?? CONFIG_PADRAO.taxasEntrega,
       metaLucroPadrao:
         parseNumeroJsonb(map.get("meta_lucro_padrao")) ?? CONFIG_PADRAO.metaLucroPadrao,
+      cobrancaAtiva: map.get("cobranca_ativa") === true,
+      precoPrimeiroMes: parseNumeroJsonb(map.get("preco_primeiro_mes")),
+      precoRenovacao: parseNumeroJsonb(map.get("preco_renovacao")),
     };
   } catch {
     return CONFIG_PADRAO;

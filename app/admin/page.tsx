@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ShieldCheck, Search, Ban, RotateCcw, Download, MessageCircle } from "lucide-react";
 import { Logo } from "@/components/Logo";
+import { AdminMateriais } from "@/components/AdminMateriais";
 import { Card, Rotulo, Input, Botao, Vazio } from "@/components/ui";
 import type { TutorialVideos, TaxasEntrega } from "@/lib/config";
 import { telefoneParaExibir } from "@/lib/format";
@@ -15,8 +16,16 @@ interface RestauranteAdmin {
   telefone: string | null;
   onboarding_ok: boolean;
   bloqueado: boolean;
+  acesso: string;
+  acesso_ate: string | null;
+  assinatura_valida: boolean;
   created_at: string;
   fichas: number;
+}
+interface StatusCobranca {
+  chaveAsaas: boolean;
+  tokenWebhook: boolean;
+  ambiente: "sandbox" | "production";
 }
 interface Contadores {
   total: number;
@@ -24,6 +33,7 @@ interface Contadores {
   comFicha: number;
   comTelefone: number;
   concluiramTutorial: number;
+  vendas: number;
 }
 
 export default function AdminPage() {
@@ -39,10 +49,17 @@ export default function AdminPage() {
     passo_2: "",
     passo_3: "",
     passo_4: "",
+    bonus: "",
   });
   const [meta, setMeta] = useState("4.00");
   const [taxas, setTaxas] = useState<TaxasEntrega>({ propria: 15.5, plataforma: 30 });
   const [msg, setMsg] = useState<string | null>(null);
+
+  const [statusCobranca, setStatusCobranca] = useState<StatusCobranca | null>(null);
+  const [cobrancaAtiva, setCobrancaAtiva] = useState(false);
+  const [precoPrimeiro, setPrecoPrimeiro] = useState("");
+  const [precoRenovacao, setPrecoRenovacao] = useState("");
+  const [msgCobranca, setMsgCobranca] = useState<string | null>(null);
 
   async function carregar() {
     const res = await fetch("/api/admin");
@@ -54,6 +71,7 @@ export default function AdminPage() {
     const data = await res.json();
     setRestaurantes(data.restaurantes ?? []);
     setContadores(data.contadores ?? null);
+    setStatusCobranca(data.cobranca ?? null);
 
     const cfgRes = await fetch("/api/admin/config");
     if (cfgRes.ok) {
@@ -67,6 +85,11 @@ export default function AdminPage() {
       if (tx) setTaxas(tx);
       const ml = map.get("meta_lucro_padrao");
       if (ml != null) setMeta(String(ml));
+      setCobrancaAtiva(map.get("cobranca_ativa") === true);
+      const p1 = map.get("preco_primeiro_mes");
+      const p2 = map.get("preco_renovacao");
+      setPrecoPrimeiro(p1 != null ? String(p1).replace(".", ",") : "");
+      setPrecoRenovacao(p2 != null ? String(p2).replace(".", ",") : "");
     }
     setCarregando(false);
   }
@@ -131,6 +154,55 @@ export default function AdminPage() {
     URL.revokeObjectURL(url);
   }
 
+  async function gravarCobranca(ativa: boolean) {
+    setMsgCobranca(null);
+    const num = (v: string) => Number(v.replace(/\./g, "").replace(",", "."));
+    const p1 = num(precoPrimeiro);
+    const p2 = num(precoRenovacao);
+    if (!(p1 > 0) || !(p2 > 0)) {
+      setMsgCobranca("Defina os dois preços, maiores que zero.");
+      return;
+    }
+    const gravar = (chave: string, valor: unknown) =>
+      fetch("/api/admin/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ chave, valor }),
+      });
+    const rs = await Promise.all([
+      gravar("preco_primeiro_mes", p1),
+      gravar("preco_renovacao", p2),
+      gravar("cobranca_ativa", ativa),
+    ]);
+    if (rs.every((r) => r.ok)) {
+      setCobrancaAtiva(ativa);
+      setMsgCobranca(
+        ativa ? "Cobrança ligada. Contas novas agora assinam para entrar." : "Salvo. A cobrança está desligada."
+      );
+    } else {
+      setMsgCobranca("Falha ao salvar.");
+    }
+  }
+
+  async function maisUmMes(r: RestauranteAdmin) {
+    await fetch("/api/admin", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ restauranteId: r.id, maisUmMes: true }),
+    });
+    await carregar();
+  }
+
+  async function mudarAcesso(r: RestauranteAdmin) {
+    const novo = r.acesso === "liberado" ? "pendente" : "liberado";
+    setRestaurantes((prev) => prev.map((x) => (x.id === r.id ? { ...x, acesso: novo } : x)));
+    await fetch("/api/admin", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ restauranteId: r.id, acesso: novo }),
+    });
+  }
+
   async function toggleBloqueio(r: RestauranteAdmin) {
     setRestaurantes((prev) =>
       prev.map((x) => (x.id === r.id ? { ...x, bloqueado: !x.bloqueado } : x))
@@ -162,13 +234,14 @@ export default function AdminPage() {
     );
   }
 
-  const videoKeys: (keyof TutorialVideos)[] = ["boas_vindas", "passo_1", "passo_2", "passo_3", "passo_4"];
+  const videoKeys: (keyof TutorialVideos)[] = ["boas_vindas", "passo_1", "passo_2", "passo_3", "passo_4", "bonus"];
   const videoLabels: Record<keyof TutorialVideos, string> = {
     boas_vindas: "Boas-vindas",
     passo_1: "Passo 1 — ingredientes",
     passo_2: "Passo 2 — copos",
     passo_3: "Passo 3 — custos e entrega",
     passo_4: "Passo 4 — lucro",
+    bonus: "Seus bônus",
   };
 
   return (
@@ -187,13 +260,95 @@ export default function AdminPage() {
 
       {/* Contadores */}
       {contadores && (
-        <div className="mb-8 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="mb-8 grid grid-cols-2 gap-3 sm:grid-cols-5">
           <Kpi rotulo="Cadastros" valor={contadores.total} />
           <Kpi rotulo="Últimos 7 dias" valor={contadores.ultimos7} />
           <Kpi rotulo="Montaram 1ª ficha" valor={contadores.comFicha} destaque />
           <Kpi rotulo="Com WhatsApp" valor={contadores.comTelefone} />
+          <Kpi rotulo="Vendas pagas" valor={contadores.vendas ?? 0} destaque />
         </div>
       )}
+
+      {/* Venda do acesso */}
+      <Card className="mb-8">
+        <h2 className="text-sm font-bold text-ink">Assinatura (Asaas)</h2>
+        <p className="mt-1 text-xs text-muted">
+          Desligada, todo mundo que cria conta entra. Ligada, conta NOVA assina para entrar: o
+          primeiro mês por um preço, cada renovação de 1 mês por outro. Quem já tinha conta antes
+          de ligar fica como cortesia, sem prazo.
+        </p>
+
+        {statusCobranca && (
+          <ul className="mt-4 space-y-1 text-sm">
+            <ItemStatus ok={statusCobranca.chaveAsaas} texto="Chave da API do Asaas (ASAAS_API_KEY)" />
+            <ItemStatus ok={statusCobranca.tokenWebhook} texto="Token do webhook (ASAAS_WEBHOOK_TOKEN)" />
+            <li className="text-xs text-muted">
+              Ambiente:{" "}
+              <strong className="text-ink">
+                {statusCobranca.ambiente === "production" ? "produção (cobra de verdade)" : "sandbox (teste)"}
+              </strong>{" "}
+              · ASAAS_ENV
+            </li>
+          </ul>
+        )}
+
+        <div className="mt-4 flex flex-wrap items-end gap-3">
+          <label>
+            <Rotulo ajuda="1ª compra = 1 mês">Primeiro mês (R$)</Rotulo>
+            <Input
+              inputMode="decimal"
+              className="w-32"
+              value={precoPrimeiro}
+              onChange={(e) => setPrecoPrimeiro(e.target.value)}
+              placeholder="49,90"
+            />
+          </label>
+          <label>
+            <Rotulo ajuda="Cada mês a mais">Renovação (R$)</Rotulo>
+            <Input
+              inputMode="decimal"
+              className="w-32"
+              value={precoRenovacao}
+              onChange={(e) => setPrecoRenovacao(e.target.value)}
+              placeholder="19,90"
+            />
+          </label>
+          {cobrancaAtiva ? (
+            <>
+              <Botao onClick={() => gravarCobranca(true)}>Salvar preços</Botao>
+              <Botao variante="secundario" onClick={() => gravarCobranca(false)}>
+                Desligar cobrança
+              </Botao>
+            </>
+          ) : (
+            <>
+              <Botao
+                onClick={() => gravarCobranca(true)}
+                disabled={!statusCobranca?.chaveAsaas || !statusCobranca?.tokenWebhook}
+              >
+                Ligar cobrança
+              </Botao>
+              <Botao variante="secundario" onClick={() => gravarCobranca(false)}>
+                Só salvar os preços
+              </Botao>
+            </>
+          )}
+        </div>
+        <p className="mt-2 text-xs font-semibold">
+          Situação:{" "}
+          <span className={cobrancaAtiva ? "text-profit" : "text-muted"}>
+            {cobrancaAtiva ? "cobrança LIGADA" : "cobrança desligada"}
+          </span>
+        </p>
+        {(!statusCobranca?.chaveAsaas || !statusCobranca?.tokenWebhook) && !cobrancaAtiva && (
+          <p className="mt-1 text-xs text-warn">
+            Para ligar, configure as duas variáveis na Vercel e faça um novo deploy.
+          </p>
+        )}
+        {msgCobranca && <p className="mt-2 text-sm font-medium text-profit">{msgCobranca}</p>}
+      </Card>
+
+      <AdminMateriais />
 
       {/* Config */}
       <Card className="mb-8">
@@ -296,7 +451,7 @@ export default function AdminPage() {
         <Vazio>Nenhum cadastro encontrado.</Vazio>
       ) : (
         <div className="overflow-x-auto rounded-2xl border border-line">
-          <table className="w-full min-w-[640px] text-sm">
+          <table className="w-full min-w-[720px] text-sm">
             <thead className="bg-brand/8 text-left text-xs uppercase tracking-wide text-brand-deep">
               <tr>
                 <th className="px-4 py-3">Nome</th>
@@ -305,6 +460,7 @@ export default function AdminPage() {
                 <th className="px-4 py-3">Cadastro</th>
                 <th className="px-4 py-3 text-center">Tutorial</th>
                 <th className="px-4 py-3 text-center">Fichas</th>
+                <th className="px-4 py-3 text-center">Acesso</th>
                 <th className="px-4 py-3 text-right">Ação</th>
               </tr>
             </thead>
@@ -338,6 +494,27 @@ export default function AdminPage() {
                   <td className="px-4 py-3 text-muted">{formatarData(r.created_at)}</td>
                   <td className="px-4 py-3 text-center">{r.onboarding_ok ? "✓" : "—"}</td>
                   <td className="px-4 py-3 text-center font-semibold text-brand-deep">{r.fichas}</td>
+                  <td className="px-4 py-3 text-center">
+                    <SeloAcesso r={r} />
+                    <div className="mt-1 flex justify-center gap-1">
+                      <button
+                        onClick={() => mudarAcesso(r)}
+                        title={r.acesso === "liberado" ? "Tirar a cortesia" : "Dar cortesia sem prazo"}
+                        className="rounded px-1.5 py-0.5 text-[10px] font-semibold text-muted ring-1 ring-line hover:text-brand"
+                      >
+                        {r.acesso === "liberado" ? "tirar cortesia" : "cortesia"}
+                      </button>
+                      {r.acesso !== "liberado" && (
+                        <button
+                          onClick={() => maisUmMes(r)}
+                          title="Somar 1 mês (ex.: pagou por fora do app)"
+                          className="rounded px-1.5 py-0.5 text-[10px] font-semibold text-muted ring-1 ring-line hover:text-brand"
+                        >
+                          +1 mês
+                        </button>
+                      )}
+                    </div>
+                  </td>
                   <td className="px-4 py-3 text-right">
                     <button
                       onClick={() => toggleBloqueio(r)}
@@ -365,6 +542,32 @@ export default function AdminPage() {
         </div>
       )}
     </div>
+  );
+}
+
+function SeloAcesso({ r }: { r: RestauranteAdmin }) {
+  if (r.acesso === "liberado") {
+    return <span className="rounded-full bg-profit-soft px-2.5 py-1 text-[11px] font-semibold text-profit">cortesia</span>;
+  }
+  if (!r.acesso_ate) {
+    return <span className="rounded-full bg-warn-soft px-2.5 py-1 text-[11px] font-semibold text-warn">sem assinatura</span>;
+  }
+  const data = new Date(r.acesso_ate).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
+  return r.assinatura_valida ? (
+    <span className="rounded-full bg-profit-soft px-2.5 py-1 text-[11px] font-semibold text-profit">até {data}</span>
+  ) : (
+    <span className="rounded-full bg-loss-soft px-2.5 py-1 text-[11px] font-semibold text-loss">venceu {data}</span>
+  );
+}
+
+function ItemStatus({ ok, texto }: { ok: boolean; texto: string }) {
+  return (
+    <li className="flex items-center gap-2">
+      <span className={`h-2 w-2 rounded-full ${ok ? "bg-profit" : "bg-loss"}`} />
+      <span className={ok ? "text-ink" : "text-loss"}>
+        {texto} — {ok ? "configurada" : "faltando"}
+      </span>
+    </li>
   );
 }
 

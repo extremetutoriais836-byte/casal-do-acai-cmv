@@ -1,0 +1,305 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { conversao } from "./format";
+
+/**
+ * Cardápio padrão de açaiteria.
+ *
+ * A barreira do lojista novo não é calcular — é cadastrar. Ele abre o app,
+ * vê um formulário vazio pedindo "preço do pacote" de catorze coisas e
+ * desiste. Então um botão monta o cardápio inteiro, com preços de exemplo
+ * marcados como tal, e ele só troca os números da última compra.
+ *
+ * Os modelos moram em `templates_ficha` (um registro por copo). Cada
+ * registro carrega o catálogo COMPLETO de insumos mais os itens daquele
+ * copo, de propósito: qualquer copo, sozinho, basta para montar a conta.
+ */
+
+export interface InsumoTemplate {
+  nome: string;
+  preco: number;
+  /** Quantidade na unidade de compra (10 kg, 395 g, 100 un). */
+  quantidade: number;
+  unidade: string;
+  como_compra: string;
+}
+
+export interface ItemTemplate {
+  nome: string;
+  /** Quantidade em g / ml / un — a unidade-base, não a de compra. */
+  quantidade: number;
+  tipo: "base" | "adicional_gratis";
+}
+
+export interface PayloadTemplate {
+  tamanho_ml: number;
+  adicionais_gratis_max: number;
+  ordem: number;
+  meta_lucro_sugerida: number | null;
+  catalogo: InsumoTemplate[];
+  itens: ItemTemplate[];
+}
+
+export interface Template extends PayloadTemplate {
+  /** nome_prato_modelo — é a chave que torna o import idempotente. */
+  nomeModelo: string;
+}
+
+export const NICHO_PADRAO = "acaiteria";
+
+/** Compara nomes de insumo como o lojista os vê: sem caixa, sem espaço extra. */
+function chaveNome(nome: string): string {
+  return nome.trim().toLowerCase();
+}
+
+/**
+ * Só os modelos no formato v2. A tabela também guarda os modelos da v1,
+ * cujo `insumos` é um ARRAY simples em vez de um objeto com `catalogo` —
+ * eles continuam lá, intocados, e são ignorados aqui pelo formato.
+ */
+function ehPayloadV2(v: unknown): v is PayloadTemplate {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return false;
+  const o = v as Record<string, unknown>;
+  return Array.isArray(o.catalogo) && Array.isArray(o.itens);
+}
+
+export async function carregarTemplates(
+  supabase: SupabaseClient,
+  nicho: string = NICHO_PADRAO
+): Promise<Template[]> {
+  const { data, error } = await supabase
+    .from("templates_ficha")
+    .select("nome_prato_modelo, insumos")
+    .eq("nicho", nicho);
+
+  if (error) {
+    console.error("[templates] falha ao ler o cardápio padrão:", error);
+    return [];
+  }
+
+  return ((data ?? []) as { nome_prato_modelo: string; insumos: unknown }[])
+    .filter((r) => ehPayloadV2(r.insumos))
+    .map((r) => ({
+      nomeModelo: r.nome_prato_modelo,
+      ...(r.insumos as PayloadTemplate),
+    }))
+    .sort((a, b) => (a.ordem ?? 0) - (b.ordem ?? 0) || a.tamanho_ml - b.tamanho_ml);
+}
+
+export interface ResultadoImport {
+  insumosCriados: number;
+  insumosReaproveitados: number;
+  fichasCriadas: number;
+  fichasJaExistiam: number;
+  itensCriados: number;
+}
+
+/**
+ * Monta o cardápio padrão na conta do lojista. IDEMPOTENTE em duas frentes:
+ *
+ *   - insumo com o mesmo nome (ignorando caixa) é REAPROVEITADO, nunca
+ *     duplicado e nunca sobrescrito. Se ele já corrigiu o preço do açaí,
+ *     esse preço fica.
+ *   - ficha cujo `origem_template` já existe é PULADA.
+ *
+ * Então clicar o botão duas vezes não cria nada em dobro, e não apaga nada.
+ * Roda sob a sessão do usuário (RLS: restaurante_id = auth.uid()); não
+ * precisa de service role.
+ */
+export async function importarCardapioPadrao(
+  supabase: SupabaseClient,
+  restauranteId: string,
+  nicho: string = NICHO_PADRAO
+): Promise<ResultadoImport> {
+  const vazio: ResultadoImport = {
+    insumosCriados: 0,
+    insumosReaproveitados: 0,
+    fichasCriadas: 0,
+    fichasJaExistiam: 0,
+    itensCriados: 0,
+  };
+
+  const templates = await carregarTemplates(supabase, nicho);
+  if (templates.length === 0) return vazio;
+
+  /* ---------- 1. Insumos: reaproveitar por nome, inserir o que falta --- */
+
+  // O catálogo é o mesmo em todos os copos; unifica por nome.
+  const catalogo = new Map<string, InsumoTemplate>();
+  for (const t of templates) {
+    for (const ins of t.catalogo) {
+      if (!catalogo.has(chaveNome(ins.nome))) catalogo.set(chaveNome(ins.nome), ins);
+    }
+  }
+
+  const { data: jaTem, error: erroLeitura } = await supabase
+    .from("insumos")
+    .select("id, nome, unidade_medida")
+    .eq("restaurante_id", restauranteId);
+  if (erroLeitura) throw erroLeitura;
+
+  // nome normalizado -> { id, unidade }. A unidade importa: é nela que a
+  // quantidade do ingrediente tem de ser gravada.
+  const porNome = new Map<string, { id: string; unidade: string }>();
+  for (const r of (jaTem ?? []) as { id: string; nome: string; unidade_medida: string }[]) {
+    porNome.set(chaveNome(r.nome), { id: r.id, unidade: r.unidade_medida });
+  }
+
+  const faltantes = [...catalogo.values()].filter((i) => !porNome.has(chaveNome(i.nome)));
+  const reaproveitados = catalogo.size - faltantes.length;
+
+  if (faltantes.length > 0) {
+    const { data: novos, error } = await supabase
+      .from("insumos")
+      .insert(
+        faltantes.map((i) => ({
+          restaurante_id: restauranteId,
+          nome: i.nome,
+          como_compra: i.como_compra,
+          preco_pago: i.preco,
+          quantidade_embalagem: i.quantidade,
+          unidade_medida: i.unidade,
+        }))
+      )
+      .select("id, nome, unidade_medida");
+    if (error) throw error;
+    for (const r of (novos ?? []) as { id: string; nome: string; unidade_medida: string }[]) {
+      porNome.set(chaveNome(r.nome), { id: r.id, unidade: r.unidade_medida });
+    }
+  }
+
+  /* ---------- 2. Fichas: pular as que já vieram deste template -------- */
+
+  const { data: fichasExistentes, error: erroFichas } = await supabase
+    .from("fichas_tecnicas")
+    .select("id, origem_template")
+    .eq("restaurante_id", restauranteId)
+    .not("origem_template", "is", null);
+  if (erroFichas) throw erroFichas;
+
+  const jaImportadas = new Set(
+    ((fichasExistentes ?? []) as { origem_template: string }[]).map((f) => f.origem_template)
+  );
+
+  const aCriar = templates.filter((t) => !jaImportadas.has(t.nomeModelo));
+  if (aCriar.length === 0) {
+    return {
+      ...vazio,
+      insumosCriados: faltantes.length,
+      insumosReaproveitados: reaproveitados,
+      fichasJaExistiam: templates.length,
+    };
+  }
+
+  const { data: fichasNovas, error: erroInsert } = await supabase
+    .from("fichas_tecnicas")
+    .insert(
+      aCriar.map((t) => ({
+        restaurante_id: restauranteId,
+        nome_prato: t.nomeModelo,
+        // Preço zero de propósito: o app é que vai sugerir o preço. Pedir
+        // ao lojista um preço agora seria pedir justamente o que ele não
+        // sabe e veio aqui descobrir.
+        preco_venda: 0,
+        tamanho_ml: t.tamanho_ml,
+        adicionais_gratis_max: t.adicionais_gratis_max,
+        ordem: t.ordem,
+        origem_template: t.nomeModelo,
+      }))
+    )
+    .select("id, origem_template, tamanho_ml");
+  if (erroInsert) throw erroInsert;
+
+  const idPorModelo = new Map(
+    ((fichasNovas ?? []) as { id: string; origem_template: string }[]).map((f) => [
+      f.origem_template,
+      f.id,
+    ])
+  );
+
+  /* ---------- 3. Ingredientes das fichas novas, de uma vez ------------- */
+
+  const linhas: {
+    ficha_tecnica_id: string;
+    insumo_id: string;
+    quantidade_utilizada: number;
+    tipo: string;
+  }[] = [];
+
+  for (const t of aCriar) {
+    const fichaId = idPorModelo.get(t.nomeModelo);
+    if (!fichaId) continue;
+    for (const item of t.itens) {
+      const insumo = porNome.get(chaveNome(item.nome));
+      if (!insumo) {
+        // Item do copo sem insumo no catálogo: o copo entra sem ele em vez
+        // de o import inteiro falhar.
+        console.warn(`[templates] item "${item.nome}" sem insumo correspondente; ignorado`);
+        continue;
+      }
+      linhas.push({
+        ficha_tecnica_id: fichaId,
+        insumo_id: insumo.id,
+        // O template fala em g/ml/un; o banco guarda na unidade de compra
+        // do insumo (160 g de açaí comprado em kg = 0,16).
+        quantidade_utilizada: conversao(item.quantidade, insumo.unidade),
+        tipo: item.tipo,
+      });
+    }
+  }
+
+  if (linhas.length > 0) {
+    const { error } = await supabase.from("ingredientes_ficha").insert(linhas);
+    if (error) throw error;
+  }
+
+  /* ---------- 4. Copo principal: o menor, se ainda não houver --------- */
+
+  const menor = [...(fichasNovas ?? [])].sort(
+    (a, b) =>
+      ((a as { tamanho_ml: number | null }).tamanho_ml ?? Infinity) -
+      ((b as { tamanho_ml: number | null }).tamanho_ml ?? Infinity)
+  )[0] as { id: string } | undefined;
+
+  if (menor) {
+    // `is null` garante que não sobrescreve a escolha de quem já escolheu.
+    const { error } = await supabase
+      .from("restaurantes")
+      .update({ copo_principal: menor.id })
+      .eq("id", restauranteId)
+      .is("copo_principal", null);
+    if (error) console.warn("[templates] não definiu o copo principal:", error);
+  }
+
+  return {
+    insumosCriados: faltantes.length,
+    insumosReaproveitados: reaproveitados,
+    fichasCriadas: aCriar.length,
+    fichasJaExistiam: templates.length - aCriar.length,
+    itensCriados: linhas.length,
+  };
+}
+
+/**
+ * Preços do catálogo padrão, por nome normalizado. Serve para a tela
+ * marcar "preço de exemplo" enquanto o lojista não trocou pelo dele.
+ */
+export function precosDeExemplo(templates: Template[]): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const t of templates) {
+    for (const ins of t.catalogo) {
+      if (!m.has(chaveNome(ins.nome))) m.set(chaveNome(ins.nome), ins.preco);
+    }
+  }
+  return m;
+}
+
+/** O preço deste insumo ainda é o de exemplo (nunca foi editado)? */
+export function ehPrecoDeExemplo(
+  nome: string,
+  precoPago: number,
+  exemplos: Map<string, number>
+): boolean {
+  const ref = exemplos.get(chaveNome(nome));
+  if (ref === undefined) return false;
+  return Math.abs(ref - precoPago) < 0.005;
+}

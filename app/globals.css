@@ -1,42 +1,50 @@
 @import "tailwindcss";
 
 /* =====================================================================
-   Marca Casal do Açaí — tokens centralizados (NUNCA hardcode cor em
-   componente; sempre via estes tokens, para trocar a marca num só lugar).
+   Marca Locus Company — tokens centralizados. NUNCA cor hardcoded em
+   componente: sempre via estes tokens, para a marca mudar num lugar só.
 
-   Contraste auditado:
-     Roxo  #65037E sobre branco ... 11,24:1  (AA)
-     Roxo  #8A0BAA sobre branco ...  7,75:1  (AA)
-     Ink   #2A1F2E sobre branco ... 15,74:1  (AA)
-     Amarelo #FDCA01 sobre branco .. 1,54:1  (REPROVA)
-   Regra fixa: o amarelo #FDCA01 NUNCA é cor de texto sobre fundo claro.
-   Só preenchimento (com texto escuro por cima) ou texto sobre roxo.
-   Para texto âmbar em fundo claro, use --color-accent-ink (#7A5F00).
+   Paleta oficial (Locus Studio): Grafite #252526 · Azul claro #7796F2 ·
+   Azul profundo #27498C · Prata #BFBFBF. Fonte: Manrope.
+
+   Contraste medido (WCAG AA = 4,5:1 para texto normal):
+     Branco sobre brand #27498C ...........  8,7:1
+     brand sobre surface ..................  8,0:1
+     Grafite sobre branco ................. 15,3:1
+     muted sobre surface ..................  5,7:1
+     Azul claro sobre grafite .............  5,4:1
+     Grafite sobre azul claro .............  5,4:1
+   Proibido (reprova): azul claro sobre branco (2,8:1) e prata sobre
+   branco (1,8:1). Os dois são cores de superfície ESCURA.
    ===================================================================== */
 @theme {
-  --color-brand:       #65037E; /* roxo oficial do logo */
-  --color-brand-vivid: #8A0BAA; /* roxo-vivo p/ hover/realce (passa AA) */
-  --color-brand-light: #B85BE0; /* links/texto pequeno sobre superfície escura */
-  --color-brand-deep:  #3F034E; /* títulos, cabeçalhos de tabela */
+  --color-brand:       #27498C; /* azul profundo — ação, links, botões */
+  --color-brand-vivid: #1E3A72; /* hover: mais escuro, mais contraste */
+  --color-brand-light: #7796F2; /* azul claro — texto/link sobre superfície escura */
+  --color-brand-deep:  #252526; /* grafite — títulos e cartões escuros de destaque */
+  --color-prata:       #BFBFBF; /* prata do wordmark — só sobre fundo escuro */
 
-  --color-accent:      #FDCA01; /* amarelo do logo — SÓ preenchimento */
-  --color-accent-ink:  #7A5F00; /* âmbar legível quando precisar de texto amarelo */
+  --color-accent:      #7796F2; /* destaque dentro de cartão escuro */
+  --color-accent-ink:  #252526; /* texto em cima de accent */
 
-  --color-ink:         #2A1F2E; /* texto principal */
-  --color-muted:       #6B5B6E; /* texto secundário */
-  --color-surface:     #FFF9F2; /* creme de fundo, igual ao ebook */
+  --color-ink:         #252526; /* texto principal */
+  --color-muted:       #5F6168; /* texto secundário */
+  --color-surface:     #F5F6F8; /* fundo do painel */
   --color-card:        #FFFFFF;
-  --color-line:        #EFE3EA; /* bordas suaves */
+  --color-line:        #E3E5EA; /* bordas suaves */
 
-  /* Emerald reservado a lucro/sucesso. Loss/amber p/ faixas de CMV. */
+  /* Verde reservado a lucro/sucesso; laranja a alerta; vermelho a prejuízo. */
   --color-profit:      #059669;
   --color-profit-soft: #ECFDF5;
   --color-loss:        #DC2626;
   --color-loss-soft:   #FEF2F2;
   --color-warn:        #D97706;
   --color-warn-soft:   #FFFBEB;
+}
 
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+/* Manrope vem de next/font/local (app/layout.tsx), que expõe a variável. */
+@theme inline {
+  --font-sans: var(--font-manrope), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
 }
 
 html {
@@ -50,11 +58,12 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* Superfície dark de marca (auth, badges iFood no legado) — brilho radial. */
+/* Superfície escura de marca (telas de entrada): o grafite do logo com um
+   brilho radial do azul claro. */
 .brand-glow {
   background:
-    radial-gradient(1200px 600px at 50% -10%, rgba(184, 91, 224, 0.28), transparent 60%),
-    linear-gradient(180deg, #1c0524 0%, #2a0733 100%);
+    radial-gradient(1100px 560px at 50% -12%, rgba(119, 150, 242, 0.22), transparent 62%),
+    linear-gradient(180deg, #1B1B1C 0%, #252526 100%);
 }
 
 /* Barra de rolagem discreta */

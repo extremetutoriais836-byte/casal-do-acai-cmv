@@ -7,9 +7,21 @@ import { Sidebar } from "@/components/Sidebar";
 import { OnboardingModal } from "@/components/OnboardingModal";
 import { Logo } from "@/components/Logo";
 import { NavegacaoEtapas } from "@/components/NavegacaoEtapas";
+import { LiberarAcesso } from "@/components/LiberarAcesso";
+import { AvisoVencimento } from "@/components/AvisoVencimento";
+import { temAcesso } from "@/lib/acesso";
 
 function Shell({ children }: { children: React.ReactNode }) {
-  const { carregando, restaurante } = useApp();
+  const { carregando, restaurante, config } = useApp();
+
+  // Cobrança ligada e sem assinatura em dia: a tela de compra toma o lugar
+  // do app. Desligada, todo mundo entra — é assim que o app se comporta até
+  // o admin ligar a cobrança. /assinatura fica sempre aberta.
+  const aguardandoPagamento =
+    !carregando &&
+    Boolean(restaurante) &&
+    !temAcesso(restaurante!, { ativa: config.cobrancaAtiva }) &&
+    !restaurante!.bloqueado;
   const [drawer, setDrawer] = useState(false);
   const [admin, setAdmin] = useState(false);
 
@@ -72,8 +84,11 @@ function Shell({ children }: { children: React.ReactNode }) {
                 te entregou o material.
               </p>
             </div>
+          ) : aguardandoPagamento ? (
+            <LiberarAcesso />
           ) : (
             <>
+              <AvisoVencimento />
               {children}
               <NavegacaoEtapas />
             </>
@@ -81,7 +96,8 @@ function Shell({ children }: { children: React.ReactNode }) {
         </main>
       </div>
 
-      <OnboardingModal />
+      {/* O tutorial é de como usar o app: só depois que o acesso está liberado. */}
+      {!aguardandoPagamento && <OnboardingModal />}
     </div>
   );
 }

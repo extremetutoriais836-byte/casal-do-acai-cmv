@@ -1,0 +1,211 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { unidadeEscalavel } from "./format";
+import type { FichaCalc, InsumoCalc, TipoItem, UnidadeBase } from "./calculo";
+
+/**
+ * Ponte entre o banco e o motor de cálculo.
+ *
+ * O banco guarda cada insumo na unidade em que o lojista COMPRA (açaí em
+ * kg, leite condensado em g, copo em un) e guarda a quantidade do
+ * ingrediente nessa mesma unidade — 160 g de açaí ficam gravados como
+ * 0,16 kg, para a view `vw_cmv_ficha` continuar somando certo.
+ *
+ * O motor, por outro lado, só pensa em g / ml / un. É aqui que a tradução
+ * acontece, num lugar só: nenhuma tela converte unidade por conta própria.
+ */
+
+export interface InsumoRow {
+  id: string;
+  nome: string;
+  unidade_medida: string;
+  custo_por_unidade: number;
+  preco_pago: number;
+  quantidade_embalagem: number;
+  como_compra: string | null;
+}
+
+export interface ItemRow {
+  id: string;
+  insumo_id: string;
+  quantidade_utilizada: number;
+  tipo: TipoItem;
+}
+
+export interface FichaRow {
+  id: string;
+  nome_prato: string;
+  preco_venda: number;
+  tamanho_ml: number | null;
+  adicionais_gratis_max: number;
+  meta_lucro: number | null;
+  ordem: number;
+  origem_template: string | null;
+  itens: ItemRow[];
+}
+
+/* ------------------------------------------------------------------ *
+ *  Tradução de unidades
+ * ------------------------------------------------------------------ */
+
+/** kg -> g, L -> ml, qualquer outra coisa -> ela mesma (g, ml ou un). */
+export function unidadeBaseDe(unidadeCompra: string): UnidadeBase {
+  const u = unidadeCompra.trim().toLowerCase();
+  if (u === "kg" || u === "g") return "g";
+  if (u === "l" || u === "ml") return "ml";
+  return "un";
+}
+
+/**
+ * Custo de UMA unidade-base. `custo_por_unidade` é por unidade de COMPRA
+ * (R$ 9,80 por kg), então quem compra em kg/L divide por mil.
+ */
+export function custoUnitarioBase(i: InsumoRow): number {
+  const c = Number(i.custo_por_unidade) || 0;
+  return unidadeEscalavel(i.unidade_medida) ? c / 1000 : c;
+}
+
+/** Quantidade gravada (0,16 kg) -> quantidade na unidade-base (160 g). */
+export function quantidadeBase(armazenada: number, unidadeCompra: string): number {
+  return unidadeEscalavel(unidadeCompra) ? armazenada * 1000 : armazenada;
+}
+
+/** Quantidade na unidade-base (160 g) -> quantidade a gravar (0,16 kg). */
+export function quantidadeArmazenada(base: number, unidadeCompra: string): number {
+  return unidadeEscalavel(unidadeCompra) ? base / 1000 : base;
+}
+
+export function paraInsumoCalc(i: InsumoRow): InsumoCalc {
+  return {
+    id: i.id,
+    nome: i.nome,
+    custoUnitario: custoUnitarioBase(i),
+    unidadeBase: unidadeBaseDe(i.unidade_medida),
+  };
+}
+
+export function indexarCalc(insumos: InsumoRow[]): Map<string, InsumoCalc> {
+  return new Map(insumos.map((i) => [i.id, paraInsumoCalc(i)]));
+}
+
+export function paraFichaCalc(f: FichaRow, porId: Map<string, InsumoRow>): FichaCalc {
+  return {
+    id: f.id,
+    nome: f.nome_prato,
+    tamanhoMl: f.tamanho_ml,
+    adicionaisGratisMax: f.adicionais_gratis_max ?? 0,
+    metaLucro: f.meta_lucro,
+    precoVenda: f.preco_venda,
+    itens: f.itens.map((it) => {
+      const ins = porId.get(it.insumo_id);
+      return {
+        insumoId: it.insumo_id,
+        quantidade: ins
+          ? quantidadeBase(Number(it.quantidade_utilizada) || 0, ins.unidade_medida)
+          : Number(it.quantidade_utilizada) || 0,
+        tipo: (it.tipo ?? "base") as TipoItem,
+      };
+    }),
+  };
+}
+
+/* ------------------------------------------------------------------ *
+ *  Leitura
+ * ------------------------------------------------------------------ */
+
+const COLUNAS_INSUMO =
+  "id, nome, unidade_medida, custo_por_unidade, preco_pago, quantidade_embalagem, como_compra";
+const COLUNAS_FICHA =
+  "id, nome_prato, preco_venda, tamanho_ml, adicionais_gratis_max, meta_lucro, ordem, origem_template";
+
+export interface DadosCardapio {
+  insumos: InsumoRow[];
+  fichas: FichaRow[];
+  /** Insumo por id, na forma de banco (a tela precisa da unidade de compra). */
+  insumoPorId: Map<string, InsumoRow>;
+  /** Insumo por id, na forma do motor. */
+  calcPorId: Map<string, InsumoCalc>;
+}
+
+/**
+ * Lê insumos + fichas + ingredientes numa ida só. As três telas que
+ * mostram custo (/fichas, /ficha-tecnica, /dashboard) usam esta função,
+ * então não há como uma divergir das outras.
+ */
+export async function carregarCardapio(
+  supabase: SupabaseClient,
+  restauranteId: string
+): Promise<DadosCardapio> {
+  const [insRes, ficRes] = await Promise.all([
+    supabase
+      .from("insumos")
+      .select(COLUNAS_INSUMO)
+      .eq("restaurante_id", restauranteId)
+      .order("nome"),
+    supabase
+      .from("fichas_tecnicas")
+      .select(COLUNAS_FICHA)
+      .eq("restaurante_id", restauranteId)
+      .order("ordem")
+      .order("nome_prato"),
+  ]);
+
+  if (insRes.error) throw insRes.error;
+  if (ficRes.error) throw ficRes.error;
+
+  const insumos = (insRes.data as InsumoRow[]) ?? [];
+  const base = (ficRes.data as Omit<FichaRow, "itens">[]) ?? [];
+
+  const porFicha = new Map<string, ItemRow[]>();
+  if (base.length > 0) {
+    const { data: itens, error } = await supabase
+      .from("ingredientes_ficha")
+      .select("id, ficha_tecnica_id, insumo_id, quantidade_utilizada, tipo")
+      .in(
+        "ficha_tecnica_id",
+        base.map((f) => f.id)
+      );
+    if (error) throw error;
+    for (const it of (itens as (ItemRow & { ficha_tecnica_id: string })[]) ?? []) {
+      const lista = porFicha.get(it.ficha_tecnica_id);
+      if (lista) lista.push(it);
+      else porFicha.set(it.ficha_tecnica_id, [it]);
+    }
+  }
+
+  // Ordena por tamanho quando houver: 300 antes de 1000, e não "1 litro"
+  // antes de "300 ml" como a ordem alfabética faria.
+  const fichas = base
+    .map((f) => ({ ...f, itens: porFicha.get(f.id) ?? [] }))
+    .sort(
+      (a, b) =>
+        (a.ordem ?? 0) - (b.ordem ?? 0) ||
+        (a.tamanho_ml ?? Infinity) - (b.tamanho_ml ?? Infinity) ||
+        a.nome_prato.localeCompare(b.nome_prato, "pt-BR")
+    );
+
+  return {
+    insumos,
+    fichas,
+    insumoPorId: new Map(insumos.map((i) => [i.id, i])),
+    calcPorId: indexarCalc(insumos),
+  };
+}
+
+/** Soma dos gastos fixos do mês (todas as linhas de custos_fixos). */
+export async function carregarGastoFixo(
+  supabase: SupabaseClient,
+  restauranteId: string
+): Promise<number> {
+  const { data, error } = await supabase
+    .from("custos_fixos")
+    .select("valor_mensal")
+    .eq("restaurante_id", restauranteId);
+  if (error) {
+    console.error("[custos fixos] falha ao somar:", error);
+    return 0;
+  }
+  return ((data ?? []) as { valor_mensal: number }[]).reduce(
+    (acc, c) => acc + (Number(c.valor_mensal) || 0),
+    0
+  );
+}

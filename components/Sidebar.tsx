@@ -2,16 +2,32 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Check, ClipboardList, LogOut, PlayCircle, ShieldCheck } from "lucide-react";
+import { CalendarCheck2, Check, ClipboardList, Gift, LogOut, PlayCircle, ShieldCheck } from "lucide-react";
+import { dataBR } from "@/lib/format";
 import { supabase } from "@/lib/supabase";
 import { Logo } from "./Logo";
 import { NAV_ITENS, type NavItem } from "./nav";
-import { useApp } from "./AppContext";
+import { useApp, type Contadores } from "./AppContext";
+import type { Restaurante } from "@/lib/restaurante";
 
-function etapaConcluida(item: NavItem, c: { insumos: number; fichas: number; custos: number }) {
+/**
+ * Quando uma etapa conta como concluída.
+ *   1. tem ingrediente cadastrado
+ *   2. tem copo COM ao menos um item que sempre vai (copo vazio não conta:
+ *      não há preço a calcular)
+ *   3. informou quantos copos vende por mês — é o que faz o gasto fixo
+ *      entrar no preço. Quem pulou a etapa não ganha o visto, porque não
+ *      concluiu; e o resultado diz que está sem os gastos fixos.
+ *   4. sempre acessível, nunca marcada.
+ */
+function etapaConcluida(
+  item: NavItem,
+  c: Contadores,
+  r: Restaurante | null
+): boolean {
   if (item.requer === "insumos") return c.insumos > 0;
-  if (item.requer === "fichas") return c.fichas > 0;
-  if (item.requer === "custos") return c.custos > 0;
+  if (item.requer === "fichas") return c.fichasMontadas > 0;
+  if (item.requer === "copos_mes") return (r?.copos_mes ?? 0) > 0;
   return false;
 }
 
@@ -24,9 +40,11 @@ export function Sidebar({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { contadores, abrirTutorial, restaurante } = useApp();
+  const { contadores, abrirTutorial, restaurante, config } = useApp();
 
-  const feitas = NAV_ITENS.filter((i) => i.requer && etapaConcluida(i, contadores)).length;
+  const feitas = NAV_ITENS.filter(
+    (i) => i.requer && etapaConcluida(i, contadores, restaurante)
+  ).length;
   const totalComEtapa = NAV_ITENS.filter((i) => i.requer).length + 1; // +1 = "meu lucro"
   const progresso = Math.min(feitas + (feitas >= totalComEtapa - 1 ? 1 : 0), totalComEtapa);
 
@@ -65,7 +83,7 @@ export function Sidebar({
       <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3">
         {NAV_ITENS.map((item, idx) => {
           const ativo = pathname === item.href;
-          const concluida = item.requer ? etapaConcluida(item, contadores) : false;
+          const concluida = item.requer ? etapaConcluida(item, contadores, restaurante) : false;
           const Icone = item.icon;
           return (
             <Link
@@ -114,10 +132,56 @@ export function Sidebar({
               <ClipboardList size={16} />
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-semibold">Ficha técnica</span>
-              <span className="block truncate text-xs text-muted">O que vai em cada copo</span>
+              <span className="block truncate text-sm font-semibold">A conta completa</span>
+              <span className="block truncate text-xs text-muted">Onde cada centavo vai</span>
             </span>
           </Link>
+          <Link
+            href="/bonus"
+            onClick={onNavigate}
+            className={`group flex items-center gap-3 rounded-xl px-3 py-2.5 transition-colors ${
+              pathname === "/bonus" ? "bg-brand/10 text-brand-deep" : "text-ink hover:bg-line/50"
+            }`}
+          >
+            <span
+              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                pathname === "/bonus" ? "bg-brand text-white" : "bg-line/70 text-muted group-hover:bg-line"
+              }`}
+            >
+              <Gift size={16} />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-semibold">Seus bônus</span>
+              <span className="block truncate text-xs text-muted">Guia do iFood e e-books</span>
+            </span>
+          </Link>
+          {config.cobrancaAtiva && (
+            <Link
+              href="/assinatura"
+              onClick={onNavigate}
+              className={`group flex items-center gap-3 rounded-xl px-3 py-2.5 transition-colors ${
+                pathname === "/assinatura" ? "bg-brand/10 text-brand-deep" : "text-ink hover:bg-line/50"
+              }`}
+            >
+              <span
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                  pathname === "/assinatura" ? "bg-brand text-white" : "bg-line/70 text-muted group-hover:bg-line"
+                }`}
+              >
+                <CalendarCheck2 size={16} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-semibold">Minha assinatura</span>
+                <span className="block truncate text-xs text-muted">
+                  {restaurante?.acesso === "liberado"
+                    ? "Cortesia, sem prazo"
+                    : restaurante?.acesso_ate
+                      ? `Válida até ${dataBR(restaurante.acesso_ate)}`
+                      : "Assinar"}
+                </span>
+              </span>
+            </Link>
+          )}
         </div>
 
         {mostrarAdmin && (

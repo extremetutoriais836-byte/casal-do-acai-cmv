@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { getSupabaseServer } from "@/lib/supabaseServer";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { isAdminEmail } from "@/lib/admin";
+import { STATUS_PAGOS } from "@/lib/asaas";
+import { estenderUmMes } from "@/lib/acesso";
 
 /** Confere a sessão e devolve o e-mail se for admin (senão null). */
 async function emailAdmin(): Promise<string | null> {
@@ -26,12 +28,13 @@ export async function GET(request: Request) {
 
   try {
     const admin = getSupabaseAdmin();
-    const [{ data: restaurantes }, { data: fichas }] = await Promise.all([
+    const [{ data: restaurantes }, { data: fichas }, { data: compras }] = await Promise.all([
       admin
         .from("restaurantes")
-        .select("id, nome, email, telefone, onboarding_ok, bloqueado, created_at")
+        .select("id, nome, email, telefone, onboarding_ok, bloqueado, acesso, acesso_ate, created_at")
         .order("created_at", { ascending: false }),
       admin.from("fichas_tecnicas").select("restaurante_id"),
+      admin.from("compras").select("restaurante_id, status, valor"),
     ]);
 
     const fichasPorRest = new Map<string, number>();
@@ -39,9 +42,12 @@ export async function GET(request: Request) {
       fichasPorRest.set(f.restaurante_id, (fichasPorRest.get(f.restaurante_id) ?? 0) + 1);
     }
 
+    const agora = Date.now();
     const lista = ((restaurantes as AdminRow[]) ?? []).map((r) => ({
       ...r,
       fichas: fichasPorRest.get(r.id) ?? 0,
+      // Calculado aqui, com o relógio do servidor, e não na tela.
+      assinatura_valida: Boolean(r.acesso_ate) && new Date(r.acesso_ate as string).getTime() > agora,
     }));
 
     const seteDias = corteSeteDias();
@@ -51,9 +57,18 @@ export async function GET(request: Request) {
       comFicha: lista.filter((r) => r.fichas > 0).length,
       comTelefone: lista.filter((r) => Boolean(r.telefone)).length,
       concluiramTutorial: lista.filter((r) => r.onboarding_ok).length,
+      vendas: ((compras as { status: string }[]) ?? []).filter((c) => STATUS_PAGOS.has(c.status))
+        .length,
     };
 
-    return NextResponse.json({ admin: true, restaurantes: lista, contadores });
+    // Só diz SE está configurado — nunca devolve valor de segredo.
+    const cobranca = {
+      chaveAsaas: Boolean(process.env.ASAAS_API_KEY),
+      tokenWebhook: Boolean(process.env.ASAAS_WEBHOOK_TOKEN),
+      ambiente: process.env.ASAAS_ENV === "production" ? "production" : "sandbox",
+    };
+
+    return NextResponse.json({ admin: true, restaurantes: lista, contadores, cobranca });
   } catch (e) {
     return NextResponse.json(
       { admin: true, erro: (e as Error).message || "Falha ao ler dados." },
@@ -62,7 +77,13 @@ export async function GET(request: Request) {
   }
 }
 
-/** Revogar / restaurar acesso (flag bloqueado). */
+/**
+ * Ações sobre uma conta:
+ *   { restauranteId, bloqueado: boolean }            revogar / restaurar tudo
+ *   { restauranteId, acesso: 'liberado'|'pendente' } cortesia sem prazo, ou tirar
+ *   { restauranteId, maisUmMes: true }               +1 mês de assinatura (ex.:
+ *                                                    pagou por fora do app)
+ */
 export async function POST(request: Request) {
   const email = await emailAdmin();
   if (!email) return NextResponse.json({ erro: "Acesso restrito." }, { status: 403 });
@@ -70,16 +91,32 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => ({}))) as {
     restauranteId?: string;
     bloqueado?: boolean;
+    acesso?: string;
+    maisUmMes?: boolean;
   };
-  if (!body.restauranteId || typeof body.bloqueado !== "boolean") {
+  const mudanca: Record<string, unknown> = {};
+  if (typeof body.bloqueado === "boolean") mudanca.bloqueado = body.bloqueado;
+  if (body.acesso === "liberado" || body.acesso === "pendente") {
+    mudanca.acesso = body.acesso;
+    if (body.acesso === "liberado") mudanca.acesso_liberado_em = new Date().toISOString();
+  }
+  if (!body.restauranteId || (Object.keys(mudanca).length === 0 && !body.maisUmMes)) {
     return NextResponse.json({ erro: "Parâmetros inválidos." }, { status: 400 });
   }
 
   try {
     const admin = getSupabaseAdmin();
+    if (body.maisUmMes) {
+      const { data: atual } = await admin
+        .from("restaurantes")
+        .select("acesso_ate")
+        .eq("id", body.restauranteId)
+        .maybeSingle();
+      mudanca.acesso_ate = estenderUmMes(atual?.acesso_ate ?? null, new Date()).toISOString();
+    }
     const { error } = await admin
       .from("restaurantes")
-      .update({ bloqueado: body.bloqueado })
+      .update(mudanca)
       .eq("id", body.restauranteId);
     if (error) throw error;
     return NextResponse.json({ ok: true });
@@ -95,6 +132,8 @@ interface AdminRow {
   telefone: string | null;
   onboarding_ok: boolean;
   bloqueado: boolean;
+  acesso: string;
+  acesso_ate: string | null;
   created_at: string;
 }
 

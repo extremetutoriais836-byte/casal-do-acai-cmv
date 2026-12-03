@@ -2,8 +2,13 @@
 
 import type { User } from "@supabase/supabase-js";
 import { supabase } from "./supabase";
-import { seedFichasAcai } from "./seedAcai";
-import { TAXA_PLATAFORMA_PADRAO, type ModeloEntrega } from "./calculo";
+import {
+  FOLGA_PADRAO_PCT,
+  META_LUCRO_PADRAO,
+  TAXA_PLATAFORMA_PADRAO,
+  type LojaCalc,
+  type ModeloEntrega,
+} from "./calculo";
 import { traduzErroBanco, type ErroBanco } from "./erros";
 
 export interface Restaurante {
@@ -18,6 +23,21 @@ export interface Restaurante {
   taxa_plataforma: number;
   meta_lucro: number;
   bloqueado: boolean;
+  /** Folga sobre o custo dos ingredientes (sobra, casca, derretimento). */
+  folga_pct: number;
+  /** Estimativa de copos vendidos no mês — rateia o gasto fixo. */
+  copos_mes: number | null;
+  /** Quanto o lojista quer tirar por mês, em reais. */
+  meta_mensal: number | null;
+  /** Ficha destacada no dashboard. */
+  copo_principal: string | null;
+  /**
+   * 'liberado' = cortesia sem prazo; 'pendente' = vale `acesso_ate`.
+   * Só o webhook do Asaas e o admin mudam.
+   */
+  acesso: "liberado" | "pendente";
+  /** Assinatura paga até esta data (ISO). */
+  acesso_ate: string | null;
 }
 
 /** Usuário logado (ou null). Usar no mount das telas do painel. */
@@ -56,13 +76,12 @@ export async function ensureRestauranteDoUsuario(user: User): Promise<Restaurant
     throw new Error(traduzErroBanco(error, "configurar sua conta"));
   }
 
-  // Semeia o kit de açaí na primeira vez.
-  try {
-    await seedFichasAcai(supabase, user.id);
-  } catch (e) {
-    // Não bloqueia o acesso se o seed falhar — só loga.
-    console.error("[seed açaí] falhou:", e);
-  }
+  // NÃO semeia mais o kit da v1 aqui. O cardápio padrão passou a ser um
+  // botão explícito em /insumos ("Usar o cardápio padrão"), com 4 copos,
+  // adicionais grátis e 14 insumos. Semear por trás das cortinas deixava
+  // a conta com 5 fichas antes de o dono pedir, escondia o card de
+  // primeira vez e misturava os dois cardápios. Contas que já foram
+  // semeadas continuam exatamente como estão — nada é apagado.
 
   return getRestaurante(user.id);
 }
@@ -72,7 +91,9 @@ export async function getRestaurante(id: string): Promise<Restaurante> {
   const { data } = await supabase
     .from("restaurantes")
     .select(
-      "id, nome, nome_loja, email, telefone, faturamento_estimado, onboarding_ok, modelo_entrega, taxa_plataforma, meta_lucro, bloqueado"
+      "id, nome, nome_loja, email, telefone, faturamento_estimado, onboarding_ok, " +
+        "modelo_entrega, taxa_plataforma, meta_lucro, bloqueado, " +
+        "folga_pct, copos_mes, meta_mensal, copo_principal, acesso, acesso_ate"
     )
     .eq("id", id)
     .single();
@@ -88,8 +109,31 @@ export async function getRestaurante(id: string): Promise<Restaurante> {
     onboarding_ok: r.onboarding_ok ?? false,
     modelo_entrega: (r.modelo_entrega as ModeloEntrega) ?? "plataforma",
     taxa_plataforma: r.taxa_plataforma ?? TAXA_PLATAFORMA_PADRAO,
-    meta_lucro: r.meta_lucro ?? 4.0,
+    meta_lucro: r.meta_lucro ?? META_LUCRO_PADRAO,
     bloqueado: r.bloqueado ?? false,
+    folga_pct: r.folga_pct ?? FOLGA_PADRAO_PCT,
+    copos_mes: r.copos_mes ?? null,
+    meta_mensal: r.meta_mensal ?? null,
+    copo_principal: r.copo_principal ?? null,
+    // Coluna ausente (migração pendente) = comportamento antigo: liberado.
+    acesso: r.acesso === "pendente" ? "pendente" : "liberado",
+    acesso_ate: r.acesso_ate ?? null,
+  };
+}
+
+/**
+ * Restaurante + gasto fixo do mês na forma que o motor entende. Existe
+ * para nenhuma tela ter de lembrar quais campos o cálculo consome.
+ */
+export function paraLojaCalc(r: Restaurante, gastoFixoMes: number): LojaCalc {
+  return {
+    modeloEntrega: r.modelo_entrega,
+    taxaPlataforma: r.taxa_plataforma,
+    metaLucro: r.meta_lucro,
+    folgaPct: r.folga_pct,
+    gastoFixoMes,
+    coposMes: r.copos_mes,
+    metaMensal: r.meta_mensal,
   };
 }
 
