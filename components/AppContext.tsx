@@ -13,7 +13,13 @@ import { getConfigApp, CONFIG_PADRAO, type ConfigApp } from "@/lib/config";
 
 export interface Contadores {
   insumos: number;
+  /** Total de copos — manda no card de primeira vez. */
   fichas: number;
+  /**
+   * Copos com ao menos um item que SEMPRE vai. Um copo criado e vazio não
+   * conclui a etapa 2: não dá para calcular preço de copo sem nada dentro.
+   */
+  fichasMontadas: number;
   custos: number;
 }
 
@@ -47,12 +53,27 @@ async function carregarContadores(restauranteId: string): Promise<Contadores> {
       .eq("restaurante_id", restauranteId);
     return count ?? 0;
   };
-  const [insumos, fichas, custos] = await Promise.all([
+
+  const [insumos, custos, idsFichas] = await Promise.all([
     conta("insumos"),
-    conta("fichas_tecnicas"),
     conta("custos_fixos"),
+    supabase.from("fichas_tecnicas").select("id").eq("restaurante_id", restauranteId),
   ]);
-  return { insumos, fichas, custos };
+
+  const ids = ((idsFichas.data ?? []) as { id: string }[]).map((f) => f.id);
+  let fichasMontadas = 0;
+  if (ids.length > 0) {
+    const { data } = await supabase
+      .from("ingredientes_ficha")
+      .select("ficha_tecnica_id")
+      .eq("tipo", "base")
+      .in("ficha_tecnica_id", ids);
+    fichasMontadas = new Set(
+      ((data ?? []) as { ficha_tecnica_id: string }[]).map((i) => i.ficha_tecnica_id)
+    ).size;
+  }
+
+  return { insumos, fichas: ids.length, fichasMontadas, custos };
 }
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
@@ -60,7 +81,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [restaurante, setRestaurante] = useState<Restaurante | null>(null);
   const [config, setConfig] = useState<ConfigApp>(CONFIG_PADRAO);
-  const [contadores, setContadores] = useState<Contadores>({ insumos: 0, fichas: 0, custos: 0 });
+  const [contadores, setContadores] = useState<Contadores>({
+    insumos: 0,
+    fichas: 0,
+    fichasMontadas: 0,
+    custos: 0,
+  });
   const [carregando, setCarregando] = useState(true);
   const [tutorialAberto, setTutorialAberto] = useState(false);
 

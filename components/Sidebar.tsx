@@ -6,12 +6,27 @@ import { Check, ClipboardList, LogOut, PlayCircle, ShieldCheck } from "lucide-re
 import { supabase } from "@/lib/supabase";
 import { Logo } from "./Logo";
 import { NAV_ITENS, type NavItem } from "./nav";
-import { useApp } from "./AppContext";
+import { useApp, type Contadores } from "./AppContext";
+import type { Restaurante } from "@/lib/restaurante";
 
-function etapaConcluida(item: NavItem, c: { insumos: number; fichas: number; custos: number }) {
+/**
+ * Quando uma etapa conta como concluída.
+ *   1. tem ingrediente cadastrado
+ *   2. tem copo COM ao menos um item que sempre vai (copo vazio não conta:
+ *      não há preço a calcular)
+ *   3. informou quantos copos vende por mês — é o que faz o gasto fixo
+ *      entrar no preço. Quem pulou a etapa não ganha o visto, porque não
+ *      concluiu; e o resultado diz que está sem os gastos fixos.
+ *   4. sempre acessível, nunca marcada.
+ */
+function etapaConcluida(
+  item: NavItem,
+  c: Contadores,
+  r: Restaurante | null
+): boolean {
   if (item.requer === "insumos") return c.insumos > 0;
-  if (item.requer === "fichas") return c.fichas > 0;
-  if (item.requer === "custos") return c.custos > 0;
+  if (item.requer === "fichas") return c.fichasMontadas > 0;
+  if (item.requer === "copos_mes") return (r?.copos_mes ?? 0) > 0;
   return false;
 }
 
@@ -26,7 +41,9 @@ export function Sidebar({
   const router = useRouter();
   const { contadores, abrirTutorial, restaurante } = useApp();
 
-  const feitas = NAV_ITENS.filter((i) => i.requer && etapaConcluida(i, contadores)).length;
+  const feitas = NAV_ITENS.filter(
+    (i) => i.requer && etapaConcluida(i, contadores, restaurante)
+  ).length;
   const totalComEtapa = NAV_ITENS.filter((i) => i.requer).length + 1; // +1 = "meu lucro"
   const progresso = Math.min(feitas + (feitas >= totalComEtapa - 1 ? 1 : 0), totalComEtapa);
 
@@ -65,7 +82,7 @@ export function Sidebar({
       <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3">
         {NAV_ITENS.map((item, idx) => {
           const ativo = pathname === item.href;
-          const concluida = item.requer ? etapaConcluida(item, contadores) : false;
+          const concluida = item.requer ? etapaConcluida(item, contadores, restaurante) : false;
           const Icone = item.icon;
           return (
             <Link
@@ -114,8 +131,8 @@ export function Sidebar({
               <ClipboardList size={16} />
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-semibold">Ficha técnica</span>
-              <span className="block truncate text-xs text-muted">O que vai em cada copo</span>
+              <span className="block truncate text-sm font-semibold">A conta completa</span>
+              <span className="block truncate text-xs text-muted">Onde cada centavo vai</span>
             </span>
           </Link>
         </div>

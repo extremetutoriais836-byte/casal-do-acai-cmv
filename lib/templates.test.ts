@@ -93,7 +93,10 @@ function fakeClient(): SupabaseClient {
         filtros.push((r) => (r[col] ?? null) === val);
         return q;
       },
-      not(col: string, _op: string, _val: unknown) {
+      // A assinatura do PostgREST é not(coluna, operador, valor). O
+      // importador só usa not(col, "is", null), então o fake implementa
+      // exatamente isso: "tem valor".
+      not(col: string) {
         filtros.push((r) => (r[col] ?? null) !== null);
         return q;
       },

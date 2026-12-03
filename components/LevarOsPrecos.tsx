@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { ClipboardCheck, Copy, Download } from "lucide-react";
-import { brl } from "@/lib/format";
+
 import type { ResultadoCopo } from "@/lib/calculo";
 import { csvDosPrecos, nomeDoArquivo, textoDaLista } from "@/lib/precos";
 

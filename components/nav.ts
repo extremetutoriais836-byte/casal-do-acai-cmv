@@ -12,39 +12,39 @@ export interface NavItem {
   descricao: string;
   icon: LucideIcon;
   etapa: 1 | 2 | 3 | 4;
-  /** chave do contador que precisa ser > 0 p/ a etapa contar como feita */
-  requer: "insumos" | "fichas" | "custos" | null;
+  /** O que precisa estar feito para a etapa contar como concluída. */
+  requer: "insumos" | "fichas" | "copos_mes" | null;
 }
 
 export const NAV_ITENS: NavItem[] = [
   {
     href: "/insumos",
-    label: "Meus ingredientes",
-    descricao: "O que você compra",
+    label: "O que você compra",
+    descricao: "Ingredientes e embalagens",
     icon: ShoppingBasket,
     etapa: 1,
     requer: "insumos",
   },
   {
     href: "/fichas",
-    label: "Meus copos",
-    descricao: "A ficha de cada tamanho",
+    label: "O que vai em cada copo",
+    descricao: "Monte como você serve",
     icon: CupSoda,
     etapa: 2,
     requer: "fichas",
   },
   {
     href: "/custos-fixos",
-    label: "Custos fixos",
-    descricao: "Aluguel, energia, entrega",
+    label: "Minha loja",
+    descricao: "Entrega, gastos e volume",
     icon: Receipt,
     etapa: 3,
-    requer: "custos",
+    requer: "copos_mes",
   },
   {
     href: "/dashboard",
-    label: "Meu lucro",
-    descricao: "Quanto sobra em cada copo",
+    label: "Seu preço no iFood",
+    descricao: "O número pra digitar",
     icon: TrendingUp,
     etapa: 4,
     requer: null,

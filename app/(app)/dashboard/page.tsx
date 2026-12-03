@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ChevronDown, Pencil, TriangleAlert } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useApp } from "@/components/AppContext";
@@ -39,7 +40,8 @@ import { LevarOsPrecos } from "@/components/LevarOsPrecos";
 const DESCONTO_PADRAO = 15;
 
 export default function DashboardPage() {
-  const { restaurante, recarregarRestaurante } = useApp();
+  const { restaurante, contadores, carregando: carregandoApp, recarregarRestaurante } = useApp();
+  const router = useRouter();
 
   const [dados, setDados] = useState<DadosCardapio | null>(null);
   const [gastoFixo, setGastoFixo] = useState(0);
@@ -62,6 +64,15 @@ export default function DashboardPage() {
     setExemplos(precosDeExemplo(t));
     setCarregando(false);
   }, [restaurante]);
+
+  // Conta recém-criada: não há copo nem ingrediente, então esta tela só
+  // teria um vazio a oferecer. Manda para onde o cardápio padrão espera.
+  // Vale uma vez: no instante em que existe qualquer ingrediente, para.
+  useEffect(() => {
+    if (!carregandoApp && contadores.insumos === 0 && contadores.fichas === 0) {
+      router.replace("/insumos");
+    }
+  }, [carregandoApp, contadores.insumos, contadores.fichas, router]);
 
   useEffect(() => {
     void (async () => {

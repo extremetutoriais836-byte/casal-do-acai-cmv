@@ -118,46 +118,47 @@ const SLIDES: Slide[] = [
   {
     videoKey: "boas_vindas",
     Anim: AnimCopo,
-    titulo: "Vamos descobrir quanto custa o seu copo",
+    titulo: "Vamos descobrir por quanto vender o seu copo",
     paragrafo:
-      "A maioria das lojas de açaí não sabe o custo real do que vende — e por isso precifica no chute. Em quatro passos simples você vai saber exatamente quanto gasta em cada copo e por quanto precisa vender para lucrar de verdade.",
+      "A maioria das lojas de açaí precifica no chute, porque descobrir o custo real dá trabalho. Em quatro passos você vai saber quanto gasta em cada copo e qual preço digitar no iFood para sobrar o que você quer.",
     destaque:
-      "No fim você sai com a lista de preços da sua loja pronta para corrigir o cardápio. Leva cerca de 15 minutos e você pode parar e voltar quando quiser.",
+      "No fim você sai com a lista de preços pronta para corrigir o cardápio. Leva cerca de 10 minutos, e dá para parar e voltar quando quiser.",
   },
   {
     videoKey: "passo_1",
     Anim: AnimCusto,
-    titulo: "Comece cadastrando o que você compra",
+    titulo: "Comece pelo que você compra",
     paragrafo:
-      "Açaí, paçoca, leite em pó, leite condensado, copos. Para cada item você informa quanto pagou e quanto vem no pacote. A gente calcula sozinho quanto custa cada grama.",
+      "Açaí, leite em pó, paçoca, copos, colher. Para cada item, quanto você pagou e quanto vinha no pacote. A conta por grama é por nossa conta.",
     destaque:
-      "Exemplo: pacote de paçoca de 1 kg por R$ 18,00 → cada grama custa R$ 0,018. Uma dosadora de 10 g sai por R$ 0,18.",
+      "Se é a sua primeira vez, um botão monta o cardápio inteiro — 14 ingredientes e 4 copos, de 300 ml a 1 litro. Você só troca os preços pelos da sua última compra.",
   },
   {
     videoKey: "passo_2",
     Anim: AnimCopos,
-    titulo: "Monte a ficha de cada tamanho",
+    titulo: "Monte o copo como você serve",
     paragrafo:
-      "Já deixamos os cinco tamanhos prontos com as gramaturas do método: 300 ml, 400 ml, 500 ml, 700 ml e 1 litro. Você só confere se bate com o que faz na sua loja e ajusta se precisar.",
+      "Cada copo tem duas listas: o que SEMPRE vai (açaí, leite, embalagem) e os ADICIONAIS GRÁTIS que o cliente escolhe. Você diz quantos ele pode escolher, e a gente soma os mais caros.",
     destaque:
-      "Assim que os ingredientes estiverem cadastrados, o custo de cada copo aparece automaticamente.",
+      "É aqui que a maioria perde dinheiro sem ver. Se o cliente pode escolher 3 de graça, ele vai escolher os 3 melhores — e o seu preço precisa aguentar isso.",
   },
   {
     videoKey: "passo_3",
     Anim: AnimEntrega,
-    titulo: "Aluguel, energia, equipe e a taxa do aplicativo",
+    titulo: "Três perguntas sobre a sua loja",
     paragrafo:
-      "O custo do copo não é tudo. Para saber o lucro de verdade, informe seus gastos fixos do mês e escolha como você entrega: entrega própria → taxa de 15,5%; entrega pelo aplicativo → taxa de 30%.",
-    destaque: "Você pode trocar quando quiser e comparar o que sobra em cada modelo.",
+      "Como você entrega (pelo iFood, cerca de 30 %, ou por motoboy próprio, cerca de 15,5 %), quanto gasta por mês com a loja e quantos copos vende por mês. É essa última que faz o aluguel entrar no preço de cada copo.",
+    destaque:
+      "Não sabe ainda? Chute, ou pule. O resultado sai avisando que está sem os gastos fixos, e você volta depois.",
   },
   {
     videoKey: "passo_4",
     Anim: AnimLucro,
-    titulo: "Agora sim: quanto sobra em cada copo",
+    titulo: "E o app responde com um preço",
     paragrafo:
-      "Com tudo preenchido, você vê o custo, a margem e o preço mínimo de cada tamanho — o valor abaixo do qual você está trabalhando de graça. Esse é o número que você leva para a sua loja: compare com o preço do seu cardápio hoje e corrija o que estiver abaixo.",
+      "Uma frase: coloque o copo de 300 ml a R$ 20,90. Mais quanto sobra pra você em cada venda, quantos copos precisa vender para tirar a sua meta do mês, e o que acontece se você der desconto.",
     destaque:
-      "No fim da última etapa você pode copiar ou baixar a lista pronta, para ajustar os preços na loja e nos aplicativos. Pronto para começar?",
+      "No fim você copia a lista pronta para o celular ou baixa a planilha. É com ela que você vai ajustar os preços no seu cardápio. Pronto para começar?",
   },
 ];
 

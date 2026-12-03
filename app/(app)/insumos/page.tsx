@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import Link from "next/link";
+import { ArrowRight, Pencil, Plus, Trash2 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useApp } from "@/components/AppContext";
 import { traduzErroBanco } from "@/lib/erros";
@@ -331,6 +332,13 @@ export default function InsumosPage() {
           })
         )}
       </div>
+
+      <Link
+        href="/fichas"
+        className="mt-8 flex w-full items-center justify-center gap-2 rounded-xl bg-brand px-5 py-4 text-base font-bold text-white transition-colors hover:bg-brand-vivid"
+      >
+        Próximo: montar meus copos <ArrowRight size={18} />
+      </Link>
 
       <Toast mensagem={aviso} onFechar={() => setAviso(null)} />
 
