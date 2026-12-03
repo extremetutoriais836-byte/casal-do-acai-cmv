@@ -1,34 +1,37 @@
 @import "tailwindcss";
 
 /* =====================================================================
-   Marca Casal do Açaí — tokens centralizados (NUNCA hardcode cor em
-   componente; sempre via estes tokens, para trocar a marca num só lugar).
+   Marca Locus Company — tokens centralizados. NUNCA cor hardcoded em
+   componente: sempre via estes tokens, para a marca mudar num lugar só.
 
-   Contraste auditado:
-     Roxo  #65037E sobre branco ... 11,24:1  (AA)
-     Roxo  #8A0BAA sobre branco ...  7,75:1  (AA)
-     Ink   #2A1F2E sobre branco ... 15,74:1  (AA)
-     Amarelo #FDCA01 sobre branco .. 1,54:1  (REPROVA)
-   Regra fixa: o amarelo #FDCA01 NUNCA é cor de texto sobre fundo claro.
-   Só preenchimento (com texto escuro por cima) ou texto sobre roxo.
-   Para texto âmbar em fundo claro, use --color-accent-ink (#7A5F00).
+   Contraste auditado (WCAG AA = 4,5:1 para texto normal):
+     Branco sobre brand  #3062E5 ......  5,2:1  (AA)
+     brand  #3062E5 sobre surface ......  4,8:1  (AA)
+     brand-deep #0E1A3A sobre branco ... 17,1:1  (AA)
+     muted #5B6275 sobre surface .......  5,6:1  (AA)
+     brand-light #578CFE sobre brand-deep 5,3:1  (AA)
+   Regras fixas:
+     - brand-light é para texto/link sobre superfície ESCURA. Sobre fundo
+       claro ele reprova (3,2:1).
+     - accent é o destaque dentro de cartões escuros; texto em cima dele
+       usa accent-ink.
    ===================================================================== */
 @theme {
-  --color-brand:       #65037E; /* roxo oficial do logo */
-  --color-brand-vivid: #8A0BAA; /* roxo-vivo p/ hover/realce (passa AA) */
-  --color-brand-light: #B85BE0; /* links/texto pequeno sobre superfície escura */
-  --color-brand-deep:  #3F034E; /* títulos, cabeçalhos de tabela */
+  --color-brand:       #3062E5; /* azul Locus — ação */
+  --color-brand-vivid: #234FC4; /* hover: mais escuro, mais contraste */
+  --color-brand-light: #578CFE; /* texto/link pequeno sobre superfície escura */
+  --color-brand-deep:  #0E1A3A; /* títulos e cartões escuros de destaque */
 
-  --color-accent:      #FDCA01; /* amarelo do logo — SÓ preenchimento */
-  --color-accent-ink:  #7A5F00; /* âmbar legível quando precisar de texto amarelo */
+  --color-accent:      #578CFE; /* destaque sobre superfície escura */
+  --color-accent-ink:  #0E1A3A; /* texto em cima de accent */
 
-  --color-ink:         #2A1F2E; /* texto principal */
-  --color-muted:       #6B5B6E; /* texto secundário */
-  --color-surface:     #FFF9F2; /* creme de fundo, igual ao ebook */
+  --color-ink:         #16161A; /* texto principal */
+  --color-muted:       #5B6275; /* texto secundário */
+  --color-surface:     #F4F6FB; /* fundo do painel */
   --color-card:        #FFFFFF;
-  --color-line:        #EFE3EA; /* bordas suaves */
+  --color-line:        #E2E7F0; /* bordas suaves */
 
-  /* Emerald reservado a lucro/sucesso. Loss/amber p/ faixas de CMV. */
+  /* Verde reservado a lucro/sucesso; laranja a alerta; vermelho a prejuízo. */
   --color-profit:      #059669;
   --color-profit-soft: #ECFDF5;
   --color-loss:        #DC2626;
@@ -50,11 +53,11 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* Superfície dark de marca (auth, badges iFood no legado) — brilho radial. */
+/* Superfície escura de marca (telas de entrada) — brilho radial azul. */
 .brand-glow {
   background:
-    radial-gradient(1200px 600px at 50% -10%, rgba(184, 91, 224, 0.28), transparent 60%),
-    linear-gradient(180deg, #1c0524 0%, #2a0733 100%);
+    radial-gradient(1200px 600px at 50% -10%, rgba(87, 140, 254, 0.30), transparent 60%),
+    linear-gradient(180deg, #0B1020 0%, #0E1A3A 100%);
 }
 
 /* Barra de rolagem discreta */

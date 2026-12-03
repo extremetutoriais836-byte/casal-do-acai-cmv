@@ -1,9 +1,27 @@
-/**
- * Marca reduzida do Casal do Açaí para header/login (o badge completo — dois
- * rostos, copos, palmeiras — não sobrevive abaixo de ~100px). Aqui: o símbolo
- * (copo de açaí) + wordmark. Cores 100% via tokens de marca (@theme).
- */
+import Image from "next/image";
 
+/**
+ * Marca Locus Company.
+ *
+ * LOGO OFICIAL: o arquivo da marca ainda não está no repositório. Quando
+ * estiver, coloque-o em `public/` e preencha os caminhos abaixo — o resto do
+ * app troca sozinho. Duas versões porque o wordmark oficial é prateado e só
+ * funciona sobre fundo escuro:
+ *   escuro -> telas de entrada (fundo azul-marinho)
+ *   claro  -> painel (fundo claro); se só houver a versão prateada, deixe
+ *             `claro` nulo e o painel usa o wordmark tipográfico.
+ * Enquanto os caminhos forem nulos, o app usa o wordmark tipográfico abaixo,
+ * desenhado só com os tokens de cor.
+ */
+const LOGO_OFICIAL: {
+  escuro: { src: string; largura: number; altura: number } | null;
+  claro: { src: string; largura: number; altura: number } | null;
+} = {
+  escuro: null,
+  claro: null,
+};
+
+/** Monograma — ícone quadrado (favicon, 404, espaços pequenos). */
 export function LogoMark({ size = 40 }: { size?: number }) {
   return (
     <svg
@@ -12,21 +30,11 @@ export function LogoMark({ size = 40 }: { size?: number }) {
       viewBox="0 0 48 48"
       fill="none"
       role="img"
-      aria-label="Casal do Açaí"
+      aria-label="Locus"
     >
-      {/* copo */}
-      <path
-        d="M12 14h24l-2.4 26.5a3 3 0 0 1-3 2.7H17.4a3 3 0 0 1-3-2.7L12 14Z"
-        fill="var(--color-brand)"
-      />
-      {/* açaí (creme no topo) */}
-      <path d="M12 14h24l-.7 7.5c-4 2.5-6.6-1.6-11.3-1.6-4.7 0-7.3 4-11.3 1.6L12 14Z" fill="var(--color-brand-vivid)" />
-      {/* topping amarelo */}
-      <circle cx="19" cy="12" r="3" fill="var(--color-accent)" />
-      <circle cx="27" cy="10.5" r="3.6" fill="var(--color-accent)" />
-      <circle cx="33" cy="12.5" r="2.4" fill="var(--color-accent)" />
-      {/* colher */}
-      <rect x="30" y="4" width="2.4" height="16" rx="1.2" fill="var(--color-brand-deep)" transform="rotate(20 31 12)" />
+      <rect width="48" height="48" rx="12" fill="var(--color-brand)" />
+      <path d="M17 12h5v19h11v5H17V12Z" fill="#FFFFFF" />
+      <circle cx="33" cy="15" r="3.2" fill="var(--color-brand-light)" />
     </svg>
   );
 }
@@ -34,22 +42,59 @@ export function LogoMark({ size = 40 }: { size?: number }) {
 export function Logo({
   size = 36,
   variant = "light",
+  comProduto = true,
 }: {
   size?: number;
   variant?: "light" | "dark";
+  /** Mostra "Calculadora de CMV" junto da marca. */
+  comProduto?: boolean;
 }) {
-  const primary = variant === "dark" ? "#FFFFFF" : "var(--color-brand-deep)";
-  const accent = variant === "dark" ? "var(--color-accent)" : "var(--color-brand)";
+  const oficial = variant === "dark" ? LOGO_OFICIAL.escuro : LOGO_OFICIAL.claro;
+  const produtoCor = variant === "dark" ? "var(--color-brand-light)" : "var(--color-brand)";
+
+  if (oficial) {
+    const altura = Math.round(size * 0.8);
+    return (
+      <span className="inline-flex flex-col gap-1 select-none">
+        <Image
+          src={oficial.src}
+          alt="Locus"
+          height={altura}
+          width={Math.round((oficial.largura / oficial.altura) * altura)}
+          priority
+        />
+        {comProduto && (
+          <span
+            className="text-[10px] font-bold tracking-[0.2em]"
+            style={{ color: produtoCor }}
+          >
+            CALCULADORA DE CMV
+          </span>
+        )}
+      </span>
+    );
+  }
+
+  const nomeCor = variant === "dark" ? "#E6EAF2" : "var(--color-brand-deep)";
+
   return (
     <span className="inline-flex items-center gap-2.5 select-none">
       <LogoMark size={size} />
       <span className="leading-none">
-        <span className="block text-[10px] font-bold tracking-[0.22em]" style={{ color: accent }}>
-          CASAL DO
+        <span
+          className="block font-extrabold tracking-tight"
+          style={{ color: nomeCor, fontSize: Math.round(size * 0.55) }}
+        >
+          Locus
         </span>
-        <span className="block text-lg font-extrabold tracking-tight" style={{ color: primary }}>
-          Açaí
-        </span>
+        {comProduto && (
+          <span
+            className="mt-1 block text-[9px] font-bold tracking-[0.2em]"
+            style={{ color: produtoCor }}
+          >
+            CALCULADORA DE CMV
+          </span>
+        )}
       </span>
     </span>
   );

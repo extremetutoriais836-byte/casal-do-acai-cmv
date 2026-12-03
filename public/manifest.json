@@ -1,12 +1,16 @@
 {
-  "name": "Casal do Açaí",
-  "short_name": "Casal do Açaí",
+  "name": "Locus · Calculadora de CMV",
+  "short_name": "Locus CMV",
   "description": "A calculadora de custo e preço do seu copo de açaí.",
   "start_url": "/dashboard",
   "display": "standalone",
-  "background_color": "#FFF9F2",
-  "theme_color": "#65037E",
+  "background_color": "#F4F6FB",
+  "theme_color": "#0E1A3A",
   "icons": [
-    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
   ]
 }

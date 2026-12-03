@@ -2,14 +2,14 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Casal do Açaí",
+  title: "Calculadora de CMV · Locus",
   description:
-    "A calculadora de custo (CMV) e preço do seu copo de açaí. Descubra quanto custa e por quanto vender cada tamanho.",
-  applicationName: "Casal do Açaí",
+    "A calculadora de custo (CMV) e preço do seu copo de açaí, da Locus Company. Descubra quanto custa e por quanto vender cada tamanho no iFood.",
+  applicationName: "Locus · Calculadora de CMV",
 };
 
 export const viewport: Viewport = {
-  themeColor: "#65037E",
+  themeColor: "#0E1A3A",
   width: "device-width",
   initialScale: 1,
 };

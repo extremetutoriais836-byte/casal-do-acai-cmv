@@ -100,7 +100,7 @@ export default function CadastroPage() {
             type="text"
             value={nomeLoja}
             onChange={setNomeLoja}
-            placeholder="Ex: Açaí do Casal"
+            placeholder="Ex: Açaí da Praça"
             ajuda="É o nome que vai aparecer aqui no app."
             required
           />
