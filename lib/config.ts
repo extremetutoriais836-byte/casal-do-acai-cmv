@@ -21,6 +21,10 @@ export interface ConfigApp {
   faixasCmv: FaixaCmv[];
   taxasEntrega: TaxasEntrega;
   metaLucroPadrao: number;
+  /** Conta nova só usa o app depois de pagar (checkout Asaas). */
+  cobrancaAtiva: boolean;
+  /** Preço do acesso, em reais. null = vendas ainda não abertas. */
+  precoAcesso: number | null;
 }
 
 export const CONFIG_PADRAO: ConfigApp = {
@@ -40,6 +44,8 @@ export const CONFIG_PADRAO: ConfigApp = {
   ],
   taxasEntrega: { propria: 15.5, plataforma: 30.0 },
   metaLucroPadrao: 4.0,
+  cobrancaAtiva: false,
+  precoAcesso: null,
 };
 
 /**
@@ -64,6 +70,8 @@ export async function getConfigApp(client: SupabaseClient): Promise<ConfigApp> {
         (map.get("taxas_entrega") as TaxasEntrega) ?? CONFIG_PADRAO.taxasEntrega,
       metaLucroPadrao:
         parseNumeroJsonb(map.get("meta_lucro_padrao")) ?? CONFIG_PADRAO.metaLucroPadrao,
+      cobrancaAtiva: map.get("cobranca_ativa") === true,
+      precoAcesso: parseNumeroJsonb(map.get("preco_acesso")),
     };
   } catch {
     return CONFIG_PADRAO;

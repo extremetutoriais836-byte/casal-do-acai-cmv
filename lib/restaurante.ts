@@ -31,6 +31,8 @@ export interface Restaurante {
   meta_mensal: number | null;
   /** Ficha destacada no dashboard. */
   copo_principal: string | null;
+  /** 'liberado' | 'pendente'. Só o webhook do Asaas e o admin mudam. */
+  acesso: "liberado" | "pendente";
 }
 
 /** Usuário logado (ou null). Usar no mount das telas do painel. */
@@ -86,7 +88,7 @@ export async function getRestaurante(id: string): Promise<Restaurante> {
     .select(
       "id, nome, nome_loja, email, telefone, faturamento_estimado, onboarding_ok, " +
         "modelo_entrega, taxa_plataforma, meta_lucro, bloqueado, " +
-        "folga_pct, copos_mes, meta_mensal, copo_principal"
+        "folga_pct, copos_mes, meta_mensal, copo_principal, acesso"
     )
     .eq("id", id)
     .single();
@@ -108,6 +110,8 @@ export async function getRestaurante(id: string): Promise<Restaurante> {
     copos_mes: r.copos_mes ?? null,
     meta_mensal: r.meta_mensal ?? null,
     copo_principal: r.copo_principal ?? null,
+    // Coluna ausente (migração pendente) = comportamento antigo: liberado.
+    acesso: r.acesso === "pendente" ? "pendente" : "liberado",
   };
 }
 

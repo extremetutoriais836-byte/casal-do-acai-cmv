@@ -7,9 +7,16 @@ import { Sidebar } from "@/components/Sidebar";
 import { OnboardingModal } from "@/components/OnboardingModal";
 import { Logo } from "@/components/Logo";
 import { NavegacaoEtapas } from "@/components/NavegacaoEtapas";
+import { LiberarAcesso } from "@/components/LiberarAcesso";
 
 function Shell({ children }: { children: React.ReactNode }) {
-  const { carregando, restaurante } = useApp();
+  const { carregando, restaurante, config } = useApp();
+
+  // Cobrança ligada e conta sem pagamento: a tela de compra toma o lugar do
+  // app. Desligada, todo mundo entra — é assim que o app se comporta até o
+  // admin ligar a cobrança.
+  const aguardandoPagamento =
+    !carregando && config.cobrancaAtiva && restaurante?.acesso !== "liberado";
   const [drawer, setDrawer] = useState(false);
   const [admin, setAdmin] = useState(false);
 
@@ -72,6 +79,8 @@ function Shell({ children }: { children: React.ReactNode }) {
                 te entregou o material.
               </p>
             </div>
+          ) : aguardandoPagamento ? (
+            <LiberarAcesso />
           ) : (
             <>
               {children}
@@ -81,7 +90,8 @@ function Shell({ children }: { children: React.ReactNode }) {
         </main>
       </div>
 
-      <OnboardingModal />
+      {/* O tutorial é de como usar o app: só depois que o acesso está liberado. */}
+      {!aguardandoPagamento && <OnboardingModal />}
     </div>
   );
 }

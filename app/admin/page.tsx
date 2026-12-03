@@ -15,8 +15,14 @@ interface RestauranteAdmin {
   telefone: string | null;
   onboarding_ok: boolean;
   bloqueado: boolean;
+  acesso: string;
   created_at: string;
   fichas: number;
+}
+interface StatusCobranca {
+  chaveAsaas: boolean;
+  tokenWebhook: boolean;
+  ambiente: "sandbox" | "production";
 }
 interface Contadores {
   total: number;
@@ -24,6 +30,7 @@ interface Contadores {
   comFicha: number;
   comTelefone: number;
   concluiramTutorial: number;
+  vendas: number;
 }
 
 export default function AdminPage() {
@@ -44,6 +51,11 @@ export default function AdminPage() {
   const [taxas, setTaxas] = useState<TaxasEntrega>({ propria: 15.5, plataforma: 30 });
   const [msg, setMsg] = useState<string | null>(null);
 
+  const [statusCobranca, setStatusCobranca] = useState<StatusCobranca | null>(null);
+  const [cobrancaAtiva, setCobrancaAtiva] = useState(false);
+  const [preco, setPreco] = useState("");
+  const [msgCobranca, setMsgCobranca] = useState<string | null>(null);
+
   async function carregar() {
     const res = await fetch("/api/admin");
     if (res.status === 403) {
@@ -54,6 +66,7 @@ export default function AdminPage() {
     const data = await res.json();
     setRestaurantes(data.restaurantes ?? []);
     setContadores(data.contadores ?? null);
+    setStatusCobranca(data.cobranca ?? null);
 
     const cfgRes = await fetch("/api/admin/config");
     if (cfgRes.ok) {
@@ -67,6 +80,9 @@ export default function AdminPage() {
       if (tx) setTaxas(tx);
       const ml = map.get("meta_lucro_padrao");
       if (ml != null) setMeta(String(ml));
+      setCobrancaAtiva(map.get("cobranca_ativa") === true);
+      const pr = map.get("preco_acesso");
+      setPreco(typeof pr === "number" ? String(pr).replace(".", ",") : "");
     }
     setCarregando(false);
   }
@@ -131,6 +147,41 @@ export default function AdminPage() {
     URL.revokeObjectURL(url);
   }
 
+  async function gravarCobranca(ativa: boolean) {
+    setMsgCobranca(null);
+    const valor = Number(preco.replace(/\./g, "").replace(",", "."));
+    if (!(valor > 0)) {
+      setMsgCobranca("Defina um preço maior que zero.");
+      return;
+    }
+    const r1 = await fetch("/api/admin/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chave: "preco_acesso", valor }),
+    });
+    const r2 = await fetch("/api/admin/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chave: "cobranca_ativa", valor: ativa }),
+    });
+    if (r1.ok && r2.ok) {
+      setCobrancaAtiva(ativa);
+      setMsgCobranca(ativa ? "Cobrança ligada. Contas novas agora pagam para entrar." : "Salvo. A cobrança está desligada.");
+    } else {
+      setMsgCobranca("Falha ao salvar.");
+    }
+  }
+
+  async function mudarAcesso(r: RestauranteAdmin) {
+    const novo = r.acesso === "liberado" ? "pendente" : "liberado";
+    setRestaurantes((prev) => prev.map((x) => (x.id === r.id ? { ...x, acesso: novo } : x)));
+    await fetch("/api/admin", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ restauranteId: r.id, acesso: novo }),
+    });
+  }
+
   async function toggleBloqueio(r: RestauranteAdmin) {
     setRestaurantes((prev) =>
       prev.map((x) => (x.id === r.id ? { ...x, bloqueado: !x.bloqueado } : x))
@@ -187,13 +238,82 @@ export default function AdminPage() {
 
       {/* Contadores */}
       {contadores && (
-        <div className="mb-8 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="mb-8 grid grid-cols-2 gap-3 sm:grid-cols-5">
           <Kpi rotulo="Cadastros" valor={contadores.total} />
           <Kpi rotulo="Últimos 7 dias" valor={contadores.ultimos7} />
           <Kpi rotulo="Montaram 1ª ficha" valor={contadores.comFicha} destaque />
           <Kpi rotulo="Com WhatsApp" valor={contadores.comTelefone} />
+          <Kpi rotulo="Vendas pagas" valor={contadores.vendas ?? 0} destaque />
         </div>
       )}
+
+      {/* Venda do acesso */}
+      <Card className="mb-8">
+        <h2 className="text-sm font-bold text-ink">Venda do acesso (Asaas)</h2>
+        <p className="mt-1 text-xs text-muted">
+          Desligada, todo mundo que cria conta entra. Ligada, conta NOVA paga para entrar; quem já
+          tinha conta continua com acesso.
+        </p>
+
+        {statusCobranca && (
+          <ul className="mt-4 space-y-1 text-sm">
+            <ItemStatus ok={statusCobranca.chaveAsaas} texto="Chave da API do Asaas (ASAAS_API_KEY)" />
+            <ItemStatus ok={statusCobranca.tokenWebhook} texto="Token do webhook (ASAAS_WEBHOOK_TOKEN)" />
+            <li className="text-xs text-muted">
+              Ambiente:{" "}
+              <strong className="text-ink">
+                {statusCobranca.ambiente === "production" ? "produção (cobra de verdade)" : "sandbox (teste)"}
+              </strong>{" "}
+              · ASAAS_ENV
+            </li>
+          </ul>
+        )}
+
+        <div className="mt-4 flex flex-wrap items-end gap-3">
+          <label>
+            <Rotulo ajuda="Pagamento único, em reais">Preço do acesso</Rotulo>
+            <Input
+              inputMode="decimal"
+              className="w-36"
+              value={preco}
+              onChange={(e) => setPreco(e.target.value)}
+              placeholder="Ex: 97,00"
+            />
+          </label>
+          {cobrancaAtiva ? (
+            <>
+              <Botao onClick={() => gravarCobranca(true)}>Salvar preço</Botao>
+              <Botao variante="secundario" onClick={() => gravarCobranca(false)}>
+                Desligar cobrança
+              </Botao>
+            </>
+          ) : (
+            <>
+              <Botao
+                onClick={() => gravarCobranca(true)}
+                disabled={!statusCobranca?.chaveAsaas || !statusCobranca?.tokenWebhook}
+              >
+                Ligar cobrança
+              </Botao>
+              <Botao variante="secundario" onClick={() => gravarCobranca(false)}>
+                Só salvar o preço
+              </Botao>
+            </>
+          )}
+        </div>
+        <p className="mt-2 text-xs font-semibold">
+          Situação:{" "}
+          <span className={cobrancaAtiva ? "text-profit" : "text-muted"}>
+            {cobrancaAtiva ? "cobrança LIGADA" : "cobrança desligada"}
+          </span>
+        </p>
+        {(!statusCobranca?.chaveAsaas || !statusCobranca?.tokenWebhook) && !cobrancaAtiva && (
+          <p className="mt-1 text-xs text-warn">
+            Para ligar, configure as duas variáveis na Vercel e faça um novo deploy.
+          </p>
+        )}
+        {msgCobranca && <p className="mt-2 text-sm font-medium text-profit">{msgCobranca}</p>}
+      </Card>
 
       {/* Config */}
       <Card className="mb-8">
@@ -296,7 +416,7 @@ export default function AdminPage() {
         <Vazio>Nenhum cadastro encontrado.</Vazio>
       ) : (
         <div className="overflow-x-auto rounded-2xl border border-line">
-          <table className="w-full min-w-[640px] text-sm">
+          <table className="w-full min-w-[720px] text-sm">
             <thead className="bg-brand/8 text-left text-xs uppercase tracking-wide text-brand-deep">
               <tr>
                 <th className="px-4 py-3">Nome</th>
@@ -305,6 +425,7 @@ export default function AdminPage() {
                 <th className="px-4 py-3">Cadastro</th>
                 <th className="px-4 py-3 text-center">Tutorial</th>
                 <th className="px-4 py-3 text-center">Fichas</th>
+                <th className="px-4 py-3 text-center">Acesso</th>
                 <th className="px-4 py-3 text-right">Ação</th>
               </tr>
             </thead>
@@ -338,6 +459,19 @@ export default function AdminPage() {
                   <td className="px-4 py-3 text-muted">{formatarData(r.created_at)}</td>
                   <td className="px-4 py-3 text-center">{r.onboarding_ok ? "✓" : "—"}</td>
                   <td className="px-4 py-3 text-center font-semibold text-brand-deep">{r.fichas}</td>
+                  <td className="px-4 py-3 text-center">
+                    <button
+                      onClick={() => mudarAcesso(r)}
+                      title={r.acesso === "liberado" ? "Tirar o acesso" : "Liberar à mão (ex.: pagou por fora)"}
+                      className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                        r.acesso === "liberado"
+                          ? "bg-profit-soft text-profit hover:opacity-80"
+                          : "bg-warn-soft text-warn hover:opacity-80"
+                      }`}
+                    >
+                      {r.acesso === "liberado" ? "liberado" : "pendente · liberar"}
+                    </button>
+                  </td>
                   <td className="px-4 py-3 text-right">
                     <button
                       onClick={() => toggleBloqueio(r)}
@@ -365,6 +499,17 @@ export default function AdminPage() {
         </div>
       )}
     </div>
+  );
+}
+
+function ItemStatus({ ok, texto }: { ok: boolean; texto: string }) {
+  return (
+    <li className="flex items-center gap-2">
+      <span className={`h-2 w-2 rounded-full ${ok ? "bg-profit" : "bg-loss"}`} />
+      <span className={ok ? "text-ink" : "text-loss"}>
+        {texto} — {ok ? "configurada" : "faltando"}
+      </span>
+    </li>
   );
 }
 

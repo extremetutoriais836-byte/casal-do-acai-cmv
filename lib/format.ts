@@ -121,3 +121,51 @@ export function telefoneParaExibir(v: string | null | undefined): string {
   const local = d.startsWith("55") && d.length >= 12 ? d.slice(2) : d;
   return mascaraTelefone(local) || "—";
 }
+
+/* ------------------------------------------------------------------ *
+ *  CPF / CNPJ — o Asaas exige um dos dois para emitir cobrança.
+ * ------------------------------------------------------------------ */
+
+function digitoVerificador(base: string, pesos: number[]): number {
+  const soma = base.split("").reduce((acc, d, i) => acc + Number(d) * pesos[i], 0);
+  const resto = soma % 11;
+  return resto < 2 ? 0 : 11 - resto;
+}
+
+export function cpfValido(v: string): boolean {
+  const d = somenteDigitos(v);
+  if (d.length !== 11 || /^(\d)\1{10}$/.test(d)) return false;
+  const d1 = digitoVerificador(d.slice(0, 9), [10, 9, 8, 7, 6, 5, 4, 3, 2]);
+  const d2 = digitoVerificador(d.slice(0, 10), [11, 10, 9, 8, 7, 6, 5, 4, 3, 2]);
+  return d1 === Number(d[9]) && d2 === Number(d[10]);
+}
+
+export function cnpjValido(v: string): boolean {
+  const d = somenteDigitos(v);
+  if (d.length !== 14 || /^(\d)\1{13}$/.test(d)) return false;
+  const d1 = digitoVerificador(d.slice(0, 12), [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]);
+  const d2 = digitoVerificador(d.slice(0, 13), [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]);
+  return d1 === Number(d[12]) && d2 === Number(d[13]);
+}
+
+/** CPF (11 dígitos) ou CNPJ (14). */
+export function documentoValido(v: string): boolean {
+  const d = somenteDigitos(v);
+  return d.length === 11 ? cpfValido(d) : d.length === 14 ? cnpjValido(d) : false;
+}
+
+/** Máscara enquanto digita: 123.456.789-09 ou 12.345.678/0001-90 */
+export function mascaraDocumento(v: string): string {
+  const d = somenteDigitos(v).slice(0, 14);
+  if (d.length <= 11) {
+    return d
+      .replace(/^(\d{3})(\d)/, "$1.$2")
+      .replace(/^(\d{3})\.(\d{3})(\d)/, "$1.$2.$3")
+      .replace(/\.(\d{3})(\d{1,2})$/, ".$1-$2");
+  }
+  return d
+    .replace(/^(\d{2})(\d)/, "$1.$2")
+    .replace(/^(\d{2})\.(\d{3})(\d)/, "$1.$2.$3")
+    .replace(/\.(\d{3})(\d)/, ".$1/$2")
+    .replace(/(\d{4})(\d{1,2})$/, "$1-$2");
+}
