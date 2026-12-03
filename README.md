@@ -1,20 +1,31 @@
 # Casal do Açaí — calculadora de CMV
 
 Calculadora de **custo (CMV)** e **precificação** para dono de açaiteria.
-Responde uma pergunta só: *quanto custa e por quanto eu devo vender cada copo.*
+Termina numa frase: *"coloque o copo de 300 ml a R$ 20,90 no iFood"* — e em
+*"para tirar R$ 3.000 por mês você precisa vender 562 copos (19 por dia)"*.
 
 Não é ERP, não é sistema de gestão, não é integrador de delivery.
 
 ## As quatro etapas
 
 ```
-1. Meus ingredientes → 2. Meus copos → 3. Custos fixos → 4. Meu lucro
+1. O que você compra → 2. O que vai em cada copo → 3. Minha loja → 4. Seu preço no iFood
 ```
 
-1. **Meus ingredientes** — quanto você pagou e quanto vem no pacote; o custo por grama sai sozinho
-2. **Meus copos** — a ficha de cada tamanho (já vem com os 5 copos do método prontos)
-3. **Custos fixos** — aluguel, energia, equipe
-4. **Meu lucro** — custo, margem, **preço mínimo** e faixa de CMV por copo, já com a taxa de entrega
+1. **O que você compra** (`/insumos`) — preço e tamanho do pacote; o custo por
+   100 g sai sozinho. Na primeira vez, um botão monta o **cardápio padrão**:
+   14 ingredientes e 4 copos (300 ml a 1 litro), com preços de exemplo marcados.
+2. **O que vai em cada copo** (`/fichas`) — o que **sempre vai** e os
+   **adicionais grátis** que o cliente escolhe (o app soma os N mais caros),
+   mais a folga de 10 % para sobra.
+3. **Minha loja** (`/custos-fixos`) — três perguntas: como entrega, quanto
+   gasta por mês e quantos copos vende. É o que faz o aluguel entrar no preço.
+4. **Seu preço no iFood** (`/dashboard`) — o preço sugerido (sempre terminado em
+   ,90), a sobra por copo, a meta do mês, o simulador de desconto e a lista para
+   copiar ou baixar.
+
+E, fora da sequência, **A conta completa** (`/ficha-tecnica`): a conta de cada
+copo aberta linha a linha.
 
 ## Stack
 
@@ -22,7 +33,11 @@ Next.js 16 (App Router, Turbopack) · React 19 · TypeScript · Tailwind v4
 (`@theme` em `app/globals.css`, sem `tailwind.config`) · Supabase (Postgres + Auth
 via `@supabase/ssr`, sessão em cookies) · lucide-react.
 
-Sem framework de teste — o gate é `npm run build` (compila + TypeScript + ESLint).
+Gates: `npm test` (Vitest — o motor de cálculo, o importador e os formatos de
+saída) e `npm run build` (compila + TypeScript + ESLint).
+
+Smoke test da jornada inteira num navegador de celular: `node scripts/smoke.mjs`
+(instruções no cabeçalho do arquivo; precisa de rede até o Supabase).
 
 ## Rodar localmente
 
@@ -46,9 +61,13 @@ schema_onboarding.sql · schema_pedidos_reais.sql · schema_resumo.sql
 schema_cs_loja.sql · schema_templates_nicho.sql · schema_benchmark.sql
 schema_multitenant.sql · schema_gestor.sql
 → schema_entrega.sql · schema_config.sql · seed_acaiteria.sql · schema_bloqueio.sql
+→ schema_telefone.sql · schema_loja.sql
+→ schema_v2_precificacao.sql · seed_cardapio_acaiteria.sql
 ```
 
-As quatro últimas são desta versão. Ver `CLAUDE.md` para o que cada uma faz.
+As duas últimas são da v2 da precificação: colunas novas (folga, copos/mês, meta
+mensal, adicionais grátis, tipo do item) e o cardápio padrão de 4 copos. São
+**só aditivas** — nenhum DROP, nenhum DELETE. Ver `CLAUDE.md`.
 
 ### Configuração do Supabase Auth
 
@@ -57,21 +76,31 @@ isso o comprador cadastra e não consegue entrar na hora.
 
 ## Fórmulas
 
+Todas em `lib/calculo.ts`, módulo puro. **Nenhuma tela faz conta.**
+
 ```
-taxa          = modelo_entrega = 'propria' ? 15,5% : taxa_plataforma
-valor_liquido = preco_venda * (1 - taxa/100)
-lucro_real    = valor_liquido - CMV
-preco_minimo  = (CMV + meta_lucro) / (1 - taxa/100)
+taxa            = modelo_entrega = 'propria' ? 15,5 : taxa_plataforma
+fator           = 1 − taxa/100
+custoBase       = Σ itens que sempre vão (quantidade × custo unitário)
+custoAdicionais = soma dos N mais caros entre os adicionais grátis
+custoCopo       = (custoBase + custoAdicionais) × (1 + folga/100)
+fixoPorCopo     = copos_mes > 0 ? gasto_fixo_mes / copos_mes : 0
+custoTotal      = custoCopo + fixoPorCopo
+precoSugerido   = arredondar90((custoTotal + meta) / fator)
+sobra           = preço × fator − custoTotal
+piso            = custoTotal / fator          ← abaixo disso, prejuízo
 ```
 
-Conferência (CMV R$ 4,50 · meta R$ 4,00): preço mínimo **R$ 10,06** na entrega
-própria e **R$ 12,14** na do aplicativo. Se não bater, a fórmula está errada.
+Conferência (o exemplo de referência, que é teste): custo do copo **R$ 7,29**,
+fixo **R$ 2,00**, preço sugerido **R$ 20,90**, sobra **R$ 5,34**, piso
+**R$ 13,27**; meta de R$ 3.000 → **562 copos** no mês, **19 por dia**. Se
+`npm test` não passar, a fórmula está errada.
 
 ## Painel administrativo
 
 `/admin`, liberado por `ADMIN_EMAILS` (server-only). Mostra cadastros, quantos
-montaram a primeira ficha, e edita os links de vídeo do tutorial, as faixas de
-CMV e as taxas — tudo em `config_app`, **sem redeploy**.
+montaram a primeira ficha, e edita os links de vídeo do tutorial e as taxas —
+tudo em `config_app`, **sem redeploy**.
 
 Requer `SUPABASE_SERVICE_ROLE_KEY` (JWT longo). Essa chave bypassa a RLS: só em
 route handler, **nunca** em componente `"use client"`, nunca com `NEXT_PUBLIC_`.
