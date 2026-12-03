@@ -1,5 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
-  <rect width="48" height="48" rx="12" fill="#3062E5"/>
-  <path d="M17 12h5v19h11v5H17V12Z" fill="#FFFFFF"/>
-  <circle cx="33" cy="15" r="3.2" fill="#578CFE"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="330 580 800 800"><defs><linearGradient id="kp" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#BFBFBF"/></linearGradient>
+<linearGradient id="kc" gradientUnits="userSpaceOnUse" x1="405" y1="0" x2="1048" y2="0"><stop offset="0" stop-color="#7796F2"/><stop offset=".55" stop-color="#7796F2"/><stop offset=".79" stop-color="#6A88E6"/><stop offset="1" stop-color="#6A88E6"/></linearGradient>
+<linearGradient id="kf" gradientUnits="userSpaceOnUse" x1="540" y1="0" x2="1048" y2="0"><stop offset="0" stop-color="#7796F2"/><stop offset=".22" stop-color="#4F6DC6"/><stop offset=".37" stop-color="#27498C"/><stop offset=".55" stop-color="#3B5BAE"/><stop offset=".734" stop-color="#6A88E6"/><stop offset="1" stop-color="#7796F2"/></linearGradient>
+<clipPath id="kx"><rect x="640" y="870" width="175" height="210"/></clipPath>
+<mask id="ka" maskUnits="userSpaceOnUse" x="0" y="0" width="2000" height="2000"><rect width="2000" height="2000" fill="#fff"/><rect x="985" y="935" width="120" height="82" fill="#000"/><path d="M913 839C833 839 773 900 726.5 974C680 1048 620 1109 540 1109" fill="none" stroke="#000" stroke-width="85" clip-path="url(#kx)"/></mask>
+<mask id="kb" maskUnits="userSpaceOnUse" x="0" y="0" width="2000" height="2000"><rect width="2000" height="2000" fill="#fff"/><rect x="985" y="935" width="120" height="82" fill="#000"/></mask></defs><rect x="330" y="580" width="800" height="800" rx="176" fill="#252526"/><g transform="translate(730 980) scale(1.02) translate(-726.5 -974)"><path d="M528 839H540C620 839 680 900 726.5 974C773 1048 833 1109 913 1109A135 135 0 0 0 1048 974A135 135 0 0 0 913 839H901" fill="none" stroke="url(#kf)" stroke-width="69" mask="url(#ka)"/><path d="M913 839C833 839 773 900 726.5 974C680 1048 620 1109 540 1109A135 135 0 0 1 405 974A135 135 0 0 1 540 839" fill="none" stroke="url(#kc)" stroke-width="69" mask="url(#kb)"/></g></svg>

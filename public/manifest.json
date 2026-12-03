@@ -4,8 +4,8 @@
   "description": "A calculadora de custo e preço do seu copo de açaí.",
   "start_url": "/dashboard",
   "display": "standalone",
-  "background_color": "#F4F6FB",
-  "theme_color": "#0E1A3A",
+  "background_color": "#F5F6F8",
+  "theme_color": "#252526",
   "icons": [
     {
       "src": "/icon.svg",

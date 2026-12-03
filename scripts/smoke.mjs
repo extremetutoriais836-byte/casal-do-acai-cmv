@@ -132,7 +132,6 @@ await passo('abre /fichas e vê os 4 copos', async () => {
 });
 
 await passo('baixar o limite de adicionais muda o custo', async () => {
-  const custoAntes = (await pg.locator('main').innerText()).match(/R\$\s*[\d.,]+/g);
   const campo = pg.locator('input[type="number"]').first();
   const antes = await campo.inputValue();
   await campo.fill('1');
