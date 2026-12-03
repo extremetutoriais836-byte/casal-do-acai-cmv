@@ -47,6 +47,7 @@ export default function AdminPage() {
     passo_2: "",
     passo_3: "",
     passo_4: "",
+    bonus: "",
   });
   const [meta, setMeta] = useState("4.00");
   const [taxas, setTaxas] = useState<TaxasEntrega>({ propria: 15.5, plataforma: 30 });
@@ -214,13 +215,14 @@ export default function AdminPage() {
     );
   }
 
-  const videoKeys: (keyof TutorialVideos)[] = ["boas_vindas", "passo_1", "passo_2", "passo_3", "passo_4"];
+  const videoKeys: (keyof TutorialVideos)[] = ["boas_vindas", "passo_1", "passo_2", "passo_3", "passo_4", "bonus"];
   const videoLabels: Record<keyof TutorialVideos, string> = {
     boas_vindas: "Boas-vindas",
     passo_1: "Passo 1 — ingredientes",
     passo_2: "Passo 2 — copos",
     passo_3: "Passo 3 — custos e entrega",
     passo_4: "Passo 4 — lucro",
+    bonus: "Seus bônus",
   };
 
   return (

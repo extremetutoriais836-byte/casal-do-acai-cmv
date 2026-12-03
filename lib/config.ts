@@ -9,6 +9,8 @@ export interface TutorialVideos {
   passo_2: string | null;
   passo_3: string | null;
   passo_4: string | null;
+  /** Slide dos bônus. Pode faltar em config gravada antes dele existir. */
+  bonus?: string | null;
 }
 
 export interface TaxasEntrega {
@@ -34,6 +36,7 @@ export const CONFIG_PADRAO: ConfigApp = {
     passo_2: null,
     passo_3: null,
     passo_4: null,
+    bonus: null,
   },
   faixasCmv: [
     { tamanho: "300 ml", ideal: 4.5, teto: 6.0 },

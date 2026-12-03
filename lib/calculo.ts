@@ -67,9 +67,17 @@ export function arredondar90(p: number): number {
   return Math.ceil(Number((p - 0.9).toFixed(6))) + 0.9;
 }
 
-/** Arredonda para centavos — usar só onde o valor É um preço de verdade. */
+/**
+ * Arredonda para centavos (meio centavo sobe) — usar só onde o valor É um
+ * preço de verdade.
+ *
+ * A normalização antes do round existe pelo mesmo motivo do arredondar90:
+ * 20,90 × 0,85 dá 17.764999999999997 em ponto flutuante, e um round direto
+ * entregaria R$ 17,76 em vez de R$ 17,77 — um centavo a menos no preço e
+ * na sobra que a tela mostra.
+ */
 export function emCentavos(p: number): number {
-  return Math.round(p * 100) / 100;
+  return Math.round(Number((p * 100).toFixed(6))) / 100;
 }
 
 /* ------------------------------------------------------------------ *

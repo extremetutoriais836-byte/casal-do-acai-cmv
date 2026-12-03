@@ -43,11 +43,20 @@ export function Rotulo({ children, ajuda }: { children: React.ReactNode; ajuda?:
   );
 }
 
+/**
+ * Largura cheia por padrão — a menos que quem chama peça outra (`w-24`,
+ * `w-36`…). As duas classes juntas não funcionam: no CSS gerado `w-full`
+ * vence, e o campo pequeno vira um campo largo que esmaga o texto ao lado.
+ */
+function largura(className: string | undefined): string {
+  return /(^|\s)w-/.test(className ?? "") ? "" : "w-full";
+}
+
 export function Input(props: React.InputHTMLAttributes<HTMLInputElement>) {
   return (
     <input
       {...props}
-      className={`w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 ${props.className ?? ""}`}
+      className={`${largura(props.className)} rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 ${props.className ?? ""}`}
     />
   );
 }
@@ -56,7 +65,7 @@ export function Select(props: React.SelectHTMLAttributes<HTMLSelectElement>) {
   return (
     <select
       {...props}
-      className={`w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 ${props.className ?? ""}`}
+      className={`${largura(props.className)} rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 ${props.className ?? ""}`}
     />
   );
 }

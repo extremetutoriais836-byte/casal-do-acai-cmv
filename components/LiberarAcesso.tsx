@@ -7,7 +7,6 @@ import { supabase } from "@/lib/supabase";
 import { useApp } from "@/components/AppContext";
 import { brl, documentoValido, mascaraDocumento } from "@/lib/format";
 import { MATERIAIS } from "@/lib/materiais";
-import { Logo } from "@/components/Logo";
 
 /**
  * Tela de compra. Aparece no lugar do app quando a cobrança está ligada e a
@@ -113,9 +112,6 @@ export function LiberarAcesso() {
 
   return (
     <div className="mx-auto max-w-lg">
-      <div className="mb-6 flex justify-center">
-        <Logo size={36} />
-      </div>
 
       <div className="overflow-hidden rounded-2xl border border-line bg-card">
         <div className="bg-brand-deep p-6 text-white">

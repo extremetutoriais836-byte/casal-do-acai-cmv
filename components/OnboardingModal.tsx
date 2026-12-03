@@ -104,7 +104,29 @@ function AnimLucro() {
   );
 }
 
-/* ---------- Conteúdo das 5 telas ---------- */
+function AnimBonus() {
+  return (
+    <svg viewBox="0 0 160 110" className="h-32 w-44">
+      {[0, 1, 2, 3].map((i) => (
+        <g key={i} className={`ob-pop-${(i % 3) + 1}`}>
+          <rect
+            x={14 + i * 34}
+            y={22 + (i % 2) * 8}
+            width="28"
+            height="40"
+            rx="4"
+            fill={i === 0 ? "var(--color-brand)" : "var(--color-brand-light)"}
+          />
+          <rect x={19 + i * 34} y={30 + (i % 2) * 8} width="18" height="3" rx="1.5" fill="#fff" />
+          <rect x={19 + i * 34} y={36 + (i % 2) * 8} width="12" height="3" rx="1.5" fill="#fff" />
+        </g>
+      ))}
+      <path d="M80 72v22m-9-9 9 9 9-9" stroke="var(--color-brand-deep)" strokeWidth="4" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/* ---------- Conteúdo das telas ---------- */
 
 interface Slide {
   videoKey: keyof TutorialVideos;
@@ -158,7 +180,16 @@ const SLIDES: Slide[] = [
     paragrafo:
       "Uma frase: coloque o copo de 300 ml a R$ 20,90. Mais quanto sobra pra você em cada venda, quantos copos precisa vender para tirar a sua meta do mês, e o que acontece se você der desconto.",
     destaque:
-      "No fim você copia a lista pronta para o celular ou baixa a planilha. É com ela que você vai ajustar os preços no seu cardápio. Pronto para começar?",
+      "No fim você copia a lista pronta para o celular ou baixa a planilha. É com ela que você vai ajustar os preços no seu cardápio.",
+  },
+  {
+    videoKey: "bonus",
+    Anim: AnimBonus,
+    titulo: "E tem material para levar",
+    paragrafo:
+      "No menu, a aba Seus bônus guarda o Guia de boas práticas do iFood e os quatro e-books do Casal do Açaí: a montagem, a operação de pico, estoque e fornecedor, e marca no TikTok. É só tocar em Baixar.",
+    destaque:
+      "Comece por A montagem: a tabela de gramaturas dela é exatamente o que você cadastra na etapa dos copos. Pronto para começar?",
   },
 ];
 
@@ -169,7 +200,7 @@ export function OnboardingModal() {
   if (!tutorialAberto) return null;
 
   const slide = SLIDES[passo];
-  const videoId = config.tutorialVideos[slide.videoKey];
+  const videoId = config.tutorialVideos[slide.videoKey] ?? null;
   const ultimo = passo === SLIDES.length - 1;
 
   async function concluir() {

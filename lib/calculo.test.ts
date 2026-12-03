@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   arredondar90,
+  emCentavos,
   calcularCopo,
   cmvNoPreco,
   custoPor100,
@@ -196,18 +197,30 @@ describe("exemplo de referência da spec §3.4", () => {
     expect(m.coposPorDia).toBe(19);
   });
 
-  it("desconto de 15 % -> preço 17,77, sobra 3,15, ganha", () => {
+  // Comparação EXATA do que aparece na tela, não com tolerância: com
+  // tolerância de 0,01 o teste aceitava R$ 17,76 / R$ 3,14, um centavo
+  // abaixo da spec, e foi só olhando a tela que o erro apareceu.
+  it("desconto de 15 % -> R$ 17,77 e sobra R$ 3,15 na tela, ganha", () => {
     const d = simularDesconto(r, 15);
-    perto(d.preco, 17.77);
-    perto(d.sobra, 3.15);
+    expect(exibe(d.preco)).toBe(17.77);
+    expect(exibe(d.sobra)).toBe(3.15);
     expect(d.situacao).toBe("ganha");
   });
 
-  it("desconto de 40 % -> preço 12,54, sobra -0,51, perde", () => {
+  it("desconto de 40 % -> R$ 12,54 e sobra -R$ 0,51 na tela, perde", () => {
     const d = simularDesconto(r, 40);
-    perto(d.preco, 12.54);
-    perto(d.sobra, -0.51);
+    expect(exibe(d.preco)).toBe(12.54);
+    expect(exibe(d.sobra)).toBe(-0.51);
     expect(d.situacao).toBe("perde");
+  });
+
+  it("os números principais batem centavo a centavo na tela", () => {
+    expect(exibe(r.custoCopo)).toBe(7.29);
+    expect(exibe(r.fixoPorCopo)).toBe(2.0);
+    expect(exibe(r.custoTotal)).toBe(9.29);
+    expect(exibe(r.precoSugerido)).toBe(20.9);
+    expect(exibe(r.sobra)).toBe(5.34);
+    expect(exibe(r.piso)).toBe(13.27);
   });
 
   it("desconto zero devolve o preço sugerido", () => {
@@ -406,6 +419,16 @@ describe("resumoMeta", () => {
     // sobra fica desprezível perto do custo; média <= 0 -> impossível
     const m = resumoMeta([{ ...prejuizo, sobra: -1 }], 3000);
     expect(m.possivel).toBe(false);
+  });
+});
+
+describe("emCentavos", () => {
+  it("meio centavo sobe, mesmo quando o float fica um fio abaixo", () => {
+    expect(20.9 * 0.85).toBeLessThan(17.765); // o caso é real
+    expect(emCentavos(20.9 * 0.85)).toBe(17.77);
+    expect(emCentavos(1.005)).toBe(1.01);
+    expect(emCentavos(12.54)).toBe(12.54);
+    expect(emCentavos(-0.515)).toBe(-0.51); // Math.round sobe em direção a +∞
   });
 });
 

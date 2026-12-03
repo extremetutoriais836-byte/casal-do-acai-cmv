@@ -584,25 +584,26 @@ function LinhaEditavel({
   const apagado = mostrarContado && !linha.contado;
 
   return (
-    <li className={`flex items-center gap-3 py-3 ${apagado ? "opacity-50" : ""}`}>
-      <div className="min-w-0 flex-1">
-        <p className="flex items-center gap-2 truncate text-sm font-medium text-ink">
-          {linha.nome}
+    <li className={`py-3 ${apagado ? "opacity-50" : ""}`}>
+      {/* Linha 1: o que é e quanto custa. Linha 2: quanto vai. Em duas
+          linhas porque no celular não cabe nome, campo, preço e lixeira
+          lado a lado sem o nome sumir. */}
+      <div className="flex items-baseline justify-between gap-3">
+        <p className="flex min-w-0 flex-1 items-center gap-2 text-sm font-medium text-ink">
+          <span className="truncate">{linha.nome}</span>
           {mostrarContado && linha.contado && (
             <span className="shrink-0 rounded-full bg-warn-soft px-2 py-0.5 text-[10px] font-bold uppercase text-warn">
               na conta
             </span>
           )}
         </p>
-        <p className="text-xs text-muted">
-          {linha.pctDoCusto >= 1 ? `${linha.pctDoCusto.toFixed(0)} % do custo` : "pouco peso"}
-        </p>
+        <p className="shrink-0 text-sm font-bold text-brand-deep">{brl(linha.custo)}</p>
       </div>
 
-      <div className="flex items-center gap-1">
+      <div className="mt-2 flex items-center gap-2">
         <Input
           inputMode="decimal"
-          className="w-20 text-right"
+          className="w-24 text-right"
           value={valor}
           disabled={salvando}
           onChange={(e) => setValor(e.target.value)}
@@ -612,22 +613,18 @@ function LinhaEditavel({
           }}
           aria-label={`Quantidade de ${linha.nome}`}
         />
-        <span className="w-6 text-xs text-muted">
-          {unidadeDigitacao(insumo.unidade_medida)}
+        <span className="text-xs text-muted">{unidadeDigitacao(insumo.unidade_medida)}</span>
+        <span className="min-w-0 flex-1 truncate text-xs text-muted">
+          {linha.pctDoCusto >= 1 ? `· ${linha.pctDoCusto.toFixed(0)} % do custo` : "· pouco peso"}
         </span>
+        <button
+          onClick={() => void onRemover(itemId)}
+          aria-label={`Remover ${linha.nome}`}
+          className="shrink-0 rounded-lg p-2 text-muted hover:bg-loss-soft hover:text-loss"
+        >
+          <Trash2 size={15} />
+        </button>
       </div>
-
-      <p className="w-20 shrink-0 text-right text-sm font-bold text-brand-deep">
-        {brl(linha.custo)}
-      </p>
-
-      <button
-        onClick={() => void onRemover(itemId)}
-        aria-label={`Remover ${linha.nome}`}
-        className="shrink-0 rounded-lg p-2 text-muted hover:bg-loss-soft hover:text-loss"
-      >
-        <Trash2 size={15} />
-      </button>
     </li>
   );
 }
