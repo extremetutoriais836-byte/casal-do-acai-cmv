@@ -7,7 +7,9 @@ A linha `@AGENTS.md` acima importa as regras específicas desta versão do Next.
 
 ## O que é este projeto
 
-**Calculadora de custo e preço para dono de açaiteria** (Casal do Açaí). O público abriu a
+**Calculadora de custo e preço para dono de açaiteria**, produto da **Locus Company**, vendido
+com acesso vitalício pelo Asaas e acompanhado de bônus para baixar (Guia de boas práticas do
+iFood e quatro e-books do Casal do Açaí). O público abriu a
 loja no iFood e não sabe precificar — não sabe o que é CMV, margem ou ponto de equilíbrio.
 Cada tela responde uma pergunta que ele já se faz, e o app termina numa frase:
 
@@ -46,7 +48,23 @@ NEXT_PUBLIC_SUPABASE_URL=...
 NEXT_PUBLIC_SUPABASE_ANON_KEY=...       # chave pública "anon"; vai no JS do navegador
 SUPABASE_SERVICE_ROLE_KEY=...           # SERVER-ONLY — bypassa RLS; só lib/supabaseAdmin.ts
 ADMIN_EMAILS=...                        # SERVER-ONLY — quem entra no /admin (separados por vírgula)
+ASAAS_API_KEY=...                       # SERVER-ONLY — chave da API do Asaas
+ASAAS_ENV=sandbox                       # 'sandbox' (padrão) | 'production'
+ASAAS_WEBHOOK_TOKEN=...                 # SERVER-ONLY — o mesmo token cadastrado no webhook do Asaas
+# ASAAS_API_URL=...                     # opcional: força o endereço da API
 ```
+
+**Venda do acesso (Asaas).** Desligada por padrão (`config_app.cobranca_ativa = false`): todo
+mundo entra. O admin define o preço e liga no `/admin`. Ligada:
+1. Conta nova nasce `acesso = 'pendente'` e vê `components/LiberarAcesso.tsx` no lugar do app.
+2. `POST /api/checkout {documento}` cria cliente + cobrança `billingType: UNDEFINED` no Asaas,
+   com `externalReference = id da conta` (da SESSÃO, nunca do corpo), e devolve o `invoiceUrl`.
+   Cobrança PENDING com o mesmo preço é retomada, não duplicada.
+3. `POST /api/webhooks/asaas` (cabeçalho `asaas-access-token` = `ASAAS_WEBHOOK_TOKEN`) libera
+   em `PAYMENT_CONFIRMED`/`PAYMENT_RECEIVED`, revoga em `PAYMENT_REFUNDED` (se não houver outra
+   cobrança paga). Idempotente por `eventos_webhook.event_id`, gravado no FIM.
+4. A tela de compra confere o restaurante a cada 5 s e some quando o acesso libera.
+No painel do Asaas: webhook para `<site>/api/webhooks/asaas`, eventos de cobrança, mesmo token.
 
 `lib/supabase.ts` falha **alto e claro** se as chaves estiverem ausentes, no valor de
 placeholder ou com caractere que não cabe em cabeçalho HTTP (ex.: "…" colado do painel) — não
@@ -108,6 +126,16 @@ Os `.sql` na raiz são migrações idempotentes:
     replicado pelo próprio INSERT. 500 ml (280 g) e 700 ml (400 g) de açaí, e a
     paçoca fora do 300 ml, são **proposta** — confirmar.
 
+#### Locus: venda e bônus
+
+23. `schema_acesso.sql` — `restaurantes.acesso` ('liberado'|'pendente'; as contas que já
+    existiam nasceram 'liberado'), `acesso_liberado_em`, `asaas_customer_id`; tabela `compras`
+    (RLS: dono só LÊ as suas); `config_app` `cobranca_ativa` (false) e `preco_acesso` (null);
+    trigger BEFORE INSERT `define_acesso_inicial` (usuário não escolhe o próprio acesso) e
+    `protege_colunas_assinatura` estendida para `acesso`/`asaas_customer_id`.
+24. `schema_materiais.sql` — bucket PRIVADO `materiais` no Storage (só PDF, até 50 MB), sem
+    policy de leitura: download só por `/api/materiais/<slug>`.
+
 > **Dois formatos em `templates_ficha`.** Os 5 modelos da v1 têm `insumos` como
 > **array**; os 4 da v2, como **objeto** com `catalogo` e `itens`. Os antigos ficam
 > (nada é apagado) e o importador os ignora **pelo formato**. Não "limpe" isso
@@ -124,7 +152,8 @@ Os `.sql` na raiz são migrações idempotentes:
 
 - `restaurantes` — "perfil" do dono. **`id = auth.uid()`** (1 usuário = 1 restaurante).
   Usadas pelo app: `nome_loja`, `telefone`, `modelo_entrega`, `taxa_plataforma`, `meta_lucro`,
-  `folga_pct`, `copos_mes`, `meta_mensal`, `copo_principal`, `onboarding_ok`, `bloqueado`.
+  `folga_pct`, `copos_mes`, `meta_mensal`, `copo_principal`, `onboarding_ok`, `bloqueado`,
+  `acesso`, `asaas_customer_id` (as duas últimas: só service role escreve).
   Legado sem UI: `faturamento_estimado`, `ifood_conectado`, `plano`, `status_assinatura`, `trial_*`.
 - `insumos` — matéria-prima. `custo_por_unidade` é coluna **GERADA** (`preco_pago / quantidade_embalagem`).
 - `fichas_tecnicas` — os copos. `preco_venda` (o que cobra HOJE; 0 = não informado),
@@ -134,6 +163,9 @@ Os `.sql` na raiz são migrações idempotentes:
   `tipo`: `base` (sempre vai) ou `adicional_gratis` (o cliente escolhe; contam os N mais caros).
 - `custos_fixos` — gastos mensais. A tela edita a linha `descricao = 'Gastos da loja'`;
   as demais linhas somam a ela (ficam atrás de "Detalhar gastos").
+- `compras` — uma linha por cobrança no Asaas (`asaas_payment_id` único, `status` do Asaas,
+  `invoice_url`). Escrita só pela service role (checkout e webhook).
+- Storage `materiais` — os PDFs dos bônus; catálogo e textos em `lib/materiais.ts`.
 - `mapeamentos_ifood` — De-Para produto iFood → ficha. `unique(restaurante_id, ifood_produto_id)`.
 - `pedidos_simulados` — **snapshot** financeiro de cada venda simulada (valores congelados).
 - View `vw_cmv_ficha` — `cmv = Σ(quantidade_utilizada × custo_por_unidade)`, margem, `cmv_pct`.
@@ -150,22 +182,32 @@ app/
             custos-fixos/   etapa 3 — "Minha loja"
             dashboard/      etapa 4 — "Seu preço no iFood"
             ficha-tecnica/  "A conta completa" (aceita ?copo=<id>)
-  admin/ · api/admin/ · api/admin/config/      painel interno (ADMIN_EMAILS)
+            bonus/          "Seus bônus" (guia do iFood + e-books)
+  admin/ · api/admin/ · api/admin/config/ · api/admin/materiais/   painel interno (ADMIN_EMAILS)
+  api/checkout/            cria/retoma a cobrança no Asaas
+  api/webhooks/asaas/      libera/revoga o acesso
+  api/materiais/[slug]/    download dos bônus (confere acesso, link de 2 min)
+  fonts/                   Manrope 400–700 (woff2) + OFL.txt
 components/
   AppContext.tsx   sessão, restaurante, config e contadores de etapa
   Sidebar.tsx · nav.ts · NavegacaoEtapas.tsx (só "voltar", só no celular)
   CardCardapioPadrao.tsx · LevarOsPrecos.tsx · OnboardingModal.tsx · Toast.tsx
+  LiberarAcesso.tsx (tela de compra) · AdminMateriais.tsx (upload dos PDFs) · Logo.tsx
   ui.tsx           primitivos (Card, Input, Chip, Interruptor, Dica, ...)
 lib/
   calculo.ts       O MOTOR. Puro: sem Supabase, sem React. Toda conta mora aqui.
   cardapio.ts      banco -> motor: lê insumos/fichas/itens e traduz kg/L -> g/ml
   templates.ts     cardápio padrão: leitura dos modelos + importador idempotente
   precos.ts        saída: texto para WhatsApp e CSV
+  asaas.ts         SERVER-ONLY: cliente HTTP do Asaas + decisões do webhook (puras, testadas)
+  acesso.ts        SERVER-ONLY: config de cobrança e "esta conta tem acesso?"
+  materiais.ts     catálogo dos bônus (textos, arquivo no bucket, nome do download)
   restaurante.ts · config.ts · format.ts · erros.ts
   supabase.ts (browser, lazy) · supabaseServer.ts · supabaseAdmin.ts (service role)
   *.test.ts        Vitest
 proxy.ts           proteção de rota (o antigo middleware.ts do Next < 16)
 scripts/smoke.mjs  jornada inteira num navegador de celular
+public/locus-logo-escuro.svg · locus-logo-claro.svg · locus-simbolo.svg   a marca
 ```
 
 ## Convenções e regras importantes
@@ -188,16 +230,22 @@ scripts/smoke.mjs  jornada inteira num navegador de celular
   tela converte unidade por conta própria. O custo do insumo é exibido "R$ X / 100 g".
 - **Decimais:** `parseDecimalBR()` (lib/format) aceita vírgula br; inputs numéricos usam `step="any"`.
 - **Moeda:** `brl()` (lib/format), `Intl.NumberFormat pt-BR`.
-- **Design / marca Casal do Açaí:** tokens em `app/globals.css` (`@theme`), nunca cor
-  hardcoded. Roxo `--color-brand` #65037E (ação), `--color-brand-deep` #3F034E (títulos e
-  cartões de destaque), amarelo `--color-accent` #FDCA01, fundo creme `--color-surface`
-  #FFF9F2, texto `--color-ink` #2A1F2E.
-  - **Amarelo NUNCA é texto sobre fundo claro** (1,54:1, reprova). Só preenchimento, ou texto
-    sobre roxo. Para texto âmbar em fundo claro: `--color-accent-ink`.
-  - **Verde (`profit`) é reservado a lucro/sucesso**; `warn` (laranja) a alerta e "preço de
-    exemplo"; `loss` (vermelho) a prejuízo.
+- **Design / marca Locus:** tokens em `app/globals.css` (`@theme`), nunca cor hardcoded.
+  Paleta oficial: **grafite** `#252526` (`ink`, `brand-deep`: texto, títulos, cartões escuros,
+  fundo das telas de entrada), **azul profundo** `#27498C` (`brand`: botões e links), **azul
+  claro** `#7796F2` (`brand-light`/`accent`: destaque e texto sobre fundo escuro), **prata**
+  `#BFBFBF` (`prata`: wordmark sobre fundo escuro). Fonte **Manrope** (next/font/local).
+  - **Azul claro e prata NUNCA são texto sobre fundo claro** (2,8:1 e 1,8:1, reprovam).
+  - Verde (`profit`) = lucro/sucesso; laranja (`warn`) = alerta e "preço de exemplo";
+    vermelho (`loss`) = prejuízo.
+  - Logo: `components/Logo.tsx` usa os SVG de `public/` — `variant="dark"` (prata, sobre fundo
+    escuro) ou `"light"` (grafite, painel). São arquivos, não SVG embutido, para os ids de
+    gradiente não colidirem com dois logos na página. Reconstruídos do logo oficial: o "us" é
+    contorno da própria Manrope Bold.
   - Painel `(app)` é claro; `(auth)` é escuro (`.brand-glow`). Não inverter.
   - Celular primeiro (390 px); conteúdo nunca rola para os lados.
+  - `Input`/`Select` de `ui.tsx` só são `w-full` quando ninguém passa outra largura — `w-full`
+    junto com `w-24` faz o `w-full` vencer.
 - **UX estabelecida:** `"Salvando…"` durante a gravação, `ConfirmDialog` para exclusões,
   atualização **otimista** + persistência. Campos numéricos salvam ao sair do campo (blur) e
   com Enter. Cada etapa termina num botão primário "Próximo: …". Ajuda curta em `<Dica>`
@@ -205,9 +253,12 @@ scripts/smoke.mjs  jornada inteira num navegador de celular
 - **Linguagem:** pt-BR, direto, sem "você deve". A palavra **CMV** não aparece em tela, só o
   percentual dentro de "A conta completa". Moeda sempre por `brl()` (gera espaço inseparável
   depois de "R$" — em teste, normalize antes de comparar).
-- **iFood / cobrança:** as tabelas e o código da versão SaaS (iFood, assinatura, paywall)
-  NÃO existem neste app. As tabelas seguem no banco, sem UI. O trigger
-  `protege_colunas_assinatura` continua valendo e blinda `bloqueado` e `email`.
+- **Acesso pago:** `acesso` só muda pela service role (webhook do Asaas e `/admin`). Os dois
+  triggers de `restaurantes` garantem isso também no INSERT. A tela de compra esconde a
+  calculadora no cliente; o que é conteúdo pago de verdade — os PDFs — é conferido no
+  servidor (`/api/materiais/<slug>` + `temAcesso()`), com link assinado de 2 minutos.
+- **`lib/asaas.ts`, `lib/acesso.ts`, `lib/supabaseAdmin.ts` nunca em `"use client"`.**
+- **iFood / assinatura antiga:** as tabelas da versão SaaS seguem no banco, sem UI.
 
 ## Validação
 
@@ -222,6 +273,15 @@ Três portões, nesta ordem, antes de considerar pronto:
 O hint `'FormEvent' is deprecated` é falso-positivo dos tipos do React — ignorar.
 
 ## Dívida técnica consciente (não esquecer)
+
+- **Asaas não foi exercitado contra o servidor real.** O código segue a API v3 (cabeçalho
+  `access_token`, `POST /customers`, `POST /payments` com `billingType: UNDEFINED`, webhook com
+  `asaas-access-token`), testado com fetch falso e banco em memória. Antes de ligar a cobrança
+  em produção: uma compra ponta a ponta no sandbox. Se o endereço da API mudar, `ASAAS_API_URL`.
+- **A calculadora em si é protegida só na tela.** Quem não pagou e chamasse o Supabase à mão
+  usaria os próprios dados para fazer as próprias contas — sem valor a proteger. Os bônus, sim,
+  são protegidos no servidor.
+- **Texto do Guia do iFood** em `lib/materiais.ts` é genérico; trocar pelo conteúdo real.
 
 - **Gramaturas a confirmar.** No cardápio padrão, 500 ml (280 g de açaí) e 700 ml (400 g)
   são proposta; a paçoca fora do copo de 300 ml (25 / 35 / 40 g) também. 300 ml = 160 g e

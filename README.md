@@ -1,6 +1,8 @@
-# Casal do Açaí — calculadora de CMV
+# Locus · Calculadora de CMV
 
-Calculadora de **custo (CMV)** e **precificação** para dono de açaiteria.
+Calculadora de **custo (CMV)** e **precificação** para dono de açaiteria, da Locus Company.
+Vendida com acesso vitalício (checkout Asaas), com bônus para baixar: o Guia de boas
+práticas do iFood e quatro e-books do Casal do Açaí.
 Termina numa frase: *"coloque o copo de 300 ml a R$ 20,90 no iFood"* — e em
 *"para tirar R$ 3.000 por mês você precisa vender 562 copos (19 por dia)"*.
 
@@ -25,7 +27,26 @@ Não é ERP, não é sistema de gestão, não é integrador de delivery.
    copiar ou baixar.
 
 E, fora da sequência, **A conta completa** (`/ficha-tecnica`): a conta de cada
-copo aberta linha a linha.
+copo aberta linha a linha; e **Seus bônus** (`/bonus`): os PDFs para baixar.
+
+## Venda do acesso
+
+Desligada por padrão — publicar não tranca ninguém. Para ligar:
+
+1. Na Vercel: `ASAAS_API_KEY`, `ASAAS_ENV` (`sandbox` para testar) e `ASAAS_WEBHOOK_TOKEN`
+   (um valor longo e aleatório). Novo deploy.
+2. No Asaas: webhook para `https://<seu-site>/api/webhooks/asaas`, eventos de cobrança, com o
+   mesmo token de `ASAAS_WEBHOOK_TOKEN`.
+3. No `/admin`: defina o preço e clique em **Ligar cobrança**.
+4. Faça uma compra de teste no sandbox. Só então troque para `production`.
+
+Quem já tinha conta antes de ligar continua com acesso. O `/admin` também libera à mão
+quem pagou por fora.
+
+## Bônus
+
+Os PDFs ficam num bucket privado do Supabase Storage. Publique cada um em `/admin` → Bônus.
+Enquanto um não é publicado, a aba o mostra como "em breve".
 
 ## Stack
 
@@ -63,6 +84,7 @@ schema_multitenant.sql · schema_gestor.sql
 → schema_entrega.sql · schema_config.sql · seed_acaiteria.sql · schema_bloqueio.sql
 → schema_telefone.sql · schema_loja.sql
 → schema_v2_precificacao.sql · seed_cardapio_acaiteria.sql
+→ schema_acesso.sql · schema_materiais.sql
 ```
 
 As duas últimas são da v2 da precificação: colunas novas (folga, copos/mês, meta
