@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ShieldCheck, Search, Ban, RotateCcw, Download, MessageCircle } from "lucide-react";
 import { Logo } from "@/components/Logo";
+import { AdminMateriais } from "@/components/AdminMateriais";
 import { Card, Rotulo, Input, Botao, Vazio } from "@/components/ui";
 import type { TutorialVideos, TaxasEntrega } from "@/lib/config";
 import { telefoneParaExibir } from "@/lib/format";
@@ -314,6 +315,8 @@ export default function AdminPage() {
         )}
         {msgCobranca && <p className="mt-2 text-sm font-medium text-profit">{msgCobranca}</p>}
       </Card>
+
+      <AdminMateriais />
 
       {/* Config */}
       <Card className="mb-8">
