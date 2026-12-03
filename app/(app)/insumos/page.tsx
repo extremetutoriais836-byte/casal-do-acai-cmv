@@ -5,33 +5,34 @@ import { Pencil, Plus, Trash2 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useApp } from "@/components/AppContext";
 import { traduzErroBanco } from "@/lib/erros";
-import { brl, parseDecimalBR, unidadeEscalavel } from "@/lib/format";
+import { brl, parseDecimalBR } from "@/lib/format";
+import { custoPor100, rotuloPor100 } from "@/lib/calculo";
+import { custoUnitarioBase, unidadeBaseDe, type InsumoRow } from "@/lib/cardapio";
+import {
+  carregarTemplates,
+  ehPrecoDeExemplo,
+  precosDeExemplo,
+  type Template,
+} from "@/lib/templates";
 import { PageTitulo, Card, Rotulo, Input, Select, Botao, Vazio, CampoBusca, normalizar } from "@/components/ui";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { CardCardapioPadrao } from "@/components/CardCardapioPadrao";
+import { Toast } from "@/components/Toast";
 
-interface Insumo {
-  id: string;
-  nome: string;
-  como_compra: string | null;
-  preco_pago: number;
-  quantidade_embalagem: number;
-  unidade_medida: string;
-  custo_por_unidade: number;
-}
+type Insumo = InsumoRow;
 
 const UNIDADES = ["kg", "g", "L", "ml", "un"];
 
-/** Custo por grama/ml/un, para exibir de forma amigável. */
+/**
+ * Preço de vitrine. "R$ 0,0098 por grama" não diz nada a ninguém;
+ * "R$ 0,98 / 100 g" dá para comparar com o do fornecedor.
+ */
 function custoAmigavel(i: Insumo): { valor: number; sufixo: string } {
-  if (unidadeEscalavel(i.unidade_medida)) {
-    return {
-      valor: i.custo_por_unidade / 1000,
-      sufixo: i.unidade_medida.toLowerCase() === "kg" ? "por grama" : "por ml",
-    };
-  }
-  const sufixo =
-    i.unidade_medida === "un" ? "por unidade" : `por ${i.unidade_medida}`;
-  return { valor: i.custo_por_unidade, sufixo };
+  const base = unidadeBaseDe(i.unidade_medida);
+  return {
+    valor: custoPor100(custoUnitarioBase(i), base),
+    sufixo: rotuloPor100(base),
+  };
 }
 
 const FORM_VAZIO = {
@@ -43,7 +44,7 @@ const FORM_VAZIO = {
 };
 
 export default function InsumosPage() {
-  const { restaurante, recarregarContadores } = useApp();
+  const { restaurante, contadores, carregando: carregandoApp, recarregarContadores } = useApp();
   const [insumos, setInsumos] = useState<Insumo[]>([]);
   const [form, setForm] = useState({ ...FORM_VAZIO });
   const [editandoId, setEditandoId] = useState<string | null>(null);
@@ -51,6 +52,8 @@ export default function InsumosPage() {
   const [erro, setErro] = useState<string | null>(null);
   const [excluir, setExcluir] = useState<Insumo | null>(null);
   const [busca, setBusca] = useState("");
+  const [templates, setTemplates] = useState<Template[]>([]);
+  const [aviso, setAviso] = useState<string | null>(null);
 
   const filtrados = useMemo(() => {
     const q = normalizar(busca);
@@ -61,11 +64,22 @@ export default function InsumosPage() {
     if (!restaurante) return;
     const { data } = await supabase
       .from("insumos")
-      .select("id, nome, como_compra, preco_pago, quantidade_embalagem, unidade_medida, custo_por_unidade")
+      .select(
+        "id, nome, como_compra, preco_pago, quantidade_embalagem, unidade_medida, custo_por_unidade"
+      )
       .eq("restaurante_id", restaurante.id)
       .order("nome");
     setInsumos((data as Insumo[]) ?? []);
   }, [restaurante]);
+
+  // O catálogo padrão serve para marcar quais preços ainda são de exemplo.
+  useEffect(() => {
+    void (async () => {
+      setTemplates(await carregarTemplates(supabase));
+    })();
+  }, []);
+
+  const exemplos = useMemo(() => precosDeExemplo(templates), [templates]);
 
   useEffect(() => {
     void (async () => {
@@ -147,13 +161,30 @@ export default function InsumosPage() {
 
   const editando = Boolean(editandoId);
 
+  // Card de primeira vez: conta sem ingrediente OU sem copo. Quem já tem
+  // as duas coisas nunca vê. Espera os contadores carregarem para o card
+  // não piscar na tela de quem não precisa dele.
+  const mostrarCardPadrao =
+    !carregandoApp && (contadores.insumos === 0 || contadores.fichas === 0);
+
   return (
     <>
       <PageTitulo
         etapa="Etapa 1 de 4"
-        titulo="Meus ingredientes"
-        subtitulo="Cadastre o que você compra. A gente calcula quanto custa cada grama automaticamente."
+        titulo="O que você compra"
+        subtitulo="Só o preço da última compra. A conta por grama a gente faz."
       />
+
+      {mostrarCardPadrao && restaurante && (
+        <CardCardapioPadrao
+          restauranteId={restaurante.id}
+          onPronto={async (msg) => {
+            setAviso(msg);
+            await carregar();
+            await recarregarContadores();
+          }}
+        />
+      )}
 
       <Card className={editando ? "border-profit ring-1 ring-profit/30" : ""}>
         <h2 className="mb-4 text-sm font-bold text-ink">
@@ -231,7 +262,7 @@ export default function InsumosPage() {
           </div>
         </form>
         <p className="mt-3 text-xs text-muted">
-          A gente calcula quanto custa cada grama automaticamente.
+          A gente calcula sozinho quanto custa cada porção — você só informa o pacote.
         </p>
       </Card>
 
@@ -259,7 +290,17 @@ export default function InsumosPage() {
                 className="flex items-center justify-between gap-3 rounded-xl border border-line bg-card px-4 py-3"
               >
                 <div className="min-w-0">
-                  <p className="truncate font-semibold text-ink">{i.nome}</p>
+                  <p className="flex items-center gap-2 font-semibold text-ink">
+                    <span className="truncate">{i.nome}</span>
+                    {ehPrecoDeExemplo(i.nome, i.preco_pago, exemplos) && (
+                      <span
+                        title="Este preço veio do cardápio padrão. Troque pelo da sua última compra."
+                        className="shrink-0 rounded-full bg-warn-soft px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-warn"
+                      >
+                        preço de exemplo
+                      </span>
+                    )}
+                  </p>
                   <p className="text-xs text-muted">
                     {brl(i.preco_pago)} · {i.quantidade_embalagem} {i.unidade_medida}
                     {i.como_compra ? ` · ${i.como_compra}` : ""}
@@ -290,6 +331,8 @@ export default function InsumosPage() {
           })
         )}
       </div>
+
+      <Toast mensagem={aviso} onFechar={() => setAviso(null)} />
 
       <ConfirmDialog
         aberto={excluir !== null}

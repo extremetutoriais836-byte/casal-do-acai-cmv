@@ -23,9 +23,15 @@ import {
  * ajudantes abaixo.
  */
 
-/** |real − esperado| < tol. É a tolerância da spec, de verdade. */
-function perto(real: number, esperado: number, tol = 0.01): void {
-  expect(Math.abs(real - esperado)).toBeLessThan(tol);
+/**
+ * |real − esperado| < tol. É a tolerância da spec, de verdade.
+ * Aceita null para pegar o caso em que o motor devolve nulo onde devia
+ * devolver número: a asserção falha em vez de passar por coerção.
+ */
+function perto(real: number | null | undefined, esperado: number, tol = 0.01): void {
+  expect(real).not.toBeNull();
+  expect(real).not.toBeUndefined();
+  expect(Math.abs((real as number) - esperado)).toBeLessThan(tol);
 }
 
 /** O valor COMO APARECE na tela (a spec arredonda só na exibição). */
