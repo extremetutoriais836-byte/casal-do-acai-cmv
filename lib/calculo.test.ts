@@ -254,6 +254,18 @@ describe("casos de borda", () => {
     expect(r.custoAdicionais).toBeCloseTo(2.55 + 0.45, 3);
   });
 
+  it("baixar o máximo de 3 para 2 muda o custo na hora (aceite §6.2)", () => {
+    const com3 = calcularCopo(copo300({ adicionaisGratisMax: 3 }), INSUMOS, LOJA);
+    const com2 = calcularCopo(copo300({ adicionaisGratisMax: 2 }), INSUMOS, LOJA);
+
+    // sai o mais barato dos três (granola, 0,42)
+    perto(com3.custoAdicionais - com2.custoAdicionais, 0.42, 1e-9);
+    // e o custo do copo cai esse valor mais a folga de 10 %
+    perto(com3.custoCopo - com2.custoCopo, 0.42 * 1.1, 1e-9);
+    // o preço sugerido acompanha
+    expect(com2.precoSugerido).toBeLessThanOrEqual(com3.precoSugerido);
+  });
+
   it("4 adicionais cadastrados e máx 2 -> soma só os 2 mais caros", () => {
     const ficha = copo300({
       adicionaisGratisMax: 2,

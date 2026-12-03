@@ -149,3 +149,102 @@ export function normalizar(v: string): string {
     .toLowerCase()
     .trim();
 }
+
+/* ------------------------------------------------------------------ *
+ *  Primitivos da v2
+ * ------------------------------------------------------------------ */
+
+/**
+ * Interruptor de liga/desliga. É um <button role="switch"> de verdade, e
+ * não um checkbox estilizado, para o leitor de tela anunciar o estado.
+ */
+export function Interruptor({
+  ligado,
+  onChange,
+  rotulo,
+  ocupado = false,
+}: {
+  ligado: boolean;
+  onChange: (v: boolean) => void;
+  rotulo: string;
+  ocupado?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={ligado}
+      aria-label={rotulo}
+      disabled={ocupado}
+      onClick={() => onChange(!ligado)}
+      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:opacity-60 ${
+        ligado ? "bg-profit" : "bg-line"
+      }`}
+    >
+      <span
+        className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${
+          ligado ? "translate-x-6" : "translate-x-1"
+        }`}
+      />
+    </button>
+  );
+}
+
+/**
+ * Ajuda curta num "?". Usa <details>/<summary> em vez de hover: no celular
+ * não existe hover, e um title= não é tocável.
+ */
+export function Dica({ children }: { children: React.ReactNode }) {
+  return (
+    <details className="group relative inline-block align-middle">
+      <summary
+        aria-label="O que é isso?"
+        className="ml-1 inline-flex h-4 w-4 cursor-pointer list-none items-center justify-center rounded-full bg-line text-[10px] font-bold text-muted marker:content-none hover:bg-brand hover:text-white"
+      >
+        ?
+      </summary>
+      <span className="absolute left-0 top-6 z-20 block w-60 rounded-lg border border-line bg-card p-3 text-xs font-normal leading-relaxed text-ink shadow-lg">
+        {children}
+      </span>
+    </details>
+  );
+}
+
+/** Pílula selecionável — as abas de copo. */
+export function Chip({
+  ativo,
+  children,
+  ...props
+}: React.ButtonHTMLAttributes<HTMLButtonElement> & { ativo?: boolean }) {
+  return (
+    <button
+      type="button"
+      {...props}
+      className={`shrink-0 rounded-full border px-4 py-2 text-sm font-semibold transition-colors ${
+        ativo
+          ? "border-brand bg-brand text-white"
+          : "border-line bg-card text-ink hover:border-brand/40 hover:text-brand"
+      } ${props.className ?? ""}`}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** Botão grande de avançar etapa, fixo no fim do conteúdo. */
+export function ProximaEtapa({
+  href,
+  children,
+}: {
+  href: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <a
+      href={href}
+      className="mt-8 flex w-full items-center justify-center gap-2 rounded-xl bg-brand px-5 py-4 text-base font-bold text-white transition-colors hover:bg-brand-vivid"
+    >
+      {children}
+    </a>
+  );
+}

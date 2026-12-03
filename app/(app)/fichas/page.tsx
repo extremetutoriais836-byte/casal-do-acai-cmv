@@ -2,343 +2,480 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ClipboardList, Pencil, Plus, Trash2, X } from "lucide-react";
+import { ArrowRight, ClipboardList, Plus, Trash2, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useApp } from "@/components/AppContext";
-import { traduzErroBanco, type ErroBanco } from "@/lib/erros";
-import { brl, parseDecimalBR, conversao, paraDigitacao, unidadeDigitacao } from "@/lib/format";
-import { faixaDoCopo, faixaStatus } from "@/lib/calculo";
+import { traduzErroBanco } from "@/lib/erros";
+import { brl, parseDecimalBR, unidadeDigitacao } from "@/lib/format";
+import { calcularCopo, type LinhaItem, type ResultadoCopo } from "@/lib/calculo";
 import {
-  carregarFichasCompletas,
-  cmvDaFicha,
-  indexarInsumos,
-  type FichaCompleta,
-  type InsumoRef,
-} from "@/lib/fichas";
-import { PageTitulo, Card, Rotulo, Input, Select, Botao, Vazio, CampoBusca, normalizar } from "@/components/ui";
-import { CmvBadge } from "@/components/CmvBadge";
+  carregarCardapio,
+  carregarGastoFixo,
+  paraFichaCalc,
+  quantidadeArmazenada,
+  type DadosCardapio,
+  type FichaRow,
+  type InsumoRow,
+} from "@/lib/cardapio";
+import { paraLojaCalc } from "@/lib/restaurante";
+import {
+  PageTitulo,
+  Card,
+  Rotulo,
+  Input,
+  Select,
+  Botao,
+  Vazio,
+  Chip,
+  Dica,
+  Interruptor,
+} from "@/components/ui";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 
-type Ficha = FichaCompleta;
+/**
+ * Etapa 2 — "O que vai em cada copo".
+ *
+ * A tela é uma aba por copo, e dentro dela duas listas que respondem a
+ * duas perguntas diferentes: o que SEMPRE vai, e o que o cliente escolhe
+ * de graça. A segunda é a que fazia o lojista perder dinheiro sem ver, e
+ * por isso o custo dela aparece junto, com os N mais caros marcados.
+ *
+ * Nenhum número desta tela é calculado aqui — tudo vem de lib/calculo.
+ */
 
-interface LinhaForm {
-  insumo_id: string;
-  digitado: string;
-}
+const FOLGA_LIGADA = 10;
 
 export default function FichasPage() {
-  const { restaurante, config, recarregarContadores } = useApp();
-  const [insumos, setInsumos] = useState<InsumoRef[]>([]);
-  const [fichas, setFichas] = useState<Ficha[]>([]);
-  const [nome, setNome] = useState("");
-  const [preco, setPreco] = useState("");
-  const [linhas, setLinhas] = useState<LinhaForm[]>([{ insumo_id: "", digitado: "" }]);
-  const [editandoId, setEditandoId] = useState<string | null>(null);
-  const [salvando, setSalvando] = useState(false);
+  const { restaurante, recarregarContadores, recarregarRestaurante } = useApp();
+
+  const [dados, setDados] = useState<DadosCardapio | null>(null);
+  const [gastoFixo, setGastoFixo] = useState(0);
+  const [selecionadaId, setSelecionadaId] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
-  const [excluir, setExcluir] = useState<Ficha | null>(null);
-  const [busca, setBusca] = useState("");
-
-  const filtradas = useMemo(() => {
-    const q = normalizar(busca);
-    return q ? fichas.filter((f) => normalizar(f.nome_prato).includes(q)) : fichas;
-  }, [fichas, busca]);
-
-  const insumoPorId = useMemo(() => indexarInsumos(insumos), [insumos]);
+  const [excluir, setExcluir] = useState<FichaRow | null>(null);
+  const [criandoCopo, setCriandoCopo] = useState(false);
+  const [salvandoFolga, setSalvandoFolga] = useState(false);
 
   const carregar = useCallback(async () => {
     if (!restaurante) return;
-    const dados = await carregarFichasCompletas(supabase, restaurante.id);
-    setInsumos(dados.insumos);
-    setFichas(dados.fichas);
+    const [d, g] = await Promise.all([
+      carregarCardapio(supabase, restaurante.id),
+      carregarGastoFixo(supabase, restaurante.id),
+    ]);
+    setDados(d);
+    setGastoFixo(g);
   }, [restaurante]);
 
   useEffect(() => {
     void (async () => {
-      await carregar();
+      try {
+        await carregar();
+      } catch (e) {
+        console.error("[fichas] falha ao carregar:", e);
+        setErro(traduzErroBanco(e as never, "carregar seus copos"));
+      }
     })();
   }, [carregar]);
 
-  function resetar() {
-    setEditandoId(null);
-    setNome("");
-    setPreco("");
-    setLinhas([{ insumo_id: "", digitado: "" }]);
-    setErro(null);
-  }
+  // Derivado, não guardado num efeito: a aba ativa é a escolhida se ela
+  // ainda existe, senão a primeira. Assim apagar um copo não deixa a tela
+  // apontando para o nada.
+  const selecionada = useMemo<FichaRow | null>(() => {
+    if (!dados) return null;
+    return dados.fichas.find((f) => f.id === selecionadaId) ?? dados.fichas[0] ?? null;
+  }, [dados, selecionadaId]);
 
-  function editar(f: Ficha) {
-    setEditandoId(f.id);
-    setNome(f.nome_prato);
-    setPreco(String(f.preco_venda).replace(".", ","));
-    setLinhas(
-      f.itens.length > 0
-        ? f.itens.map((it) => {
-            const ins = insumoPorId.get(it.insumo_id);
-            const dig = ins
-              ? paraDigitacao(it.quantidade_utilizada, ins.unidade_medida)
-              : it.quantidade_utilizada;
-            return { insumo_id: it.insumo_id, digitado: String(dig).replace(".", ",") };
-          })
-        : [{ insumo_id: "", digitado: "" }]
+  const resultado = useMemo<ResultadoCopo | null>(() => {
+    if (!dados || !selecionada || !restaurante) return null;
+    return calcularCopo(
+      paraFichaCalc(selecionada, dados.insumoPorId),
+      dados.calcPorId,
+      paraLojaCalc(restaurante, gastoFixo)
     );
+  }, [dados, selecionada, restaurante, gastoFixo]);
+
+  /* ---------------------------- ações ------------------------------- */
+
+  async function comErro(
+    acao: string,
+    fn: () => PromiseLike<{ error: unknown } | void>
+  ) {
     setErro(null);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    try {
+      const r = await fn();
+      if (r && r.error) {
+        console.error(`[fichas] ${acao}:`, r.error);
+        setErro(traduzErroBanco(r.error as never, acao));
+        return false;
+      }
+      await carregar();
+      return true;
+    } catch (e) {
+      console.error(`[fichas] ${acao}:`, e);
+      setErro(traduzErroBanco(e as never, acao));
+      return false;
+    }
   }
 
-  async function salvar(e: React.FormEvent) {
-    e.preventDefault();
+  async function mudarMaxAdicionais(ficha: FichaRow, novo: number) {
+    const n = Math.max(0, Math.min(10, Math.trunc(novo)));
+    // Otimista: o número muda na hora e o custo recalcula junto.
+    setDados((prev) =>
+      prev
+        ? {
+            ...prev,
+            fichas: prev.fichas.map((f) =>
+              f.id === ficha.id ? { ...f, adicionais_gratis_max: n } : f
+            ),
+          }
+        : prev
+    );
+    await comErro("salvar o limite de adicionais", () =>
+      supabase
+        .from("fichas_tecnicas")
+        .update({ adicionais_gratis_max: n })
+        .eq("id", ficha.id)
+    );
+  }
+
+  async function mudarFolga(ligada: boolean) {
     if (!restaurante) return;
-    setErro(null);
-
-    const precoNum = parseDecimalBR(preco);
-    if (!nome.trim()) return setErro("Dê um nome ao copo.");
-    if (Number.isNaN(precoNum) || precoNum < 0) return setErro("Preço de venda inválido.");
-
-    // Monta e mescla ingredientes (soma quantidade p/ o mesmo insumo).
-    const mescla = new Map<string, number>();
-    for (const l of linhas) {
-      if (!l.insumo_id) continue;
-      const dig = parseDecimalBR(l.digitado);
-      if (Number.isNaN(dig) || dig <= 0) continue;
-      const ins = insumoPorId.get(l.insumo_id);
-      if (!ins) continue;
-      const armazenar = conversao(dig, ins.unidade_medida);
-      mescla.set(l.insumo_id, (mescla.get(l.insumo_id) ?? 0) + armazenar);
+    setSalvandoFolga(true);
+    const { error } = await supabase
+      .from("restaurantes")
+      .update({ folga_pct: ligada ? FOLGA_LIGADA : 0 })
+      .eq("id", restaurante.id);
+    setSalvandoFolga(false);
+    if (error) {
+      console.error("[fichas] folga:", error);
+      setErro(traduzErroBanco(error, "salvar a folga"));
+      return;
     }
+    await recarregarRestaurante();
+  }
 
-    setSalvando(true);
-    try {
-      let fichaId = editandoId;
-      if (fichaId) {
-        const { error } = await supabase
-          .from("fichas_tecnicas")
-          .update({ nome_prato: nome.trim(), preco_venda: precoNum })
-          .eq("id", fichaId);
-        if (error) throw error;
-      } else {
-        const { data, error } = await supabase
-          .from("fichas_tecnicas")
-          .insert({ restaurante_id: restaurante.id, nome_prato: nome.trim(), preco_venda: precoNum })
-          .select("id")
-          .single();
-        if (error) throw error;
-        fichaId = (data as { id: string }).id;
-      }
+  async function adicionarItem(
+    ficha: FichaRow,
+    insumoId: string,
+    digitado: number,
+    tipo: "base" | "adicional_gratis"
+  ) {
+    const ins = dados?.insumoPorId.get(insumoId);
+    if (!ins) return false;
+    return comErro("adicionar o ingrediente", () =>
+      supabase
+        .from("ingredientes_ficha")
+        .insert({
+          ficha_tecnica_id: ficha.id,
+          insumo_id: insumoId,
+          quantidade_utilizada: quantidadeArmazenada(digitado, ins.unidade_medida),
+          tipo,
+        })
+    );
+  }
 
-      // "apaga e reinsere" ingredientes (dívida técnica conhecida).
-      await supabase.from("ingredientes_ficha").delete().eq("ficha_tecnica_id", fichaId);
-      const linhasDb = [...mescla.entries()].map(([insumo_id, quantidade_utilizada]) => ({
-        ficha_tecnica_id: fichaId,
-        insumo_id,
-        quantidade_utilizada,
-      }));
-      if (linhasDb.length > 0) {
-        const { error } = await supabase.from("ingredientes_ficha").insert(linhasDb);
-        if (error) throw error;
-      }
+  async function mudarQuantidade(itemId: string, insumo: InsumoRow, digitado: number) {
+    return comErro("salvar a quantidade", () =>
+      supabase
+        .from("ingredientes_ficha")
+        .update({
+          quantidade_utilizada: quantidadeArmazenada(digitado, insumo.unidade_medida),
+        })
+        .eq("id", itemId)
+    );
+  }
 
-      resetar();
-      await carregar();
+  async function removerItem(itemId: string) {
+    return comErro("remover o ingrediente", () =>
+      supabase.from("ingredientes_ficha").delete().eq("id", itemId).then((r) => r)
+    );
+  }
+
+  async function criarCopo(nome: string, tamanhoMl: number | null, preco: number | null) {
+    const ok = await comErro("criar o copo", () =>
+      supabase
+        .from("fichas_tecnicas")
+        .insert({
+          restaurante_id: restaurante!.id,
+          nome_prato: nome,
+          preco_venda: preco ?? 0,
+          tamanho_ml: tamanhoMl,
+          adicionais_gratis_max: 0,
+          ordem: (dados?.fichas.length ?? 0) + 1,
+        })
+    );
+    if (ok) {
+      setCriandoCopo(false);
       await recarregarContadores();
-    } catch (e) {
-      console.error("[fichas] erro ao salvar:", e);
-      setErro(traduzErroBanco(e as ErroBanco, "salvar o copo"));
-    } finally {
-      setSalvando(false);
     }
+    return ok;
   }
 
   async function confirmarExcluir() {
     if (!excluir) return;
     const alvo = excluir;
     setExcluir(null);
-    setFichas((prev) => prev.filter((f) => f.id !== alvo.id));
-    await supabase.from("fichas_tecnicas").delete().eq("id", alvo.id);
-    await recarregarContadores();
+    // Ingredientes primeiro: a FK não deixa apagar a ficha com itens.
+    await supabase.from("ingredientes_ficha").delete().eq("ficha_tecnica_id", alvo.id);
+    const ok = await comErro("excluir o copo", () =>
+      supabase.from("fichas_tecnicas").delete().eq("id", alvo.id).then((r) => r)
+    );
+    if (ok) await recarregarContadores();
   }
 
-  const editando = Boolean(editandoId);
+  /* ---------------------------- render ------------------------------ */
+
+  if (!dados) {
+    return (
+      <>
+        <PageTitulo
+          etapa="Etapa 2 de 4"
+          titulo="O que vai em cada copo"
+          subtitulo="Monte o copo como você serve. O custo aparece sozinho."
+        />
+        <Vazio>Carregando seus copos…</Vazio>
+      </>
+    );
+  }
+
+  const semInsumos = dados.insumos.length === 0;
 
   return (
     <>
       <PageTitulo
         etapa="Etapa 2 de 4"
-        titulo="Meus copos"
-        subtitulo="A ficha de cada tamanho. O custo do copo (CMV) aparece sozinho quando os ingredientes têm preço."
+        titulo="O que vai em cada copo"
+        subtitulo="Monte o copo como você serve. O custo aparece sozinho."
       />
 
-      {fichas.length > 0 && (
-        <Link
-          href="/ficha-tecnica"
-          className="mb-4 flex items-center gap-2 text-sm font-semibold text-brand hover:text-brand-vivid"
-        >
-          <ClipboardList size={15} />
-          Ver a ficha técnica detalhada de cada copo
-        </Link>
+      {erro && (
+        <p className="mb-4 rounded-lg border border-loss/30 bg-loss-soft px-4 py-3 text-sm font-medium text-loss">
+          {erro}
+        </p>
       )}
 
-      <Card className={editando ? "border-profit ring-1 ring-profit/30" : ""}>
-        <h2 className="mb-4 text-sm font-bold text-ink">
-          {editando ? "Editando copo" : "Novo copo"}
-        </h2>
-        <form onSubmit={salvar} className="space-y-4">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label>
-              <Rotulo>Nome do copo</Rotulo>
-              <Input value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Ex: Copo 500 ml" />
-            </label>
-            <label>
-              <Rotulo ajuda="Por quanto você vende">Preço de venda</Rotulo>
-              <Input inputMode="decimal" value={preco} onChange={(e) => setPreco(e.target.value)} placeholder="Ex: 18,00" />
-            </label>
-          </div>
-
-          <div>
-            <Rotulo>Ingredientes deste copo</Rotulo>
-            {insumos.length === 0 && (
-              <p className="mb-2 text-xs text-warn">
-                Cadastre ingredientes na etapa 1 para montar o copo.
-              </p>
-            )}
-            <div className="space-y-2">
-              {linhas.map((l, idx) => {
-                const ins = insumoPorId.get(l.insumo_id);
-                const sufixo = ins ? unidadeDigitacao(ins.unidade_medida) : "";
-                return (
-                  <div key={idx} className="flex items-center gap-2">
-                    <Select
-                      value={l.insumo_id}
-                      onChange={(e) => {
-                        const v = e.target.value;
-                        setLinhas((p) => p.map((x, i) => (i === idx ? { ...x, insumo_id: v } : x)));
-                      }}
-                      className="flex-1"
-                    >
-                      <option value="">Escolha um ingrediente…</option>
-                      {insumos.map((i) => (
-                        <option key={i.id} value={i.id}>
-                          {i.nome}
-                        </option>
-                      ))}
-                    </Select>
-                    <div className="relative w-32">
-                      <Input
-                        inputMode="decimal"
-                        value={l.digitado}
-                        onChange={(e) => {
-                          const v = e.target.value;
-                          setLinhas((p) => p.map((x, i) => (i === idx ? { ...x, digitado: v } : x)));
-                        }}
-                        placeholder="qtd"
-                      />
-                      {sufixo && (
-                        <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-xs text-muted">
-                          {sufixo}
-                        </span>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setLinhas((p) => (p.length > 1 ? p.filter((_, i) => i !== idx) : p))}
-                      aria-label="Remover ingrediente"
-                      className="rounded-lg p-2 text-muted hover:bg-loss-soft hover:text-loss"
-                    >
-                      <X size={16} />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-            <button
-              type="button"
-              onClick={() => setLinhas((p) => [...p, { insumo_id: "", digitado: "" }])}
-              className="mt-2 flex items-center gap-1 text-sm font-medium text-brand hover:text-brand-vivid"
-            >
-              <Plus size={14} /> Adicionar ingrediente
-            </button>
-          </div>
-
-          {erro && <p className="text-sm font-medium text-loss">{erro}</p>}
-
-          <div className="flex items-center gap-2">
-            <Botao type="submit" disabled={salvando}>
-              {salvando ? "Salvando…" : editando ? "Salvar alterações" : "Criar copo"}
-            </Botao>
-            {editando && (
-              <Botao type="button" variante="secundario" onClick={resetar}>
-                Cancelar
-              </Botao>
-            )}
-          </div>
-        </form>
-      </Card>
-
-      <div className="mt-6">
-        <CampoBusca
-          valor={busca}
-          onChange={setBusca}
-          placeholder="Buscar copo…"
-          total={fichas.length}
-          mostrando={filtradas.length}
-        />
-      </div>
-
-      <div className="space-y-2">
-        {fichas.length === 0 ? (
-          <Vazio>Nenhum copo ainda. Crie o primeiro acima.</Vazio>
-        ) : filtradas.length === 0 ? (
-          <Vazio>Nenhum copo encontrado para “{busca}”.</Vazio>
-        ) : (
-          filtradas.map((f) => {
-            const cmv = cmvDaFicha(f, insumoPorId);
-            const faixa = faixaDoCopo(f.nome_prato, config.faixasCmv);
-            const status = faixaStatus(cmv, faixa);
-            return (
-              <div
+      {semInsumos ? (
+        <Vazio>
+          Primeiro cadastre o que você compra.{" "}
+          <Link href="/insumos" className="font-semibold text-brand underline">
+            Ir para os ingredientes
+          </Link>
+          .
+        </Vazio>
+      ) : (
+        <>
+          {/* ---------- Abas de copo ---------- */}
+          <div className="-mx-1 mb-5 flex gap-2 overflow-x-auto px-1 pb-1">
+            {dados.fichas.map((f) => (
+              <Chip
                 key={f.id}
-                className="flex items-center justify-between gap-3 rounded-xl border border-line bg-card px-4 py-3"
+                ativo={selecionada?.id === f.id}
+                onClick={() => setSelecionadaId(f.id)}
               >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <p className="truncate font-semibold text-ink">{f.nome_prato}</p>
-                    <CmvBadge status={status} />
+                {f.nome_prato}
+              </Chip>
+            ))}
+            <Chip onClick={() => setCriandoCopo(true)} aria-label="Criar um copo novo">
+              <span className="flex items-center gap-1">
+                <Plus size={14} /> Novo copo
+              </span>
+            </Chip>
+          </div>
+
+          {criandoCopo && (
+            <FormNovoCopo onCriar={criarCopo} onCancelar={() => setCriandoCopo(false)} />
+          )}
+
+          {!selecionada ? (
+            <Vazio>
+              Você ainda não tem copo nenhum. Crie o primeiro em “Novo copo”.
+            </Vazio>
+          ) : (
+            resultado && (
+              <div className="space-y-4">
+                {/* ---------- O QUE SEMPRE VAI ---------- */}
+                <Card>
+                  <h2 className="mb-1 text-xs font-bold uppercase tracking-wide text-brand">
+                    O que sempre vai
+                  </h2>
+                  <p className="mb-4 text-xs text-muted">
+                    Açaí, leite, embalagem — tudo que entra em todo copo deste tamanho.
+                  </p>
+
+                  <ListaItens
+                    linhas={resultado.itensBase}
+                    insumoPorId={dados.insumoPorId}
+                    itens={selecionada.itens}
+                    onQuantidade={mudarQuantidade}
+                    onRemover={removerItem}
+                    vazio="Nada aqui ainda. Comece pelo açaí."
+                  />
+
+                  <SeletorInsumo
+                    key={`base-${selecionada.id}`}
+                    insumos={dados.insumos}
+                    jaUsados={selecionada.itens
+                      .filter((i) => i.tipo === "base")
+                      .map((i) => i.insumo_id)}
+                    rotulo="Adicionar ingrediente"
+                    onAdicionar={(id, q) => adicionarItem(selecionada, id, q, "base")}
+                  />
+                </Card>
+
+                {/* ---------- ADICIONAIS GRÁTIS ---------- */}
+                <Card>
+                  <h2 className="mb-1 flex items-center text-xs font-bold uppercase tracking-wide text-brand">
+                    Adicionais grátis
+                    <Dica>
+                      O cliente escolhe os que quiser dentro do limite, e vai escolher
+                      os melhores. A gente conta os mais caros para o seu preço aguentar
+                      qualquer combinação.
+                    </Dica>
+                  </h2>
+
+                  <div className="mb-4 flex items-center gap-3">
+                    <label className="flex items-center gap-2 text-sm text-ink">
+                      <span>O cliente escolhe até</span>
+                      <Input
+                        type="number"
+                        min={0}
+                        max={10}
+                        inputMode="numeric"
+                        className="w-16 text-center"
+                        value={String(selecionada.adicionais_gratis_max ?? 0)}
+                        onChange={(e) =>
+                          void mudarMaxAdicionais(
+                            selecionada,
+                            Number(e.target.value) || 0
+                          )
+                        }
+                      />
+                      <span>
+                        {(selecionada.adicionais_gratis_max ?? 0) === 1 ? "item" : "itens"}
+                      </span>
+                    </label>
                   </div>
-                  <p className="text-xs text-muted">
-                    Vende por {brl(f.preco_venda)} · {f.itens.length} ingrediente
-                    {f.itens.length === 1 ? "" : "s"}
+
+                  {(selecionada.adicionais_gratis_max ?? 0) > 0 &&
+                    resultado.adicionais.length > 0 && (
+                      <p className="mb-3 rounded-lg bg-warn-soft px-3 py-2 text-xs text-ink">
+                        A gente conta{" "}
+                        <strong>
+                          {resultado.adicionaisContados === 1
+                            ? "o mais caro"
+                            : `os ${resultado.adicionaisContados} mais caros`}
+                        </strong>
+                        , pra você nunca sair no prejuízo quando o cliente escolhe.
+                      </p>
+                    )}
+
+                  {resultado.adicionais.length === 0 ? (
+                    <p className="rounded-lg border border-dashed border-line px-4 py-6 text-center text-sm text-muted">
+                      Este copo não tem adicionais grátis.
+                    </p>
+                  ) : (
+                    <ListaItens
+                      linhas={resultado.adicionais}
+                      insumoPorId={dados.insumoPorId}
+                      itens={selecionada.itens}
+                      onQuantidade={mudarQuantidade}
+                      onRemover={removerItem}
+                      mostrarContado
+                      vazio=""
+                    />
+                  )}
+
+                  <SeletorInsumo
+                    key={`adic-${selecionada.id}`}
+                    insumos={dados.insumos}
+                    jaUsados={selecionada.itens
+                      .filter((i) => i.tipo === "adicional_gratis")
+                      .map((i) => i.insumo_id)}
+                    rotulo="Adicionar adicional grátis"
+                    onAdicionar={(id, q) =>
+                      adicionarItem(selecionada, id, q, "adicional_gratis")
+                    }
+                  />
+                </Card>
+
+                {/* ---------- Folga ---------- */}
+                <Card>
+                  <div className="flex items-center justify-between gap-4">
+                    <div>
+                      <p className="flex items-center text-sm font-semibold text-ink">
+                        Folga de {FOLGA_LIGADA} % para sobra
+                        <Dica>
+                          Na prática nunca sai a gramatura exata. Esta folga cobre a
+                          diferença, pra sua margem não sumir no fim do mês.
+                        </Dica>
+                      </p>
+                      <p className="mt-0.5 text-xs text-muted">
+                        Mão pesada, casca, derretimento.
+                      </p>
+                    </div>
+                    <Interruptor
+                      ligado={(restaurante?.folga_pct ?? 0) > 0}
+                      onChange={(v) => void mudarFolga(v)}
+                      ocupado={salvandoFolga}
+                      rotulo={`Folga de ${FOLGA_LIGADA}% para sobra`}
+                    />
+                  </div>
+                  {resultado.folga > 0 && (
+                    <p className="mt-3 text-xs text-muted">
+                      Hoje a folga acrescenta <strong>{brl(resultado.folga)}</strong> a
+                      este copo. Vale para todos os copos.
+                    </p>
+                  )}
+                </Card>
+
+                {/* ---------- Rodapé: custo do copo ---------- */}
+                <div className="sticky bottom-3 rounded-2xl border border-brand/20 bg-brand-deep p-5 text-white shadow-lg">
+                  <div className="flex items-end justify-between gap-4">
+                    <div>
+                      <p className="text-xs uppercase tracking-wide text-white/70">
+                        Custo do {selecionada.nome_prato.toLowerCase()}
+                      </p>
+                      <p className="text-3xl font-extrabold">{brl(resultado.custoCopo)}</p>
+                    </div>
+                    <Link
+                      href={`/ficha-tecnica?copo=${selecionada.id}`}
+                      className="flex items-center gap-1 rounded-lg bg-white/15 px-3 py-2 text-xs font-semibold text-white hover:bg-white/25"
+                    >
+                      <ClipboardList size={14} /> Ver a conta
+                    </Link>
+                  </div>
+                  <p className="mt-2 text-xs text-white/70">
+                    Ingredientes {brl(resultado.custoIngredientes)}
+                    {resultado.folga > 0 && <> + folga {brl(resultado.folga)}</>}. Ainda
+                    sem a taxa do app e sem os gastos fixos.
                   </p>
                 </div>
-                <div className="flex items-center gap-3">
-                  <div className="text-right">
-                    <p className="font-bold text-brand-deep">{brl(cmv)}</p>
-                    <p className="text-[11px] text-muted">custo do copo</p>
-                  </div>
+
+                <div className="pt-1 text-right">
                   <button
-                    onClick={() => editar(f)}
-                    aria-label="Editar"
-                    className="rounded-lg p-2 text-muted hover:bg-line/60 hover:text-brand"
+                    onClick={() => setExcluir(selecionada)}
+                    className="text-xs font-medium text-muted underline hover:text-loss"
                   >
-                    <Pencil size={16} />
-                  </button>
-                  <button
-                    onClick={() => setExcluir(f)}
-                    aria-label="Excluir"
-                    className="rounded-lg p-2 text-muted hover:bg-loss-soft hover:text-loss"
-                  >
-                    <Trash2 size={16} />
+                    Excluir o {selecionada.nome_prato.toLowerCase()}
                   </button>
                 </div>
               </div>
-            );
-          })
-        )}
-      </div>
+            )
+          )}
+
+          <Link
+            href="/custos-fixos"
+            className="mt-8 flex w-full items-center justify-center gap-2 rounded-xl bg-brand px-5 py-4 text-base font-bold text-white transition-colors hover:bg-brand-vivid"
+          >
+            Próximo: minha loja <ArrowRight size={18} />
+          </Link>
+        </>
+      )}
 
       <ConfirmDialog
         aberto={excluir !== null}
-        titulo="Excluir copo?"
-        mensagem={`Tem certeza que deseja excluir "${excluir?.nome_prato}"?`}
+        titulo="Excluir este copo?"
+        mensagem={`"${excluir?.nome_prato}" e seus ingredientes serão apagados. Os ingredientes do seu estoque continuam.`}
         onConfirmar={confirmarExcluir}
         onCancelar={() => setExcluir(null)}
       />
@@ -346,3 +483,322 @@ export default function FichasPage() {
   );
 }
 
+/* ================================================================== *
+ *  Lista de ingredientes de um bloco
+ * ================================================================== */
+
+function ListaItens({
+  linhas,
+  insumoPorId,
+  itens,
+  onQuantidade,
+  onRemover,
+  mostrarContado = false,
+  vazio,
+}: {
+  linhas: LinhaItem[];
+  insumoPorId: Map<string, InsumoRow>;
+  itens: FichaRow["itens"];
+  onQuantidade: (itemId: string, insumo: InsumoRow, digitado: number) => Promise<boolean>;
+  onRemover: (itemId: string) => Promise<boolean>;
+  mostrarContado?: boolean;
+  vazio: string;
+}) {
+  if (linhas.length === 0) {
+    return vazio ? (
+      <p className="rounded-lg border border-dashed border-line px-4 py-6 text-center text-sm text-muted">
+        {vazio}
+      </p>
+    ) : null;
+  }
+
+  // O motor devolve a linha por insumo_id; a tela precisa do id da LINHA
+  // para poder editar e remover.
+  const itemIdPorInsumo = new Map(itens.map((i) => [i.insumo_id, i.id]));
+
+  return (
+    <ul className="divide-y divide-line">
+      {linhas.map((l) => {
+        const insumo = insumoPorId.get(l.insumoId);
+        const itemId = itemIdPorInsumo.get(l.insumoId);
+        if (!insumo || !itemId) {
+          return (
+            <li key={l.insumoId} className="py-3 text-sm text-loss">
+              Ingrediente removido do estoque — exclua esta linha.
+            </li>
+          );
+        }
+        return (
+          <LinhaEditavel
+            key={itemId}
+            itemId={itemId}
+            insumo={insumo}
+            linha={l}
+            mostrarContado={mostrarContado}
+            onQuantidade={onQuantidade}
+            onRemover={onRemover}
+          />
+        );
+      })}
+    </ul>
+  );
+}
+
+/**
+ * Uma linha de ingrediente. O `key` é o id da linha, então trocar de copo
+ * remonta o componente e o campo volta ao valor do banco — é por isso que
+ * dá para usar useState com valor inicial aqui sem efeito nenhum.
+ */
+function LinhaEditavel({
+  itemId,
+  insumo,
+  linha,
+  mostrarContado,
+  onQuantidade,
+  onRemover,
+}: {
+  itemId: string;
+  insumo: InsumoRow;
+  linha: LinhaItem;
+  mostrarContado: boolean;
+  onQuantidade: (itemId: string, insumo: InsumoRow, digitado: number) => Promise<boolean>;
+  onRemover: (itemId: string) => Promise<boolean>;
+}) {
+  const [valor, setValor] = useState(() =>
+    String(Number(linha.quantidade.toFixed(3))).replace(".", ",")
+  );
+  const [salvando, setSalvando] = useState(false);
+
+  async function salvar() {
+    const q = parseDecimalBR(valor);
+    if (Number.isNaN(q) || q <= 0) {
+      setValor(String(Number(linha.quantidade.toFixed(3))).replace(".", ","));
+      return;
+    }
+    if (Math.abs(q - linha.quantidade) < 1e-9) return;
+    setSalvando(true);
+    await onQuantidade(itemId, insumo, q);
+    setSalvando(false);
+  }
+
+  const apagado = mostrarContado && !linha.contado;
+
+  return (
+    <li className={`flex items-center gap-3 py-3 ${apagado ? "opacity-50" : ""}`}>
+      <div className="min-w-0 flex-1">
+        <p className="flex items-center gap-2 truncate text-sm font-medium text-ink">
+          {linha.nome}
+          {mostrarContado && linha.contado && (
+            <span className="shrink-0 rounded-full bg-warn-soft px-2 py-0.5 text-[10px] font-bold uppercase text-warn">
+              na conta
+            </span>
+          )}
+        </p>
+        <p className="text-xs text-muted">
+          {linha.pctDoCusto >= 1 ? `${linha.pctDoCusto.toFixed(0)} % do custo` : "pouco peso"}
+        </p>
+      </div>
+
+      <div className="flex items-center gap-1">
+        <Input
+          inputMode="decimal"
+          className="w-20 text-right"
+          value={valor}
+          disabled={salvando}
+          onChange={(e) => setValor(e.target.value)}
+          onBlur={() => void salvar()}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+          }}
+          aria-label={`Quantidade de ${linha.nome}`}
+        />
+        <span className="w-6 text-xs text-muted">
+          {unidadeDigitacao(insumo.unidade_medida)}
+        </span>
+      </div>
+
+      <p className="w-20 shrink-0 text-right text-sm font-bold text-brand-deep">
+        {brl(linha.custo)}
+      </p>
+
+      <button
+        onClick={() => void onRemover(itemId)}
+        aria-label={`Remover ${linha.nome}`}
+        className="shrink-0 rounded-lg p-2 text-muted hover:bg-loss-soft hover:text-loss"
+      >
+        <Trash2 size={15} />
+      </button>
+    </li>
+  );
+}
+
+/* ================================================================== *
+ *  Adicionar um ingrediente ao copo
+ * ================================================================== */
+
+function SeletorInsumo({
+  insumos,
+  jaUsados,
+  rotulo,
+  onAdicionar,
+}: {
+  insumos: InsumoRow[];
+  jaUsados: string[];
+  rotulo: string;
+  onAdicionar: (insumoId: string, digitado: number) => Promise<boolean>;
+}) {
+  const [aberto, setAberto] = useState(false);
+  const [insumoId, setInsumoId] = useState("");
+  const [quantidade, setQuantidade] = useState("");
+  const [salvando, setSalvando] = useState(false);
+
+  const usados = new Set(jaUsados);
+  const disponiveis = insumos.filter((i) => !usados.has(i.id));
+  const escolhido = insumos.find((i) => i.id === insumoId);
+
+  if (!aberto) {
+    return (
+      <button
+        onClick={() => setAberto(true)}
+        disabled={disponiveis.length === 0}
+        className="mt-3 flex items-center gap-1 text-sm font-semibold text-brand hover:text-brand-vivid disabled:opacity-50"
+      >
+        <Plus size={15} />
+        {disponiveis.length === 0 ? "Todos os ingredientes já estão aqui" : rotulo}
+      </button>
+    );
+  }
+
+  async function adicionar() {
+    const q = parseDecimalBR(quantidade);
+    if (!insumoId || Number.isNaN(q) || q <= 0) return;
+    setSalvando(true);
+    const ok = await onAdicionar(insumoId, q);
+    setSalvando(false);
+    if (ok) {
+      setInsumoId("");
+      setQuantidade("");
+      setAberto(false);
+    }
+  }
+
+  return (
+    <div className="mt-3 rounded-xl border border-brand/30 bg-surface p-3">
+      <div className="grid gap-3 sm:grid-cols-[1fr_auto_auto]">
+        <label>
+          <Rotulo>Ingrediente</Rotulo>
+          <Select value={insumoId} onChange={(e) => setInsumoId(e.target.value)}>
+            <option value="">Escolha…</option>
+            {disponiveis.map((i) => (
+              <option key={i.id} value={i.id}>
+                {i.nome}
+              </option>
+            ))}
+          </Select>
+        </label>
+        <label>
+          <Rotulo>
+            Quanto vai{escolhido ? ` (${unidadeDigitacao(escolhido.unidade_medida)})` : ""}
+          </Rotulo>
+          <Input
+            inputMode="decimal"
+            className="w-28"
+            value={quantidade}
+            onChange={(e) => setQuantidade(e.target.value)}
+            placeholder="Ex: 160"
+          />
+        </label>
+        <div className="flex items-end gap-2">
+          <Botao onClick={() => void adicionar()} disabled={salvando || !insumoId}>
+            {salvando ? "Salvando…" : "Incluir"}
+          </Botao>
+          <button
+            onClick={() => setAberto(false)}
+            aria-label="Cancelar"
+            className="rounded-lg p-2 text-muted hover:bg-line/60"
+          >
+            <X size={16} />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ================================================================== *
+ *  Criar um copo novo
+ * ================================================================== */
+
+function FormNovoCopo({
+  onCriar,
+  onCancelar,
+}: {
+  onCriar: (nome: string, tamanhoMl: number | null, preco: number | null) => Promise<boolean>;
+  onCancelar: () => void;
+}) {
+  const [nome, setNome] = useState("");
+  const [ml, setMl] = useState("");
+  const [preco, setPreco] = useState("");
+  const [salvando, setSalvando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+
+  async function criar(e: React.FormEvent) {
+    e.preventDefault();
+    if (!nome.trim()) {
+      setErro("Dê um nome ao copo.");
+      return;
+    }
+    const tamanho = ml.trim() ? Math.trunc(parseDecimalBR(ml)) : null;
+    const p = preco.trim() ? parseDecimalBR(preco) : null;
+    setSalvando(true);
+    await onCriar(
+      nome.trim(),
+      tamanho !== null && !Number.isNaN(tamanho) ? tamanho : null,
+      p !== null && !Number.isNaN(p) ? p : null
+    );
+    setSalvando(false);
+  }
+
+  return (
+    <Card className="mb-5 border-brand/40">
+      <h2 className="mb-3 text-sm font-bold text-ink">Novo copo</h2>
+      <form onSubmit={criar} className="grid gap-3 sm:grid-cols-3">
+        <label className="sm:col-span-3">
+          <Rotulo>Nome</Rotulo>
+          <Input
+            value={nome}
+            onChange={(e) => setNome(e.target.value)}
+            placeholder="Ex: Copo de açaí 400 ml"
+          />
+        </label>
+        <label>
+          <Rotulo ajuda="Opcional">Tamanho (ml)</Rotulo>
+          <Input
+            inputMode="numeric"
+            value={ml}
+            onChange={(e) => setMl(e.target.value)}
+            placeholder="400"
+          />
+        </label>
+        <label>
+          <Rotulo ajuda="Opcional — o que você cobra hoje">Preço de venda</Rotulo>
+          <Input
+            inputMode="decimal"
+            value={preco}
+            onChange={(e) => setPreco(e.target.value)}
+            placeholder="Ex: 18,00"
+          />
+        </label>
+        {erro && <p className="text-sm font-medium text-loss sm:col-span-3">{erro}</p>}
+        <div className="flex items-end gap-2">
+          <Botao type="submit" disabled={salvando}>
+            {salvando ? "Criando…" : "Criar copo"}
+          </Botao>
+          <Botao type="button" variante="secundario" onClick={onCancelar}>
+            Cancelar
+          </Botao>
+        </div>
+      </form>
+    </Card>
+  );
+}
