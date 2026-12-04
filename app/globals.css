@@ -121,3 +121,35 @@ body {
     transition-duration: 0.001ms !important;
   }
 }
+
+/* ---- Página de venda ---- */
+/* Surgir ao rolar: o componente <Revelar> troca .revelar por .revelado. */
+.revelar {
+  opacity: 0;
+  transform: translateY(18px);
+  transition: opacity 0.7s ease, transform 0.7s ease;
+}
+.revelado {
+  opacity: 1;
+  transform: none;
+  transition: opacity 0.7s ease, transform 0.7s ease;
+}
+/* Anel que pulsa no botão principal. */
+@keyframes venda-pulso {
+  0% { box-shadow: 0 0 0 0 rgba(119, 150, 242, 0.55); }
+  70% { box-shadow: 0 0 0 14px rgba(119, 150, 242, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(119, 150, 242, 0); }
+}
+.venda-pulso { animation: venda-pulso 2.4s ease-out infinite; }
+/* Brilho que passeia no fundo do topo. */
+@keyframes venda-brilho {
+  0%, 100% { transform: translate(-10%, -6%) scale(1); opacity: 0.55; }
+  50% { transform: translate(10%, 6%) scale(1.15); opacity: 0.85; }
+}
+.venda-brilho { animation: venda-brilho 12s ease-in-out infinite; }
+/* Linha da demonstração entrando. */
+@keyframes venda-linha {
+  from { opacity: 0; transform: translateX(-10px); }
+  to { opacity: 1; transform: none; }
+}
+.venda-linha { animation: venda-linha 0.45s ease-out both; }
