@@ -1,12 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { Logo } from "@/components/Logo";
+import { PassosAssinatura } from "@/components/PassosAssinatura";
 import { traduzErroAuth, traduzExcecao } from "@/lib/erros";
-import { mascaraTelefone, telefoneValido, telefoneParaArmazenar } from "@/lib/format";
+import { brl, mascaraTelefone, telefoneValido, telefoneParaArmazenar } from "@/lib/format";
 
 export default function CadastroPage() {
   const router = useRouter();
@@ -19,6 +20,27 @@ export default function CadastroPage() {
   const [erro, setErro] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
+  // Com a cobrança ligada, este cadastro é o passo 1 da assinatura: a tela
+  // diz isso, e diz o que vem depois, para ninguém achar que errou de página.
+  const [venda, setVenda] = useState<{ preco: number | null } | null>(null);
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const { data } = await supabase
+          .from("config_app")
+          .select("chave, valor")
+          .in("chave", ["cobranca_ativa", "preco_primeiro_mes"]);
+        const m = new Map(((data ?? []) as { chave: string; valor: unknown }[]).map((r) => [r.chave, r.valor]));
+        if (m.get("cobranca_ativa") === true) {
+          const n = Number(m.get("preco_primeiro_mes"));
+          setVenda({ preco: Number.isFinite(n) && n > 0 ? n : null });
+        }
+      } catch {
+        // Sem conseguir ler, o cadastro funciona igual — só sem o passo a passo.
+      }
+    })();
+  }, []);
 
   async function criar(e: React.FormEvent) {
     e.preventDefault();
@@ -89,9 +111,28 @@ export default function CadastroPage() {
       <div className="mb-6 flex justify-center">
         <Logo variant="dark" size={44} />
       </div>
+      {venda && (
+        <div className="mb-5">
+          <PassosAssinatura atual={1} escuro />
+        </div>
+      )}
       <div className="rounded-2xl bg-white p-7 shadow-2xl">
-        <h1 className="text-xl font-extrabold text-brand-deep">Criar sua conta</h1>
-        <p className="mt-1 text-sm text-muted">Leva menos de um minuto.</p>
+        {venda ? (
+          <>
+            <p className="text-xs font-bold uppercase tracking-wide text-brand">Passo 1 de 3</p>
+            <h1 className="text-xl font-extrabold text-brand-deep">Crie sua conta</h1>
+            <p className="mt-1 text-sm text-muted">
+              Leva 1 minuto. Em seguida vem o pagamento
+              {venda.preco !== null ? <> de <strong className="text-ink">{brl(venda.preco)}</strong></> : null}, e
+              a calculadora abre.
+            </p>
+          </>
+        ) : (
+          <>
+            <h1 className="text-xl font-extrabold text-brand-deep">Criar sua conta</h1>
+            <p className="mt-1 text-sm text-muted">Leva menos de um minuto.</p>
+          </>
+        )}
 
         <form onSubmit={criar} className="mt-5 space-y-4">
           <Campo label="Seu nome" type="text" value={nome} onChange={setNome} autoComplete="name" required />
@@ -126,7 +167,7 @@ export default function CadastroPage() {
             disabled={enviando}
             className="w-full rounded-lg bg-brand py-2.5 text-sm font-semibold text-white hover:bg-brand-vivid disabled:opacity-60"
           >
-            {enviando ? "Criando…" : "Criar conta e entrar"}
+            {enviando ? "Criando…" : venda ? "Criar conta e ir para o pagamento" : "Criar conta e entrar"}
           </button>
         </form>
 
