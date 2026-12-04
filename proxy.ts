@@ -4,7 +4,8 @@ import { NextResponse, type NextRequest } from "next/server";
 /**
  * Proxy (antigo `middleware` — renomeado no Next 16). Protege as rotas do
  * painel e renova a sessão do Supabase a cada request.
- *  - Sem sessão fora das telas de auth -> /login
+ *  - "/" é a página de venda: sem sessão mostra a oferta; com sessão -> /dashboard
+ *  - Sem sessão fora das telas públicas -> /login
  *  - Com sessão nas telas de auth       -> /dashboard
  * As rotas /api tratam a própria autenticação (não redirecionam aqui).
  * /admin fica protegido por ser rota comum (exige sessão); o e-mail é
@@ -61,8 +62,9 @@ export async function proxy(request: NextRequest) {
     );
   }
 
-  // Rotas que dispensam sessão.
+  // Rotas que dispensam sessão. "/" é exata: é a página de venda.
   const publica =
+    path === "/" ||
     path.startsWith("/login") ||
     path.startsWith("/cadastro") ||
     path.startsWith("/esqueci-senha") ||
@@ -72,7 +74,8 @@ export async function proxy(request: NextRequest) {
   // quem chega pelo link do e-mail tem sessão de recuperação ativa, e
   // mandá-lo ao dashboard impediria de trocar a senha — que é justamente
   // o motivo de ele estar ali.
-  const redirecionaSeLogado = path.startsWith("/login") || path.startsWith("/cadastro");
+  const redirecionaSeLogado =
+    path === "/" || path.startsWith("/login") || path.startsWith("/cadastro");
 
   if (!user && !publica) {
     const url = request.nextUrl.clone();

@@ -8,6 +8,7 @@ import { useApp } from "@/components/AppContext";
 import { brl, dataBR } from "@/lib/format";
 import { MATERIAIS } from "@/lib/materiais";
 import { PagarAssinatura } from "@/components/PagarAssinatura";
+import { PassosAssinatura } from "@/components/PassosAssinatura";
 
 /**
  * Tela que toma o lugar do app quando a cobrança está ligada e a conta não
@@ -49,6 +50,15 @@ export function LiberarAcesso() {
 
   return (
     <div className="mx-auto max-w-lg">
+      {!renovacao && (
+        <div className="mb-5 rounded-2xl border border-line bg-card p-4">
+          <PassosAssinatura atual={2} />
+          <p className="mt-3 text-center text-xs text-muted">
+            Conta criada. Falta só o pagamento — assim que ele for confirmado, a calculadora abre
+            aqui mesmo.
+          </p>
+        </div>
+      )}
       <div className="overflow-hidden rounded-2xl border border-line bg-card">
         <div className="bg-brand-deep p-6 text-white">
           {renovacao ? (
@@ -64,6 +74,7 @@ export function LiberarAcesso() {
             </>
           ) : (
             <>
+              <p className="text-xs font-bold uppercase tracking-wide text-brand-light">Passo 2 de 3</p>
               <h1 className="text-2xl font-extrabold leading-tight">Assine a calculadora</h1>
               <p className="mt-2 text-sm leading-relaxed text-white/80">
                 Descubra quanto custa cada copo e por quanto vender no iFood — e leve junto o
