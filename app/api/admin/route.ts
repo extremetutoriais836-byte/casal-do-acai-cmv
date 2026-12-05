@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getSupabaseServer } from "@/lib/supabaseServer";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { isAdminEmail } from "@/lib/admin";
-import { STATUS_PAGOS } from "@/lib/asaas";
+import { STATUS_PAGOS, ambienteDaChave, limparChaveAsaas, normalizarAmbiente } from "@/lib/asaas";
 import { estenderUmMes } from "@/lib/acesso";
 
 /** Confere a sessão e devolve o e-mail se for admin (senão null). */
@@ -65,7 +65,10 @@ export async function GET(request: Request) {
     const cobranca = {
       chaveAsaas: Boolean(process.env.ASAAS_API_KEY),
       tokenWebhook: Boolean(process.env.ASAAS_WEBHOOK_TOKEN),
-      ambiente: process.env.ASAAS_ENV === "production" ? "production" : "sandbox",
+      // O mesmo critério do checkout: o prefixo da chave vence o ASAAS_ENV.
+      ambiente:
+        ambienteDaChave(limparChaveAsaas(process.env.ASAAS_API_KEY ?? "")) ??
+        normalizarAmbiente(process.env.ASAAS_ENV),
     };
 
     return NextResponse.json({ admin: true, restaurantes: lista, contadores, cobranca });

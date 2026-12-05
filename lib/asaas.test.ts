@@ -12,6 +12,7 @@ import {
   normalizarAmbiente,
   limparChaveAsaas,
   ambienteDaChave,
+  diagnosticarAsaas,
   vencimento,
 } from "./asaas";
 import { cnpjValido, cpfValido, documentoValido, mascaraDocumento } from "./format";
@@ -213,6 +214,30 @@ describe("cliente HTTP do Asaas", () => {
       { nome: "Loja", email: null, documento: "11144477735", referencia: ID }
     );
     expect(chamadas[0].url).toBe("https://api-sandbox.asaas.com/v3/customers");
+  });
+
+  it("diagnóstico mostra o formato da chave, nunca ela, e o motivo da recusa", async () => {
+    const { f } = fetchFalso(401, { errors: [{ code: "invalid_access_token", description: "A chave de API informada não pertence a este ambiente" }] });
+    const erro = console.error;
+    console.error = () => {};
+    const d = await diagnosticarAsaas({ apiKey: " $aact_prod_segredo123 ", ambiente: "sandbox", fetch: f });
+    console.error = erro;
+    expect(d.ok).toBe(false);
+    expect(d.status).toBe(401);
+    expect(d.ambienteUsado).toBe("production");
+    expect(d.ambientePelaChave).toBe(true);
+    expect(d.prefixoDaChave).toBe("$aact_prod_");
+    expect(d.chaveTinhaEspacoOuAspas).toBe(true);
+    expect(d.mensagem).toMatch(/não pertence/);
+    expect(JSON.stringify(d)).not.toContain("segredo123");
+  });
+
+  it("diagnóstico ok quando o Asaas aceita", async () => {
+    const { f, chamadas } = fetchFalso(200, { data: [] });
+    const d = await diagnosticarAsaas({ apiKey: "$aact_hmlg_x", ambiente: undefined, fetch: f });
+    expect(d.ok).toBe(true);
+    expect(chamadas[0].init.method).toBe("GET");
+    expect(chamadas[0].url).toBe("https://api-sandbox.asaas.com/v3/customers?limit=1");
   });
 
   it("ASAAS_API_URL vence o padrão, e só se for https", () => {
