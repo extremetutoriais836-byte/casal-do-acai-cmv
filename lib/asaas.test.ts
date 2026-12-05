@@ -9,6 +9,9 @@ import {
   tokenConfere,
   traduzErroAsaas,
   urlBaseAsaas,
+  normalizarAmbiente,
+  limparChaveAsaas,
+  ambienteDaChave,
   vencimento,
 } from "./asaas";
 import { cnpjValido, cpfValido, documentoValido, mascaraDocumento } from "./format";
@@ -172,6 +175,44 @@ describe("cliente HTTP do Asaas", () => {
     expect(urlBaseAsaas("production")).toBe("https://api.asaas.com/v3");
     expect(urlBaseAsaas("sandbox")).toBe("https://api-sandbox.asaas.com/v3");
     expect(urlBaseAsaas(undefined)).toBe("https://api-sandbox.asaas.com/v3");
+  });
+
+  it("aceita ASAAS_ENV com espaço, maiúscula ou em português", () => {
+    expect(normalizarAmbiente(" Production ")).toBe("production");
+    expect(normalizarAmbiente("produção")).toBe("production");
+    expect(normalizarAmbiente("sandbox")).toBe("sandbox");
+    expect(normalizarAmbiente(undefined)).toBe("sandbox");
+  });
+
+  it("limpa a chave colada e devolve o $ do começo", () => {
+    expect(limparChaveAsaas('  "$aact_prod_abc"\n')).toBe("$aact_prod_abc");
+    expect(limparChaveAsaas("aact_prod_abc")).toBe("$aact_prod_abc");
+    expect(limparChaveAsaas("$aact_hmlg_abc")).toBe("$aact_hmlg_abc");
+  });
+
+  it("o prefixo da chave decide o ambiente", () => {
+    expect(ambienteDaChave("$aact_prod_abc")).toBe("production");
+    expect(ambienteDaChave("$aact_hmlg_abc")).toBe("sandbox");
+    expect(ambienteDaChave("$aact_YTU5abc")).toBeNull();
+  });
+
+  it("chave de produção vai para produção mesmo com ASAAS_ENV vazio", async () => {
+    const { f, chamadas } = fetchFalso(200, { id: "cus_1" });
+    await criarClienteAsaas(
+      { apiKey: " aact_prod_xyz ", ambiente: undefined, fetch: f },
+      { nome: "Loja", email: null, documento: "11144477735", referencia: ID }
+    );
+    expect(chamadas[0].url).toBe("https://api.asaas.com/v3/customers");
+    expect((chamadas[0].init.headers as Record<string, string>).access_token).toBe("$aact_prod_xyz");
+  });
+
+  it("chave de sandbox vai para o sandbox mesmo com ASAAS_ENV=production", async () => {
+    const { f, chamadas } = fetchFalso(200, { id: "cus_1" });
+    await criarClienteAsaas(
+      { apiKey: "$aact_hmlg_xyz", ambiente: "production", fetch: f },
+      { nome: "Loja", email: null, documento: "11144477735", referencia: ID }
+    );
+    expect(chamadas[0].url).toBe("https://api-sandbox.asaas.com/v3/customers");
   });
 
   it("ASAAS_API_URL vence o padrão, e só se for https", () => {
