@@ -17,10 +17,43 @@ export type AmbienteAsaas = "sandbox" | "production";
  * para corrigir o endereço sem mexer no código se o Asaas mudar o domínio.
  */
 export function urlBaseAsaas(ambiente: string | undefined, urlForcada?: string): string {
-  if (urlForcada && /^https:\/\//.test(urlForcada)) return urlForcada.replace(/\/+$/, "");
-  return ambiente === "production"
+  const forcada = urlForcada?.trim();
+  if (forcada && /^https:\/\//.test(forcada)) return forcada.replace(/\/+$/, "");
+  return normalizarAmbiente(ambiente) === "production"
     ? "https://api.asaas.com/v3"
     : "https://api-sandbox.asaas.com/v3";
+}
+
+/** ASAAS_ENV como a pessoa digitou ("Production ", "produção") -> o valor que vale. */
+export function normalizarAmbiente(bruto: string | undefined): AmbienteAsaas {
+  const v = (bruto ?? "")
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "");
+  return v === "production" || v === "producao" || v === "prod" ? "production" : "sandbox";
+}
+
+/**
+ * A chave como foi colada na Vercel pode vir com espaço, aspas ou sem o `$`
+ * do começo (ele some fácil ao copiar). Devolve a chave no formato do Asaas.
+ */
+export function limparChaveAsaas(bruta: string): string {
+  let k = bruta.trim().replace(/^["']+|["']+$/g, "").trim();
+  if (k.startsWith("aact_")) k = `$${k}`;
+  return k;
+}
+
+/**
+ * As chaves do Asaas dizem de qual ambiente são: `$aact_prod_` é produção e
+ * `$aact_hmlg_` é sandbox. Quando o prefixo diz, ele vence o ASAAS_ENV —
+ * chave de produção mandada para o sandbox (ou o contrário) é sempre
+ * recusada, e esse é o erro de configuração mais comum.
+ */
+export function ambienteDaChave(chave: string): AmbienteAsaas | null {
+  if (chave.startsWith("$aact_prod_")) return "production";
+  if (chave.startsWith("$aact_hmlg_")) return "sandbox";
+  return null;
 }
 
 /* ------------------------------------------------------------------ *
@@ -157,11 +190,14 @@ export interface ConfigAsaas {
 
 async function chamar<T>(cfg: ConfigAsaas, metodo: "GET" | "POST", caminho: string, corpo?: unknown): Promise<T> {
   const f = cfg.fetch ?? fetch;
-  const resp = await f(`${urlBaseAsaas(cfg.ambiente, cfg.url)}${caminho}`, {
+  const chave = limparChaveAsaas(cfg.apiKey);
+  const ambiente = ambienteDaChave(chave) ?? normalizarAmbiente(cfg.ambiente);
+  const base = urlBaseAsaas(ambiente, cfg.url);
+  const resp = await f(`${base}${caminho}`, {
     method: metodo,
     headers: {
       "Content-Type": "application/json",
-      access_token: cfg.apiKey,
+      access_token: chave,
       // O Asaas exige User-Agent nas contas novas.
       "User-Agent": "locus-calculadora-cmv",
     },
@@ -173,6 +209,15 @@ async function chamar<T>(cfg: ConfigAsaas, metodo: "GET" | "POST", caminho: stri
       code?: string;
       description?: string;
     }[];
+    if (resp.status === 401) {
+      // Diagnóstico para os logs da Vercel. Só o formato da chave, nunca ela.
+      console.error("[asaas] chave recusada (401)", {
+        endereco: base,
+        ambienteDaVariavel: cfg.ambiente ?? "(vazio)",
+        prefixoDaChave: chave.slice(0, 11),
+        tamanhoDaChave: chave.length,
+      });
+    }
     const msg = erros.map((e) => e.description).filter(Boolean).join(" ") || `HTTP ${resp.status}`;
     throw new ErroAsaas(resp.status, erros, msg);
   }

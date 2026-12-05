@@ -50,7 +50,7 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=...       # chave pública "anon"; vai no JS do na
 SUPABASE_SERVICE_ROLE_KEY=...           # SERVER-ONLY — bypassa RLS; só lib/supabaseAdmin.ts
 ADMIN_EMAILS=...                        # SERVER-ONLY — quem entra no /admin (separados por vírgula)
 ASAAS_API_KEY=...                       # SERVER-ONLY — chave da API do Asaas
-ASAAS_ENV=sandbox                       # 'sandbox' (padrão) | 'production'
+ASAAS_ENV=sandbox                       # 'sandbox' (padrão) | 'production' — a chave $aact_prod_/$aact_hmlg_ vence
 ASAAS_WEBHOOK_TOKEN=...                 # SERVER-ONLY — o mesmo token cadastrado no webhook do Asaas
 # ASAAS_API_URL=...                     # opcional: força o endereço da API
 ```
