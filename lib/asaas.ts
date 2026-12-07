@@ -224,6 +224,53 @@ async function chamar<T>(cfg: ConfigAsaas, metodo: "GET" | "POST", caminho: stri
   return dados as T;
 }
 
+export interface DiagnosticoAsaas {
+  ok: boolean;
+  /** HTTP devolvido pelo Asaas; null se nem chegou lá. */
+  status: number | null;
+  endereco: string;
+  ambienteDaVariavel: string;
+  ambienteUsado: AmbienteAsaas;
+  /** O ambiente veio do prefixo da chave (e não do ASAAS_ENV)? */
+  ambientePelaChave: boolean;
+  /** Só o começo, que é o formato público da chave — nunca ela toda. */
+  prefixoDaChave: string;
+  tamanhoDaChave: number;
+  cifroesNaChave: number;
+  chaveTinhaEspacoOuAspas: boolean;
+  mensagem: string;
+}
+
+/**
+ * Teste de conexão do painel admin: uma leitura inofensiva (lista 1
+ * cliente) para saber se o Asaas aceita a chave, e com que formato a chave
+ * chegou ao servidor. Nada é criado no Asaas.
+ */
+export async function diagnosticarAsaas(cfg: ConfigAsaas): Promise<DiagnosticoAsaas> {
+  const chave = limparChaveAsaas(cfg.apiKey);
+  const pelaChave = ambienteDaChave(chave);
+  const ambienteUsado = pelaChave ?? normalizarAmbiente(cfg.ambiente);
+  const base = {
+    endereco: urlBaseAsaas(ambienteUsado, cfg.url),
+    ambienteDaVariavel: cfg.ambiente?.trim() ? cfg.ambiente : "(vazio)",
+    ambienteUsado,
+    ambientePelaChave: pelaChave !== null,
+    prefixoDaChave: chave.slice(0, 11),
+    tamanhoDaChave: chave.length,
+    cifroesNaChave: (chave.match(/\$/g) ?? []).length,
+    chaveTinhaEspacoOuAspas: chave !== cfg.apiKey,
+  };
+  try {
+    await chamar(cfg, "GET", "/customers?limit=1");
+    return { ...base, ok: true, status: 200, mensagem: "O Asaas aceitou a chave." };
+  } catch (e) {
+    if (e instanceof ErroAsaas) {
+      return { ...base, ok: false, status: e.status, mensagem: e.message };
+    }
+    return { ...base, ok: false, status: null, mensagem: e instanceof Error ? e.message : String(e) };
+  }
+}
+
 export async function criarClienteAsaas(
   cfg: ConfigAsaas,
   dados: { nome: string; email: string | null; documento: string; telefone?: string; referencia: string }

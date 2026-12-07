@@ -287,10 +287,12 @@ export default function AdminPage() {
               <strong className="text-ink">
                 {statusCobranca.ambiente === "production" ? "produção (cobra de verdade)" : "sandbox (teste)"}
               </strong>{" "}
-              · ASAAS_ENV
+              · pelo começo da chave, ou pelo ASAAS_ENV
             </li>
           </ul>
         )}
+
+        <TesteAsaas />
 
         <div className="mt-4 flex flex-wrap items-end gap-3">
           <label>
@@ -539,6 +541,76 @@ export default function AdminPage() {
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+interface DiagnosticoAsaas {
+  ok: boolean;
+  status?: number | null;
+  endereco?: string;
+  ambienteDaVariavel?: string;
+  ambienteUsado?: string;
+  ambientePelaChave?: boolean;
+  prefixoDaChave?: string;
+  tamanhoDaChave?: number;
+  cifroesNaChave?: number;
+  chaveTinhaEspacoOuAspas?: boolean;
+  mensagem: string;
+}
+
+/** Botão que pergunta ao Asaas se a chave deste deploy é aceita. */
+function TesteAsaas() {
+  const [testando, setTestando] = useState(false);
+  const [diag, setDiag] = useState<DiagnosticoAsaas | null>(null);
+
+  async function testar() {
+    setTestando(true);
+    setDiag(null);
+    try {
+      const res = await fetch("/api/admin/asaas", { cache: "no-store" });
+      const data = (await res.json().catch(() => ({}))) as Partial<DiagnosticoAsaas> & { erro?: string };
+      setDiag({ ...data, ok: Boolean(data.ok), mensagem: data.mensagem ?? data.erro ?? `HTTP ${res.status}` });
+    } catch {
+      setDiag({ ok: false, mensagem: "Não consegui falar com o servidor do app." });
+    } finally {
+      setTestando(false);
+    }
+  }
+
+  return (
+    <div className="mt-4 rounded-xl border border-line bg-surface p-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <Botao variante="secundario" onClick={testar} disabled={testando}>
+          {testando ? "Testando..." : "Testar conexão com o Asaas"}
+        </Botao>
+        <span className="text-xs text-muted">Só lê; não cria nada no Asaas.</span>
+      </div>
+      {diag && (
+        <div className="mt-3 text-xs">
+          <p className={`font-bold ${diag.ok ? "text-profit" : "text-loss"}`}>
+            {diag.ok ? "✓ " : "✗ "}
+            {diag.mensagem}
+            {diag.status ? ` (HTTP ${diag.status})` : ""}
+          </p>
+          {diag.endereco && (
+            <ul className="mt-2 space-y-0.5 text-muted">
+              <li>
+                Endereço usado: <strong className="text-ink">{diag.endereco}</strong>
+              </li>
+              <li>
+                Ambiente usado: <strong className="text-ink">{diag.ambienteUsado}</strong>{" "}
+                {diag.ambientePelaChave ? "(pelo começo da chave)" : `(pelo ASAAS_ENV = ${diag.ambienteDaVariavel})`}
+              </li>
+              <li>
+                Começo da chave: <strong className="text-ink">{diag.prefixoDaChave}…</strong> ·{" "}
+                {diag.tamanhoDaChave} caracteres · {diag.cifroesNaChave} sinal(is) de $
+                {diag.chaveTinhaEspacoOuAspas ? " · tinha espaço/aspas (limpo automaticamente)" : ""}
+              </li>
+            </ul>
+          )}
         </div>
       )}
     </div>
