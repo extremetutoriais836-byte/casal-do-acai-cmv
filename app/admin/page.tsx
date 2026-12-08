@@ -19,6 +19,8 @@ interface RestauranteAdmin {
   bloqueado: boolean;
   acesso: string;
   acesso_ate: string | null;
+  assinatura_status: string | null;
+  teste_ate: string | null;
   assinatura_valida: boolean;
   created_at: string;
   ultima_visita: string | null;
@@ -63,7 +65,7 @@ export default function AdminPage() {
 
   const [statusCobranca, setStatusCobranca] = useState<StatusCobranca | null>(null);
   const [cobrancaAtiva, setCobrancaAtiva] = useState(false);
-  const [precoPrimeiro, setPrecoPrimeiro] = useState("");
+  const [diasTeste, setDiasTeste] = useState("7");
   const [precoRenovacao, setPrecoRenovacao] = useState("");
   const [msgCobranca, setMsgCobranca] = useState<string | null>(null);
 
@@ -92,9 +94,9 @@ export default function AdminPage() {
       const ml = map.get("meta_lucro_padrao");
       if (ml != null) setMeta(String(ml));
       setCobrancaAtiva(map.get("cobranca_ativa") === true);
-      const p1 = map.get("preco_primeiro_mes");
+      const dt = map.get("dias_teste");
       const p2 = map.get("preco_renovacao");
-      setPrecoPrimeiro(p1 != null ? String(p1).replace(".", ",") : "");
+      setDiasTeste(dt != null ? String(dt) : "7");
       setPrecoRenovacao(p2 != null ? String(p2).replace(".", ",") : "");
     }
     setCarregando(false);
@@ -170,10 +172,14 @@ export default function AdminPage() {
   async function gravarCobranca(ativa: boolean) {
     setMsgCobranca(null);
     const num = (v: string) => Number(v.replace(/\./g, "").replace(",", "."));
-    const p1 = num(precoPrimeiro);
+    const dias = Number(diasTeste);
     const p2 = num(precoRenovacao);
-    if (!(p1 > 0) || !(p2 > 0)) {
-      setMsgCobranca("Defina os dois preços, maiores que zero.");
+    if (!(p2 > 0)) {
+      setMsgCobranca("Defina a mensalidade, maior que zero.");
+      return;
+    }
+    if (!Number.isInteger(dias) || dias < 0 || dias > 30) {
+      setMsgCobranca("Dias grátis: um número inteiro de 0 a 30.");
       return;
     }
     const gravar = (chave: string, valor: unknown) =>
@@ -183,14 +189,16 @@ export default function AdminPage() {
         body: JSON.stringify({ chave, valor }),
       });
     const rs = await Promise.all([
-      gravar("preco_primeiro_mes", p1),
+      gravar("dias_teste", dias),
       gravar("preco_renovacao", p2),
       gravar("cobranca_ativa", ativa),
     ]);
     if (rs.every((r) => r.ok)) {
       setCobrancaAtiva(ativa);
       setMsgCobranca(
-        ativa ? "Cobrança ligada. Contas novas agora assinam para entrar." : "Salvo. A cobrança está desligada."
+        ativa
+          ? "Cobrança ligada. Contas novas cadastram o cartão para entrar."
+          : "Salvo. A cobrança está desligada."
       );
     } else {
       setMsgCobranca("Falha ao salvar.");
@@ -287,9 +295,10 @@ export default function AdminPage() {
       <Card className="mb-8">
         <h2 className="text-sm font-bold text-ink">Assinatura (Asaas)</h2>
         <p className="mt-1 text-xs text-muted">
-          Desligada, todo mundo que cria conta entra. Ligada, conta NOVA assina para entrar: o
-          primeiro mês por um preço, cada renovação de 1 mês por outro. Quem já tinha conta antes
-          de ligar fica como cortesia, sem prazo.
+          Desligada, todo mundo que cria conta entra. Ligada, conta NOVA cadastra o cartão de
+          crédito para entrar: ganha os dias grátis e, depois, a mensalidade renova sozinha todo mês
+          até o lojista cancelar. Os bônus liberam no 1º pagamento. Quem já tinha conta antes de
+          ligar fica como cortesia, sem prazo.
         </p>
 
         {statusCobranca && (
@@ -310,17 +319,17 @@ export default function AdminPage() {
 
         <div className="mt-4 flex flex-wrap items-end gap-3">
           <label>
-            <Rotulo ajuda="1ª compra = 1 mês">Primeiro mês (R$)</Rotulo>
+            <Rotulo ajuda="0 = sem teste, cobra na hora">Dias grátis</Rotulo>
             <Input
-              inputMode="decimal"
-              className="w-32"
-              value={precoPrimeiro}
-              onChange={(e) => setPrecoPrimeiro(e.target.value)}
-              placeholder="49,90"
+              inputMode="numeric"
+              className="w-24"
+              value={diasTeste}
+              onChange={(e) => setDiasTeste(e.target.value.replace(/\D/g, "").slice(0, 2))}
+              placeholder="7"
             />
           </label>
           <label>
-            <Rotulo ajuda="Cada mês a mais">Renovação (R$)</Rotulo>
+            <Rotulo ajuda="Cobrada todo mês no cartão">Mensalidade (R$)</Rotulo>
             <Input
               inputMode="decimal"
               className="w-32"
@@ -331,7 +340,7 @@ export default function AdminPage() {
           </label>
           {cobrancaAtiva ? (
             <>
-              <Botao onClick={() => gravarCobranca(true)}>Salvar preços</Botao>
+              <Botao onClick={() => gravarCobranca(true)}>Salvar</Botao>
               <Botao variante="secundario" onClick={() => gravarCobranca(false)}>
                 Desligar cobrança
               </Botao>
@@ -345,7 +354,7 @@ export default function AdminPage() {
                 Ligar cobrança
               </Botao>
               <Botao variante="secundario" onClick={() => gravarCobranca(false)}>
-                Só salvar os preços
+                Só salvar
               </Botao>
             </>
           )}
@@ -652,11 +661,24 @@ function SeloAcesso({ r }: { r: RestauranteAdmin }) {
     return <span className="rounded-full bg-warn-soft px-2.5 py-1 text-[11px] font-semibold text-warn">sem assinatura</span>;
   }
   const data = new Date(r.acesso_ate).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
-  return r.assinatura_valida ? (
-    <span className="rounded-full bg-profit-soft px-2.5 py-1 text-[11px] font-semibold text-profit">até {data}</span>
-  ) : (
-    <span className="rounded-full bg-loss-soft px-2.5 py-1 text-[11px] font-semibold text-loss">venceu {data}</span>
-  );
+  if (!r.assinatura_valida) {
+    return <span className="rounded-full bg-loss-soft px-2.5 py-1 text-[11px] font-semibold text-loss">venceu {data}</span>;
+  }
+  const rotulo =
+    r.assinatura_status === "teste"
+      ? `teste até ${new Date(r.teste_ate ?? r.acesso_ate).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}`
+      : r.assinatura_status === "ativa"
+        ? `assinante · ${data}`
+        : r.assinatura_status === "cancelada"
+          ? `cancelou · usa até ${data}`
+          : `até ${data}`;
+  const cor =
+    r.assinatura_status === "teste"
+      ? "bg-brand/10 text-brand-deep"
+      : r.assinatura_status === "cancelada"
+        ? "bg-warn-soft text-warn"
+        : "bg-profit-soft text-profit";
+  return <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${cor}`}>{rotulo}</span>;
 }
 
 function ItemStatus({ ok, texto }: { ok: boolean; texto: string }) {

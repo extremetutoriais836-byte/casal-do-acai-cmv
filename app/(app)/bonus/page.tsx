@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { BookOpen, Clock, Download, FileText } from "lucide-react";
 import { MATERIAIS, type Material } from "@/lib/materiais";
+import { useApp } from "@/components/AppContext";
+import { dataBR } from "@/lib/format";
 import { PageTitulo, Card } from "@/components/ui";
 
 /**
@@ -24,13 +26,16 @@ function mb(bytes: number): string {
 }
 
 export default function BonusPage() {
+  const { restaurante } = useApp();
   const [situacao, setSituacao] = useState<Map<string, Situacao> | null>(null);
+  const [liberado, setLiberado] = useState(true);
 
   useEffect(() => {
     void (async () => {
       try {
         const r = await fetch("/api/materiais");
-        const d = (await r.json()) as { materiais?: ({ slug: string } & Situacao)[] };
+        const d = (await r.json()) as { liberado?: boolean; materiais?: ({ slug: string } & Situacao)[] };
+        setLiberado(d.liberado !== false);
         setSituacao(new Map((d.materiais ?? []).map((m) => [m.slug, m])));
       } catch {
         setSituacao(new Map());
@@ -47,6 +52,20 @@ export default function BonusPage() {
         titulo="Seus bônus"
         subtitulo="O material que vem junto com a calculadora. É seu: baixe, guarde e consulte quando quiser."
       />
+
+      {!liberado && (
+        <div className="mb-6 rounded-2xl border border-warn/30 bg-warn-soft p-4 text-sm text-ink">
+          <p className="font-bold">Os bônus liberam no 1º pagamento</p>
+          <p className="mt-1 text-muted">
+            Durante o teste grátis a calculadora é toda sua. Os PDFs abaixo ficam disponíveis assim que a
+            1ª mensalidade for paga
+            {restaurante?.assinatura_status === "teste" && restaurante.teste_ate
+              ? ` — em ${dataBR(restaurante.teste_ate)}, quando o teste termina`
+              : ""}
+            .
+          </p>
+        </div>
+      )}
 
       <Card className="mb-6">
         <h2 className="text-sm font-bold text-ink">Como funciona esta aba</h2>

@@ -33,7 +33,7 @@ export async function GET(request: Request) {
       admin
         .from("restaurantes")
         .select(
-          "id, nome, email, telefone, onboarding_ok, bloqueado, acesso, acesso_ate, created_at, ultima_visita"
+          "id, nome, email, telefone, onboarding_ok, bloqueado, acesso, acesso_ate, created_at, ultima_visita, assinatura_status, teste_ate"
         )
         .order("created_at", { ascending: false }),
       admin.from("fichas_tecnicas").select("restaurante_id"),
@@ -142,6 +142,8 @@ interface AdminRow {
   bloqueado: boolean;
   acesso: string;
   acesso_ate: string | null;
+  assinatura_status: string | null;
+  teste_ate: string | null;
   created_at: string;
   ultima_visita: string | null;
 }

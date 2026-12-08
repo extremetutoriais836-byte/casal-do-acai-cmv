@@ -11,20 +11,26 @@ import { Check } from "lucide-react";
  * `atual` = passo em andamento (0 = ainda não começou, na página de venda).
  */
 
-export const PASSOS = [
-  { titulo: "Crie sua conta", detalhe: "1 minuto" },
-  { titulo: "Pague", detalhe: "Pix, boleto ou cartão" },
-  { titulo: "Pronto", detalhe: "a calculadora abre" },
-];
+function passos(dias: number) {
+  return [
+    { titulo: "Crie sua conta", detalhe: "1 minuto" },
+    { titulo: "Cadastre o cartão", detalhe: dias > 0 ? "hoje: R$ 0,00" : "renova todo mês" },
+    { titulo: dias > 0 ? `Use ${dias} dias grátis` : "Pronto", detalhe: "a calculadora abre" },
+  ];
+}
 
 export function PassosAssinatura({
   atual,
   escuro = false,
+  dias = 7,
 }: {
   atual: 0 | 1 | 2 | 3;
   /** Sobre fundo escuro (telas de entrada). */
   escuro?: boolean;
+  /** Dias grátis (config `dias_teste`); 0 = sem teste. */
+  dias?: number;
 }) {
+  const PASSOS = passos(dias);
   return (
     <ol className="flex items-start gap-2" aria-label="Passos para assinar">
       {PASSOS.map((p, i) => {

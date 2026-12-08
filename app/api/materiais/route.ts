@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { getSupabaseServer } from "@/lib/supabaseServer";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { BUCKET_MATERIAIS, MATERIAIS } from "@/lib/materiais";
+import { bonusLiberado, lerConfigCobranca } from "@/lib/acesso";
+import { STATUS_PAGOS } from "@/lib/asaas";
 
 /**
  * GET /api/materiais -> quais materiais já têm o PDF no ar.
@@ -20,12 +22,22 @@ export async function GET() {
 
   try {
     const admin = getSupabaseAdmin();
-    const { data, error } = await admin.storage.from(BUCKET_MATERIAIS).list("", { limit: 100 });
+    const [{ data, error }, cobranca, { data: r }, { count: pagos }] = await Promise.all([
+      admin.storage.from(BUCKET_MATERIAIS).list("", { limit: 100 }),
+      lerConfigCobranca(admin),
+      admin.from("restaurantes").select("acesso, acesso_ate, bloqueado").eq("id", user.id).maybeSingle(),
+      admin
+        .from("compras")
+        .select("id", { count: "exact", head: true })
+        .eq("restaurante_id", user.id)
+        .in("status", [...STATUS_PAGOS]),
+    ]);
     if (error) throw error;
     const porNome = new Map(
       (data ?? []).map((f) => [f.name, Number((f.metadata as { size?: number } | null)?.size) || 0])
     );
     return NextResponse.json({
+      liberado: Boolean(r) && bonusLiberado(r!, cobranca, (pagos ?? 0) > 0),
       materiais: MATERIAIS.map((m) => ({
         slug: m.slug,
         disponivel: porNome.has(m.arquivo),

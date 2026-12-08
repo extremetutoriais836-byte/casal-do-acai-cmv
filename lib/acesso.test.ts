@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
 import {
+  bonusLiberado,
+  diasTesteDe,
+  podeUsarTeste,
+  prazosDoTeste,
+  proximaTentativa,
   diasRestantes,
   estenderUmMes,
   precoDe,
@@ -75,7 +80,7 @@ describe("diasRestantes", () => {
 });
 
 describe("preço da próxima compra", () => {
-  const c = { ativa: true, precoPrimeiroMes: 49.9, precoRenovacao: 19.9 };
+  const c = { ativa: true, precoPrimeiroMes: 49.9, precoRenovacao: 19.9, diasTeste: 7 };
   it("quem nunca pagou paga R$ 49,90", () => {
     expect(tipoDaProximaCompra(false)).toBe("primeira");
     expect(precoDe("primeira", c)).toBe(49.9);
@@ -83,5 +88,58 @@ describe("preço da próxima compra", () => {
   it("quem já pagou renova por R$ 19,90", () => {
     expect(tipoDaProximaCompra(true)).toBe("renovacao");
     expect(precoDe("renovacao", c)).toBe(19.9);
+  });
+});
+
+describe("teste grátis com cartão", () => {
+  const ativa = { ativa: true };
+
+  it("prazos: 7 dias grátis e o app aberto 1 dia a mais (folga da cobrança)", () => {
+    const p = prazosDoTeste(AGORA, 7);
+    expect(p.testeAte.toISOString()).toBe("2026-03-17T15:00:00.000Z");
+    expect(p.acessoAte.toISOString()).toBe("2026-03-18T15:00:00.000Z");
+  });
+
+  it("dias_teste fora do esperado cai em 7", () => {
+    expect(diasTesteDe(7)).toBe(7);
+    expect(diasTesteDe("14")).toBe(14);
+    expect(diasTesteDe(0)).toBe(0);
+    expect(diasTesteDe(-1)).toBe(7);
+    expect(diasTesteDe(2.5)).toBe(7);
+    expect(diasTesteDe(undefined)).toBe(7);
+  });
+
+  it("um teste por conta, por documento, e só para quem nunca pagou", () => {
+    const base = { pagouAlgumaVez: false, testeAte: null, documentoJaUsouTeste: false, diasTeste: 7 };
+    expect(podeUsarTeste(base)).toBe(true);
+    expect(podeUsarTeste({ ...base, pagouAlgumaVez: true })).toBe(false);
+    expect(podeUsarTeste({ ...base, testeAte: "2026-03-01T00:00:00Z" })).toBe(false);
+    expect(podeUsarTeste({ ...base, documentoJaUsouTeste: true })).toBe(false);
+    expect(podeUsarTeste({ ...base, diasTeste: 0 })).toBe(false);
+  });
+
+  it("bônus: no teste não; depois do 1º pagamento sim; cortesia sempre", () => {
+    const noTeste = { acesso: "pendente", acesso_ate: "2026-03-18T15:00:00Z" };
+    expect(bonusLiberado(noTeste, ativa, false, AGORA)).toBe(false);
+    expect(bonusLiberado(noTeste, ativa, true, AGORA)).toBe(true);
+    expect(bonusLiberado({ acesso: "liberado" }, ativa, false, AGORA)).toBe(true);
+    expect(bonusLiberado(noTeste, { ativa: false }, false, AGORA)).toBe(true);
+  });
+
+  it("bônus: pagou, mas a assinatura venceu ou a conta foi bloqueada -> não", () => {
+    expect(bonusLiberado({ acesso: "pendente", acesso_ate: "2026-03-01T00:00:00Z" }, ativa, true, AGORA)).toBe(false);
+    expect(bonusLiberado({ acesso: "liberado", bloqueado: true }, ativa, true, AGORA)).toBe(false);
+  });
+
+  it("freio de tentativas: 5 por hora", () => {
+    let t = proximaTentativa(0, null, AGORA);
+    expect(t).toMatchObject({ permitido: true, tentativas: 1 });
+    for (let i = 2; i <= 5; i++) {
+      t = proximaTentativa(t.tentativas, t.desde.toISOString(), AGORA);
+      expect(t).toMatchObject({ permitido: true, tentativas: i });
+    }
+    expect(proximaTentativa(5, AGORA.toISOString(), AGORA).permitido).toBe(false);
+    const depois = new Date(AGORA.getTime() + 61 * 60 * 1000);
+    expect(proximaTentativa(5, AGORA.toISOString(), depois)).toMatchObject({ permitido: true, tentativas: 1 });
   });
 });

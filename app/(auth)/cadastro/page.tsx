@@ -6,8 +6,10 @@ import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { Logo } from "@/components/Logo";
 import { PassosAssinatura } from "@/components/PassosAssinatura";
+import { diasTesteDe } from "@/lib/acesso";
+import { diasGratis, regraRenovacao } from "@/lib/oferta";
 import { traduzErroAuth, traduzExcecao } from "@/lib/erros";
-import { brl, mascaraTelefone, telefoneValido, telefoneParaArmazenar } from "@/lib/format";
+import { mascaraTelefone, telefoneValido, telefoneParaArmazenar } from "@/lib/format";
 
 export default function CadastroPage() {
   const router = useRouter();
@@ -22,7 +24,7 @@ export default function CadastroPage() {
   const [enviando, setEnviando] = useState(false);
   // Com a cobrança ligada, este cadastro é o passo 1 da assinatura: a tela
   // diz isso, e diz o que vem depois, para ninguém achar que errou de página.
-  const [venda, setVenda] = useState<{ preco: number | null } | null>(null);
+  const [venda, setVenda] = useState<{ preco: number | null; dias: number } | null>(null);
 
   useEffect(() => {
     void (async () => {
@@ -30,11 +32,11 @@ export default function CadastroPage() {
         const { data } = await supabase
           .from("config_app")
           .select("chave, valor")
-          .in("chave", ["cobranca_ativa", "preco_primeiro_mes"]);
+          .in("chave", ["cobranca_ativa", "preco_renovacao", "dias_teste"]);
         const m = new Map(((data ?? []) as { chave: string; valor: unknown }[]).map((r) => [r.chave, r.valor]));
         if (m.get("cobranca_ativa") === true) {
-          const n = Number(m.get("preco_primeiro_mes"));
-          setVenda({ preco: Number.isFinite(n) && n > 0 ? n : null });
+          const n = Number(m.get("preco_renovacao"));
+          setVenda({ preco: Number.isFinite(n) && n > 0 ? n : null, dias: diasTesteDe(m.get("dias_teste")) });
         }
       } catch {
         // Sem conseguir ler, o cadastro funciona igual — só sem o passo a passo.
@@ -113,7 +115,7 @@ export default function CadastroPage() {
       </div>
       {venda && (
         <div className="mb-5">
-          <PassosAssinatura atual={1} escuro />
+          <PassosAssinatura atual={1} escuro dias={venda.dias} />
         </div>
       )}
       <div className="rounded-2xl bg-white p-7 shadow-2xl">
@@ -122,10 +124,20 @@ export default function CadastroPage() {
             <p className="text-xs font-bold uppercase tracking-wide text-brand">Passo 1 de 3</p>
             <h1 className="text-xl font-extrabold text-brand-deep">Crie sua conta</h1>
             <p className="mt-1 text-sm text-muted">
-              Leva 1 minuto. Em seguida vem o pagamento
-              {venda.preco !== null ? <> de <strong className="text-ink">{brl(venda.preco)}</strong></> : null}, e
-              a calculadora abre.
+              Leva 1 minuto. Em seguida você cadastra o cartão
+              {venda.dias > 0 ? (
+                <>
+                  {" "}— <strong className="text-ink">hoje não é cobrado nada</strong> — e usa{" "}
+                  {diasGratis(venda.dias)}
+                </>
+              ) : null}
+              .
             </p>
+            {venda.preco !== null && (
+              <p className="mt-2 rounded-lg bg-surface px-3 py-2 text-xs leading-relaxed text-muted ring-1 ring-line">
+                {regraRenovacao(venda.dias, venda.preco)}
+              </p>
+            )}
           </>
         ) : (
           <>
@@ -167,7 +179,7 @@ export default function CadastroPage() {
             disabled={enviando}
             className="w-full rounded-lg bg-brand py-2.5 text-sm font-semibold text-white hover:bg-brand-vivid disabled:opacity-60"
           >
-            {enviando ? "Criando…" : venda ? "Criar conta e ir para o pagamento" : "Criar conta e entrar"}
+            {enviando ? "Criando…" : venda ? venda.dias > 0 ? "Criar conta e começar o teste grátis" : "Criar conta e continuar" : "Criar conta e entrar"}
           </button>
         </form>
 

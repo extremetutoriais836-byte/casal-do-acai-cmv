@@ -8,7 +8,8 @@ A linha `@AGENTS.md` acima importa as regras específicas desta versão do Next.
 ## O que é este projeto
 
 **Calculadora de custo e preço para dono de açaiteria**, produto da **Locus Company**, vendido
-por **assinatura mensal** pelo Asaas (R$ 49,90 o primeiro mês, R$ 19,90 cada renovação) e
+por **assinatura mensal no cartão** pelo Asaas (7 dias grátis, depois R$ 19,90/mês com
+renovação automática, cancelável a qualquer momento) e
 acompanhado de bônus para baixar (Guia de boas práticas do
 iFood e quatro e-books do Casal do Açaí). O público abriu a
 loja no iFood e não sabe precificar — não sabe o que é CMV, margem ou ponto de equilíbrio.
@@ -55,23 +56,35 @@ ASAAS_WEBHOOK_TOKEN=...                 # SERVER-ONLY — o mesmo token cadastra
 # ASAAS_API_URL=...                     # opcional: força o endereço da API
 ```
 
-**Assinatura mensal (Asaas).** Desligada por padrão (`config_app.cobranca_ativa = false`): todo
-mundo entra. O admin define os dois preços e liga no `/admin`. Ligada:
-1. Conta nova nasce `acesso = 'pendente'` e sem `acesso_ate`: vê `LiberarAcesso` no lugar do app
-   — "Assine por R$ 49,90" (nunca pagou) ou "Sua assinatura venceu, renove por R$ 19,90".
-2. `POST /api/checkout` decide o PREÇO no servidor: sem nenhuma `compras` paga → `primeira`
-   (`preco_primeiro_mes`); com → `renovacao` (`preco_renovacao`). CPF/CNPJ só se ainda não há
-   cliente no Asaas. Cobrança `billingType: UNDEFINED`, `externalReference = id da conta` (da
-   SESSÃO). Cobrança PENDING do mesmo tipo e preço é retomada, não duplicada.
-3. `POST /api/webhooks/asaas` (cabeçalho `asaas-access-token`): pagamento confirmado →
-   `acesso_ate = estenderUmMes(max(agora, acesso_ate))`. **Uma vez por pagamento**: cartão manda
-   CONFIRMED e depois RECEIVED da mesma cobrança, e o segundo só registra. Estorno →
-   `reduzirUmMes`. Idempotente por `eventos_webhook.event_id`, gravado no FIM.
-4. Tem acesso (`temAcesso`, lib/acesso.ts): não bloqueado E (cobrança desligada OU cortesia
-   `acesso='liberado'` OU `acesso_ate` no futuro). As contas anteriores à cobrança são cortesia.
-5. Faltando ≤ 5 dias, `AvisoVencimento` avisa no topo; `/assinatura` mostra validade, renova e
-   lista os pagamentos. Renovar antes de vencer não perde dias.
-No painel do Asaas: webhook para `<site>/api/webhooks/asaas`, eventos de cobrança, mesmo token.
+**Assinatura no cartão com teste grátis (Asaas).** Desligada por padrão
+(`config_app.cobranca_ativa = false`): todo mundo entra. No `/admin`: `dias_teste` (7) e
+`preco_renovacao` (a mensalidade, 19,90). Ligada:
+1. Conta nova nasce `acesso = 'pendente'`, sem `acesso_ate`: vê `LiberarAcesso` com o formulário
+   do cartão (`AssinarCartao`). A tela diz, antes dos campos e num aceite obrigatório, que a
+   assinatura **renova automaticamente** e que pode **cancelar a qualquer momento** (`lib/oferta.ts`
+   tem as frases — página de venda, cadastro e app dizem a mesma coisa).
+2. `POST /api/checkout` (cartão + titular: CPF/CNPJ, CEP, nº, celular) confere tudo de novo e cria
+   `POST /v3/subscriptions` (`CREDIT_CARD`, `MONTHLY`, `externalReference` = conta da SESSÃO).
+   **Teste** (`podeUsarTeste`: nunca pagou, nunca testou, CPF/CNPJ — `documento_hash` — nunca
+   testou em outra conta): `nextDueDate` = hoje + `dias_teste`; o app abre na hora com
+   `acesso_ate` = fim do teste + 1 dia de folga (a cobrança pode confirmar horas depois). Sem
+   teste: `nextDueDate` = hoje, cobra já e o webhook libera. Freio: 5 tentativas de cartão por
+   hora por conta. Assinatura antiga vencida é apagada no Asaas antes de criar a nova.
+   **O cartão nunca é gravado nem logado** — só `cartao_final`/`cartao_bandeira` para exibir.
+3. `POST /api/webhooks/asaas`: cada mensalidade paga → `acesso_ate = estenderUmMes(...)`, uma vez
+   por pagamento; a 1ª tira a conta de `teste` para `ativa`. Conta achada por
+   `externalReference`, `payment.subscription` ou cliente. `SUBSCRIPTION_DELETED/INACTIVATED` →
+   `assinatura_status = 'cancelada'`. Estorno → `reduzirUmMes`. Idempotente por `event_id`.
+4. `POST /api/assinatura/cancelar`: `DELETE /v3/subscriptions/{id}`; acesso segue até o fim do
+   período pago (no teste, até `teste_ate`). Botão sempre à vista em `/assinatura`.
+5. **Bônus só depois do 1º pagamento** (`bonusLiberado`): no teste a calculadora abre, os PDFs
+   não (servidor em `/api/materiais/[slug]`). Cortesia e cobrança desligada: tudo liberado.
+6. `AvisoVencimento`: nos 2 últimos dias do teste avisa data, valor e cartão da 1ª cobrança.
+   Mensalidade recusada: `/assinatura` e `LiberarAcesso` mostram "pagar a mensalidade" (link do
+   Asaas: Pix/boleto/cartão) ou cadastrar outro cartão.
+No painel do Asaas: webhook para `<site>/api/webhooks/asaas`, eventos de cobrança **e de
+assinatura**, mesmo token. A compra avulsa de R$ 49,90 saiu da tela; o webhook ainda reconhece
+cobranças avulsas antigas.
 
 `lib/supabase.ts` falha **alto e claro** se as chaves estiverem ausentes, no valor de
 placeholder ou com caractere que não cabe em cabeçalho HTTP (ex.: "…" colado do painel) — não
@@ -143,6 +156,10 @@ Os `.sql` na raiz são migrações idempotentes:
 25. `schema_assinatura_mensal.sql` — `restaurantes.acesso_ate`, `compras.tipo`
     ('primeira'|'renovacao'), `config_app` `preco_primeiro_mes` (49,90) e `preco_renovacao`
     (19,90); triggers estendidos para proteger `acesso_ate`. (`preco_acesso` fica, sem uso.)
+26. `schema_ultima_visita.sql` — `restaurantes.ultima_visita` + RPC `registrar_visita()` (admin).
+27. `schema_teste_gratis.sql` — assinatura no cartão: `asaas_assinatura_id`, `assinatura_status`
+    (teste|ativa|cancelada), `teste_ate`, `cartao_final/bandeira`, `documento_hash`, contador de
+    tentativas; `config_app.dias_teste` (7); triggers protegem tudo isso (só service role).
 24. `schema_materiais.sql` — bucket PRIVADO `materiais` no Storage (só PDF, até 50 MB), sem
     policy de leitura: download só por `/api/materiais/<slug>`.
 
@@ -203,7 +220,7 @@ components/
   AppContext.tsx   sessão, restaurante, config e contadores de etapa
   Sidebar.tsx · nav.ts · NavegacaoEtapas.tsx (só "voltar", só no celular)
   CardCardapioPadrao.tsx · LevarOsPrecos.tsx · OnboardingModal.tsx · Toast.tsx
-  LiberarAcesso.tsx (tela de compra/renovação) · PagarAssinatura.tsx (o pagamento em si)
+  LiberarAcesso.tsx (tela de assinatura no lugar do app) · AssinarCartao.tsx (formulário do cartão)
   AvisoVencimento.tsx · AdminMateriais.tsx (upload dos PDFs) · Logo.tsx
   ui.tsx           primitivos (Card, Input, Chip, Interruptor, Dica, ...)
 lib/

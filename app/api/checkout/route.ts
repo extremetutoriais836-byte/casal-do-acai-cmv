@@ -1,50 +1,102 @@
+import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { getSupabaseServer } from "@/lib/supabaseServer";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { documentoValido } from "@/lib/format";
-import { lerConfigCobranca, precoDe, tipoDaProximaCompra } from "@/lib/acesso";
 import {
+  lerConfigCobranca,
+  podeUsarTeste,
+  prazosDoTeste,
+  proximaTentativa,
+  temAcesso,
+} from "@/lib/acesso";
+import { cepValido, lerValidade, problemaNoCartao, somenteDigitos } from "@/lib/cartao";
+import {
+  cancelarAssinaturaAsaas,
+  criarAssinaturaCartao,
   criarClienteAsaas,
-  criarCobrancaAsaas,
   ErroAsaas,
   STATUS_PAGOS,
-  telefoneParaAsaas,
   traduzErroAsaas,
   vencimento,
   type ConfigAsaas,
 } from "@/lib/asaas";
 
 /**
- * POST /api/checkout  { documento? }  ->  { invoiceUrl, tipo, valor } | { liberado: true }
+ * POST /api/checkout -> assina a calculadora no cartão de crédito.
  *
- * Cria (ou retoma) a cobrança do próximo mês no Asaas e devolve a página de
- * pagamento hospedada por ele. Cartão, Pix e boleto acontecem lá — nenhum
- * dado de pagamento passa por este app.
+ *   corpo: { cartao: { nome, numero, validade, cvv },
+ *            titular: { documento, cep, numeroEndereco, telefone } }
  *
- * O PREÇO é decidido aqui, nunca pela tela: quem nunca pagou faz a primeira
- * compra (R$ 49,90); quem já pagou alguma vez renova (R$ 19,90). O CPF/CNPJ
- * só é exigido quando ainda não existe cliente no Asaas.
+ *   resposta: { teste: true, testeAte, primeiraCobranca, valor }   dias grátis
+ *           | { cobrando: true, valor }                           cobra já (webhook libera)
+ *           | { liberado: true }                                  cortesia
+ *           | { erro, campo? }
  *
- * A conta vem da SESSÃO (cookies), nunca do corpo da requisição: o id vai
- * como externalReference da cobrança, e é por ele que o webhook libera.
+ * Quem nunca pagou nem usou o teste (nesta conta ou com o mesmo CPF/CNPJ)
+ * ganha os dias grátis: a assinatura nasce no Asaas com a 1ª mensalidade
+ * para daqui a N dias, e o app abre na hora. Os outros assinam com a 1ª
+ * mensalidade cobrada no ato, e o webhook libera quando ela confirmar.
+ * Depois, o Asaas renova sozinho todo mês até o lojista cancelar.
+ *
+ * SEGURANÇA DO CARTÃO: os dados chegam aqui em HTTPS, são conferidos e vão
+ * direto ao Asaas. Nada do cartão é gravado no banco nem escrito em log —
+ * só os 4 últimos dígitos e a bandeira, para a tela mostrar. Os logs de
+ * erro registram apenas o status e a mensagem do Asaas.
+ *
+ * A conta vem da SESSÃO, nunca do corpo. O preço vem do config, nunca da tela.
  */
+
+interface Corpo {
+  cartao?: { nome?: string; numero?: string; validade?: string; cvv?: string };
+  titular?: { documento?: string; cep?: string; numeroEndereco?: string; telefone?: string };
+}
+
+function texto(v: unknown, max = 80): string {
+  return typeof v === "string" ? v.slice(0, max) : "";
+}
+
+function erro(mensagem: string, status = 400, campo?: string) {
+  return NextResponse.json({ erro: mensagem, ...(campo ? { campo } : {}) }, { status });
+}
+
+/** Um teste grátis por CPF/CNPJ, sem guardar o documento em claro. */
+function hashDocumento(documento: string): string {
+  return createHash("sha256").update(`locus-teste:${somenteDigitos(documento)}`).digest("hex");
+}
+
+function ipDe(request: Request): string {
+  const encaminhado = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  return encaminhado || request.headers.get("x-real-ip") || "127.0.0.1";
+}
+
+interface Conta {
+  id: string;
+  nome: string | null;
+  nome_loja: string | null;
+  email: string | null;
+  acesso: string;
+  acesso_ate: string | null;
+  bloqueado: boolean | null;
+  asaas_customer_id: string | null;
+  asaas_assinatura_id: string | null;
+  assinatura_status: string | null;
+  teste_ate: string | null;
+  cartao_tentativas: number | null;
+  cartao_tentativa_em: string | null;
+}
+
 export async function POST(request: Request) {
   const supabase = await getSupabaseServer();
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ erro: "Entre na sua conta para continuar." }, { status: 401 });
-
-  const corpo = (await request.json().catch(() => ({}))) as { documento?: string };
-  const documento = String(corpo.documento ?? "");
+  if (!user) return erro("Entre na sua conta para continuar.", 401);
 
   const apiKey = process.env.ASAAS_API_KEY;
   if (!apiKey) {
     console.error("[checkout] ASAAS_API_KEY ausente");
-    return NextResponse.json(
-      { erro: "O pagamento ainda não está configurado. Avise o suporte." },
-      { status: 503 }
-    );
+    return erro("O pagamento ainda não está configurado. Avise o suporte.", 503);
   }
   const cfg: ConfigAsaas = {
     apiKey,
@@ -52,98 +104,165 @@ export async function POST(request: Request) {
     url: process.env.ASAAS_API_URL,
   };
 
+  /* ---------- 1. Dados do formulário, conferidos de novo aqui ---------- */
+  const corpo = ((await request.json().catch(() => ({}))) ?? {}) as Corpo;
+  const cartao = {
+    nome: texto(corpo.cartao?.nome),
+    numero: texto(corpo.cartao?.numero, 30),
+    validade: texto(corpo.cartao?.validade, 10),
+    cvv: texto(corpo.cartao?.cvv, 6),
+  };
+  const titular = {
+    documento: texto(corpo.titular?.documento, 20),
+    cep: texto(corpo.titular?.cep, 12),
+    numeroEndereco: texto(corpo.titular?.numeroEndereco, 10).trim(),
+    telefone: texto(corpo.titular?.telefone, 20),
+  };
+  const agora = new Date();
+  const problema = problemaNoCartao(cartao, agora);
+  if (problema) return erro(problema.erro, 400, problema.campo);
+  if (!documentoValido(titular.documento)) return erro("CPF ou CNPJ inválido. Confira os números.", 400, "documento");
+  if (!cepValido(titular.cep)) return erro("CEP inválido (8 números).", 400, "cep");
+  if (!titular.numeroEndereco) return erro("Informe o número do endereço (ou S/N).", 400, "numeroEndereco");
+  const tel = somenteDigitos(titular.telefone);
+  if (tel.length !== 10 && tel.length !== 11) return erro("Celular inválido. Use DDD + número.", 400, "telefone");
+  const validade = lerValidade(cartao.validade, agora)!;
+
   try {
     const admin = getSupabaseAdmin();
     const cobranca = await lerConfigCobranca(admin);
+    const valor = cobranca.precoRenovacao;
+    if (!valor) return erro("O preço ainda não foi definido. Avise o suporte.", 503);
 
     const { data: r, error } = await admin
       .from("restaurantes")
-      .select("id, nome, nome_loja, email, telefone, acesso, asaas_customer_id")
+      .select(
+        "id, nome, nome_loja, email, acesso, acesso_ate, bloqueado, asaas_customer_id, " +
+          "asaas_assinatura_id, assinatura_status, teste_ate, cartao_tentativas, cartao_tentativa_em"
+      )
       .eq("id", user.id)
       .single();
-    if (error || !r) {
-      return NextResponse.json(
-        { erro: "Sua conta ainda não terminou de ser criada. Recarregue a página." },
-        { status: 409 }
+    if (error || !r) return erro("Sua conta ainda não terminou de ser criada. Recarregue a página.", 409);
+    const conta = r as unknown as Conta;
+
+    if (conta.bloqueado) return erro("Esta conta está bloqueada. Fale com o suporte.", 403);
+    if (conta.acesso === "liberado") return NextResponse.json({ liberado: true });
+
+    const assinaturaViva =
+      Boolean(conta.asaas_assinatura_id) &&
+      (conta.assinatura_status === "teste" || conta.assinatura_status === "ativa");
+    if (assinaturaViva && temAcesso(conta, cobranca, agora)) {
+      return erro(
+        "Você já tem uma assinatura ativa. Para trocar o cartão, cancele em Minha assinatura e assine de novo.",
+        409
       );
     }
-    // Cortesia (sem prazo) não paga nada.
-    if (r.acesso === "liberado") return NextResponse.json({ liberado: true });
 
-    const { data: compras } = await admin
+    /* ---------- 2. Freio contra teste de cartão roubado -------------- */
+    const tentativa = proximaTentativa(conta.cartao_tentativas ?? 0, conta.cartao_tentativa_em, agora);
+    if (!tentativa.permitido) {
+      return erro("Muitas tentativas de cartão. Espere uma hora e tente de novo.", 429);
+    }
+    await admin
+      .from("restaurantes")
+      .update({ cartao_tentativas: tentativa.tentativas, cartao_tentativa_em: tentativa.desde.toISOString() })
+      .eq("id", conta.id);
+
+    /* ---------- 3. Ganha os dias grátis? ------------------------------ */
+    const { count: pagos } = await admin
       .from("compras")
-      .select("status, tipo, valor, invoice_url, criado_em")
-      .eq("restaurante_id", user.id)
-      .order("criado_em", { ascending: false });
-    const lista = (compras ?? []) as {
-      status: string;
-      tipo: string;
-      valor: number;
-      invoice_url: string | null;
-    }[];
+      .select("id", { count: "exact", head: true })
+      .eq("restaurante_id", conta.id)
+      .in("status", [...STATUS_PAGOS]);
+    const hash = hashDocumento(titular.documento);
+    const { count: mesmoDocumento } = await admin
+      .from("restaurantes")
+      .select("id", { count: "exact", head: true })
+      .eq("documento_hash", hash)
+      .not("teste_ate", "is", null)
+      .neq("id", conta.id);
+    const teste = podeUsarTeste({
+      pagouAlgumaVez: (pagos ?? 0) > 0,
+      testeAte: conta.teste_ate,
+      documentoJaUsouTeste: (mesmoDocumento ?? 0) > 0,
+      diasTeste: cobranca.diasTeste,
+    });
 
-    const tipo = tipoDaProximaCompra(lista.some((c) => STATUS_PAGOS.has(c.status)));
-    const valor = precoDe(tipo, cobranca);
-    if (!valor) {
-      return NextResponse.json(
-        { erro: "O preço ainda não foi definido. Avise o suporte." },
-        { status: 503 }
-      );
+    /* ---------- 4. Assinatura antiga vencida: encerra antes ----------- */
+    // Sem isso, o cartão antigo continuaria sendo cobrado junto com o novo.
+    if (assinaturaViva) {
+      await cancelarAssinaturaAsaas(cfg, conta.asaas_assinatura_id!);
+      await admin.from("restaurantes").update({ assinatura_status: "cancelada" }).eq("id", conta.id);
     }
 
-    // Já existe cobrança em aberto deste mesmo mês e preço? Retoma — senão
-    // cada clique geraria uma cobrança nova no Asaas.
-    const aberta = lista.find((c) => c.status === "PENDING" && c.tipo === tipo);
-    if (aberta?.invoice_url && Number(aberta.valor) === valor) {
-      return NextResponse.json({ invoiceUrl: aberta.invoice_url, tipo, valor });
-    }
-
-    let clienteId: string | null = r.asaas_customer_id;
+    /* ---------- 5. Cliente no Asaas ---------------------------------- */
+    const nome = conta.nome_loja || conta.nome || user.email || "Cliente";
+    const email = conta.email ?? user.email ?? "";
+    let clienteId = conta.asaas_customer_id;
     if (!clienteId) {
-      if (!documentoValido(documento)) {
-        return NextResponse.json(
-          { erro: "Informe um CPF ou CNPJ válido.", campo: "documento" },
-          { status: 400 }
-        );
-      }
       const cliente = await criarClienteAsaas(cfg, {
-        nome: r.nome_loja || r.nome || user.email || "Cliente",
-        email: r.email ?? user.email ?? null,
-        documento,
-        telefone: telefoneParaAsaas(r.telefone),
-        referencia: user.id,
+        nome,
+        email: email || null,
+        documento: titular.documento,
+        telefone: tel,
+        referencia: conta.id,
       });
       clienteId = cliente.id;
-      await admin.from("restaurantes").update({ asaas_customer_id: clienteId }).eq("id", user.id);
+      await admin.from("restaurantes").update({ asaas_customer_id: clienteId }).eq("id", conta.id);
     }
 
-    const pagamento = await criarCobrancaAsaas(cfg, {
+    /* ---------- 6. A assinatura ------------------------------------- */
+    const proximaCobranca = vencimento(agora, teste ? cobranca.diasTeste : 0);
+    const sub = await criarAssinaturaCartao(cfg, {
       clienteId,
       valor,
-      vencimento: vencimento(new Date(), 3),
-      descricao:
-        tipo === "primeira"
-          ? "Calculadora de CMV Locus — primeiro mês + bônus"
-          : "Calculadora de CMV Locus — renovação de 1 mês",
-      referencia: user.id,
+      proximaCobranca,
+      descricao: "Calculadora de CMV Locus — mensalidade (renova todo mês; cancele quando quiser)",
+      referencia: conta.id,
+      cartao: { nome: cartao.nome, numero: cartao.numero, mes: validade.mes, ano: validade.ano, cvv: cartao.cvv },
+      titular: {
+        nome: cartao.nome,
+        email,
+        documento: titular.documento,
+        cep: titular.cep,
+        numeroEndereco: titular.numeroEndereco,
+        telefone: tel,
+      },
+      ip: ipDe(request),
     });
 
-    const { error: erroCompra } = await admin.from("compras").insert({
-      restaurante_id: user.id,
-      asaas_payment_id: pagamento.id,
-      asaas_customer_id: clienteId,
-      valor,
-      tipo,
-      status: pagamento.status || "PENDING",
-      invoice_url: pagamento.invoiceUrl,
-    });
-    // A cobrança existe no Asaas mesmo se o registro local falhar; o webhook
-    // recria a linha. Não bloqueia o pagamento por isso.
-    if (erroCompra) console.error("[checkout] falha ao registrar compra:", erroCompra);
+    const mudanca: Record<string, unknown> = {
+      asaas_assinatura_id: sub.id,
+      assinatura_status: teste ? "teste" : "ativa",
+      cartao_final: (sub.creditCard?.creditCardNumber ?? somenteDigitos(cartao.numero)).slice(-4),
+      cartao_bandeira: sub.creditCard?.creditCardBrand ?? null,
+      documento_hash: hash,
+      cartao_tentativas: 0,
+      cartao_tentativa_em: null,
+    };
+    let testeAte: string | null = null;
+    if (teste) {
+      const prazos = prazosDoTeste(agora, cobranca.diasTeste);
+      testeAte = prazos.testeAte.toISOString();
+      mudanca.teste_ate = testeAte;
+      const atual = conta.acesso_ate ? new Date(conta.acesso_ate).getTime() : 0;
+      if (prazos.acessoAte.getTime() > atual) mudanca.acesso_ate = prazos.acessoAte.toISOString();
+    }
+    const { error: erroConta } = await admin.from("restaurantes").update(mudanca).eq("id", conta.id);
+    if (erroConta) {
+      // A assinatura existe no Asaas; sem gravar aqui, o lojista não entraria
+      // e seria cobrado. Desfaz no Asaas e pede para tentar de novo.
+      console.error("[checkout] assinatura criada mas não gravada:", erroConta.message);
+      await cancelarAssinaturaAsaas(cfg, sub.id).catch(() => undefined);
+      return erro("Não foi possível concluir agora. Nada foi cobrado — tente de novo.", 500);
+    }
 
-    return NextResponse.json({ invoiceUrl: pagamento.invoiceUrl, tipo, valor });
+    return teste
+      ? NextResponse.json({ teste: true, testeAte, primeiraCobranca: proximaCobranca, valor })
+      : NextResponse.json({ cobrando: true, valor });
   } catch (e) {
-    console.error("[checkout] erro:", e instanceof ErroAsaas ? `${e.status} ${e.message}` : e);
-    return NextResponse.json({ erro: traduzErroAsaas(e) }, { status: 502 });
+    // Só status e mensagem do Asaas — nunca o corpo da requisição.
+    console.error("[checkout] erro:", e instanceof ErroAsaas ? `${e.status} ${e.message}` : String(e));
+    return erro(traduzErroAsaas(e), 502);
   }
 }
