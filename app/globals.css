@@ -72,45 +72,22 @@ body {
   scrollbar-color: var(--color-line) transparent;
 }
 
-/* ---- Animações do onboarding (SVG + @keyframes, sem lib) ---- */
-@keyframes ob-fill {
-  0%, 15% { transform: scaleY(0); }
-  55%, 80% { transform: scaleY(1); }
-  100% { transform: scaleY(0); }
+/* ---- Tour guiado: a seta que aponta e o balão que entra ---- */
+@keyframes tour-cima {
+  0%, 100% { transform: translateY(6px); }
+  50% { transform: translateY(-4px); }
 }
-@keyframes ob-pop {
-  0%, 100% { opacity: 0; transform: translateY(6px) scale(0.9); }
-  50% { opacity: 1; transform: translateY(0) scale(1); }
+@keyframes tour-baixo {
+  0%, 100% { transform: translateY(-6px); }
+  50% { transform: translateY(4px); }
 }
-@keyframes ob-grow {
-  0%, 100% { transform: scaleY(0.35); opacity: 0.55; }
-  50% { transform: scaleY(1); opacity: 1; }
+@keyframes tour-entra {
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+  to { opacity: 1; transform: none; }
 }
-@keyframes ob-toggle {
-  0%, 45% { transform: translateX(0); }
-  55%, 100% { transform: translateX(22px); }
-}
-@keyframes ob-bar {
-  0% { width: 8%; }
-  100% { width: 76%; }
-}
-@keyframes ob-fade {
-  0%, 45% { opacity: 1; }
-  55%, 100% { opacity: 0; }
-}
-@keyframes ob-fade-in {
-  0%, 45% { opacity: 0; }
-  55%, 100% { opacity: 1; }
-}
-.ob-fill { transform-origin: bottom; animation: ob-fill 4s ease-in-out infinite; }
-.ob-pop-1 { animation: ob-pop 3s ease-in-out infinite; }
-.ob-pop-2 { animation: ob-pop 3s ease-in-out 1s infinite; }
-.ob-pop-3 { animation: ob-pop 3s ease-in-out 2s infinite; }
-.ob-grow { transform-origin: bottom; animation: ob-grow 2.6s ease-in-out infinite; }
-.ob-toggle { animation: ob-toggle 2.4s ease-in-out infinite alternate; }
-.ob-bar { animation: ob-bar 2.6s ease-in-out infinite alternate; }
-.ob-fade { animation: ob-fade 2.4s ease-in-out infinite alternate; }
-.ob-fade-in { animation: ob-fade-in 2.4s ease-in-out infinite alternate; }
+.tour-seta-cima { animation: tour-cima 1s ease-in-out infinite; }
+.tour-seta-baixo { animation: tour-baixo 1s ease-in-out infinite; }
+.tour-balao { animation: tour-entra 0.25s ease-out; }
 
 @media (prefers-reduced-motion: reduce) {
   *,

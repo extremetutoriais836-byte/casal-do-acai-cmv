@@ -40,7 +40,7 @@ import { LevarOsPrecos } from "@/components/LevarOsPrecos";
 const DESCONTO_PADRAO = 15;
 
 export default function DashboardPage() {
-  const { restaurante, contadores, carregando: carregandoApp, recarregarRestaurante } = useApp();
+  const { restaurante, contadores, carregando: carregandoApp, recarregarRestaurante, tutorialAberto } = useApp();
   const router = useRouter();
 
   const [dados, setDados] = useState<DadosCardapio | null>(null);
@@ -68,11 +68,12 @@ export default function DashboardPage() {
   // Conta recém-criada: não há copo nem ingrediente, então esta tela só
   // teria um vazio a oferecer. Manda para onde o cardápio padrão espera.
   // Vale uma vez: no instante em que existe qualquer ingrediente, para.
+  // (Com o tour guiado aberto, não: ele está mostrando esta tela.)
   useEffect(() => {
-    if (!carregandoApp && contadores.insumos === 0 && contadores.fichas === 0) {
+    if (!carregandoApp && !tutorialAberto && contadores.insumos === 0 && contadores.fichas === 0) {
       router.replace("/insumos");
     }
-  }, [carregandoApp, contadores.insumos, contadores.fichas, router]);
+  }, [carregandoApp, tutorialAberto, contadores.insumos, contadores.fichas, router]);
 
   useEffect(() => {
     void (async () => {
@@ -189,7 +190,7 @@ export default function DashboardPage() {
 
       <div className="space-y-4">
         {/* ============ 1. Meta de lucro por copo ============ */}
-        <Card>
+        <Card tour="meta-copo">
           <label className="flex flex-wrap items-center gap-2">
             <span className="flex items-center text-sm font-semibold text-ink">
               Quero ganhar por copo
@@ -211,7 +212,7 @@ export default function DashboardPage() {
 
         {/* ============ 2. Cartão principal ============ */}
         {principal && (
-          <div className="overflow-hidden rounded-2xl bg-brand-deep text-white">
+          <div data-tour="preco-ifood" className="overflow-hidden rounded-2xl bg-brand-deep text-white">
             <div className="p-5">
               <p className="text-xs uppercase tracking-wide text-white/70">
                 {principal.nome}

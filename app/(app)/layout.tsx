@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Menu, X } from "lucide-react";
 import { AppProvider, useApp } from "@/components/AppContext";
 import { Sidebar } from "@/components/Sidebar";
-import { OnboardingModal } from "@/components/OnboardingModal";
+import { TourGuiado } from "@/components/TourGuiado";
 import { Logo } from "@/components/Logo";
 import { NavegacaoEtapas } from "@/components/NavegacaoEtapas";
 import { LiberarAcesso } from "@/components/LiberarAcesso";
@@ -65,6 +65,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           <button
             onClick={() => setDrawer((d) => !d)}
             aria-label="Menu"
+            data-tour="menu-mobile"
             className="rounded-lg p-2 text-ink hover:bg-line/60"
           >
             {drawer ? <X size={20} /> : <Menu size={20} />}
@@ -97,7 +98,7 @@ function Shell({ children }: { children: React.ReactNode }) {
       </div>
 
       {/* O tutorial é de como usar o app: só depois que o acesso está liberado. */}
-      {!aguardandoPagamento && <OnboardingModal />}
+      {!aguardandoPagamento && <TourGuiado />}
     </div>
   );
 }

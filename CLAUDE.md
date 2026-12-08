@@ -219,7 +219,7 @@ app/
 components/
   AppContext.tsx   sessão, restaurante, config e contadores de etapa
   Sidebar.tsx · nav.ts · NavegacaoEtapas.tsx (só "voltar", só no celular)
-  CardCardapioPadrao.tsx · LevarOsPrecos.tsx · OnboardingModal.tsx · Toast.tsx
+  CardCardapioPadrao.tsx · LevarOsPrecos.tsx · TourGuiado.tsx (tour com seta, alvos `data-tour`, passos em lib/tour.ts) · Toast.tsx
   LiberarAcesso.tsx (tela de assinatura no lugar do app) · AssinarCartao.tsx (formulário do cartão)
   AvisoVencimento.tsx · AdminMateriais.tsx (upload dos PDFs) · Logo.tsx
   ui.tsx           primitivos (Card, Input, Chip, Interruptor, Dica, ...)

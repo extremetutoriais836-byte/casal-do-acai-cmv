@@ -177,6 +177,7 @@ export default function InsumosPage() {
       />
 
       {mostrarCardPadrao && restaurante && (
+        <div data-tour="cardapio-padrao">
         <CardCardapioPadrao
           restauranteId={restaurante.id}
           onPronto={async (msg) => {
@@ -185,9 +186,10 @@ export default function InsumosPage() {
             await recarregarContadores();
           }}
         />
+        </div>
       )}
 
-      <Card className={editando ? "border-profit ring-1 ring-profit/30" : ""}>
+      <Card tour="form-insumo" className={editando ? "border-profit ring-1 ring-profit/30" : ""}>
         <h2 className="mb-4 text-sm font-bold text-ink">
           {editando ? "Editando ingrediente" : "Adicionar ingrediente"}
         </h2>

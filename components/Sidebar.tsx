@@ -80,7 +80,7 @@ export function Sidebar({
         </div>
       </div>
 
-      <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3">
+      <nav data-tour="menu-etapas" className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3">
         {NAV_ITENS.map((item, idx) => {
           const ativo = pathname === item.href;
           const concluida = item.requer ? etapaConcluida(item, contadores, restaurante) : false;
@@ -113,7 +113,7 @@ export function Sidebar({
         })}
 
         {/* Consulta — fora da numeração: não é etapa, é referência do dia a dia. */}
-        <div className="!mt-4 border-t border-line pt-3">
+        <div data-tour="menu-consultar" className="!mt-4 border-t border-line pt-3">
           <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wide text-muted">
             Consultar
           </p>
@@ -210,7 +210,7 @@ export function Sidebar({
           className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-brand hover:bg-brand/10"
         >
           <PlayCircle size={16} />
-          Ver tutorial de novo
+          Ver o tour guiado
         </button>
         <button
           onClick={sair}

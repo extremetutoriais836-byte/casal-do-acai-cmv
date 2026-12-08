@@ -143,7 +143,7 @@ export default function CustosFixosPage() {
 
       <div className="space-y-4">
         {/* ============ 1. Como você entrega ============ */}
-        <Card>
+        <Card tour="loja-entrega">
           <h2 className="flex items-center text-sm font-bold text-ink">
             Como você entrega no iFood?
             <Dica>

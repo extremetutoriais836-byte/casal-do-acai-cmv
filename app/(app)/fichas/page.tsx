@@ -294,7 +294,7 @@ export default function FichasPage() {
             resultado && (
               <div className="space-y-4">
                 {/* ---------- O QUE SEMPRE VAI ---------- */}
-                <Card>
+                <Card tour="copo-sempre-vai">
                   <h2 className="mb-1 text-xs font-bold uppercase tracking-wide text-brand">
                     O que sempre vai
                   </h2>

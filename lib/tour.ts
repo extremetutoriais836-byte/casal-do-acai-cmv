@@ -1,0 +1,191 @@
+/**
+ * Tour guiado do primeiro acesso: passa pelas telas na ordem do app e, em
+ * cada uma, escurece o resto, destaca o ponto certo e aponta com uma seta.
+ *
+ * Os alvos são marcados nas telas com `data-tour="..."`. Cada passo lista
+ * alvos em ordem de preferência: vale o primeiro que estiver VISÍVEL (no
+ * celular o menu lateral some e o alvo vira o botão do menu). O preferido
+ * ganha um instante para aparecer (a tela pode estar carregando) antes de
+ * o tour aceitar um alternativo. Sem nenhum, o passo vira um cartão no
+ * centro — o tour nunca trava.
+ */
+
+import type { TutorialVideos } from "./config";
+
+export interface AlvoTour {
+  id: string;
+  /** Texto próprio quando este alvo é o escolhido (senão, o do passo). */
+  texto?: string;
+}
+
+export interface PassoTour {
+  /** Tela do passo; null = não muda de tela. */
+  rota: string | null;
+  alvos: AlvoTour[];
+  etiqueta: string;
+  titulo: string;
+  texto: string;
+  /** Vídeo opcional configurado no /admin. */
+  video?: keyof TutorialVideos;
+}
+
+export const PASSOS_TOUR: PassoTour[] = [
+  {
+    rota: null,
+    alvos: [],
+    etiqueta: "Boas-vindas",
+    titulo: "Vamos achar o preço certo do seu açaí",
+    texto: "Em 1 minuto eu mostro onde fica cada coisa. São 4 passos, sempre nesta ordem.",
+    video: "boas_vindas",
+  },
+  {
+    rota: "/insumos",
+    alvos: [
+      { id: "cardapio-padrao" },
+      {
+        id: "form-insumo",
+        texto: "Aqui ficam os ingredientes e embalagens que você compra. Troque os preços de exemplo pelos da sua última compra — a conta por grama é automática.",
+      },
+    ],
+    etiqueta: "Passo 1 de 4",
+    titulo: "O que você compra",
+    texto: "Comece aqui: “Usar o cardápio padrão” cria 14 ingredientes e 4 copos de açaí. Depois é só trocar pelos preços da sua última compra.",
+    video: "passo_1",
+  },
+  {
+    rota: "/fichas",
+    alvos: [
+      { id: "copo-sempre-vai" },
+      {
+        id: "titulo-pagina",
+        texto: "Aqui você monta cada copo: o que sempre vai e os adicionais grátis. O cardápio padrão do passo 1 já traz 4 copos prontos.",
+      },
+    ],
+    etiqueta: "Passo 2 de 4",
+    titulo: "Monte cada copo",
+    texto: "Quanto vai de açaí, leite, copo e colher — e os adicionais grátis que o cliente escolhe. O custo aparece na hora.",
+    video: "passo_2",
+  },
+  {
+    rota: "/custos-fixos",
+    alvos: [{ id: "loja-entrega" }],
+    etiqueta: "Passo 3 de 4",
+    titulo: "Conte como é a sua loja",
+    texto: "Três perguntas: como você entrega, quanto gasta no mês e quantos copos vende. É isso que põe o aluguel no preço.",
+    video: "passo_3",
+  },
+  {
+    rota: "/dashboard",
+    alvos: [
+      { id: "preco-ifood" },
+      { id: "meta-copo", texto: "Diga quanto quer ganhar por copo. Com os passos 1 a 3 feitos, aqui embaixo aparece o preço para o iFood." },
+      {
+        id: "titulo-pagina",
+        texto: "Aqui aparece o preço para digitar no iFood — já com a taxa e o seu lucro — assim que os passos 1 a 3 estiverem feitos.",
+      },
+    ],
+    etiqueta: "Passo 4 de 4",
+    titulo: "Seu preço no iFood",
+    texto: "Este é o número para digitar no cardápio do iFood — já com a taxa do app e o seu lucro.",
+    video: "passo_4",
+  },
+  {
+    rota: null,
+    alvos: [
+      { id: "menu-consultar" },
+      { id: "menu-mobile", texto: "Toque aqui para abrir o menu: os 4 passos, a conta completa de cada copo, seus bônus e sua assinatura." },
+    ],
+    etiqueta: "Pronto",
+    titulo: "Tudo sempre à mão",
+    texto: "No menu: a conta completa de cada copo, seus bônus para baixar e sua assinatura. Para rever, “Ver o tour guiado”.",
+    video: "bonus",
+  },
+];
+
+/* ------------------------------------------------------------------ *
+ *  Posição do balão e da seta
+ * ------------------------------------------------------------------ */
+
+export interface Retangulo {
+  top: number;
+  left: number;
+  width: number;
+  height: number;
+}
+
+export interface Posicao {
+  /** O que fica destacado (alvo alto é recortado no topo). */
+  destaque: Retangulo;
+  lado: "abaixo" | "acima" | "centro";
+  /** Balão: `top` (abaixo) ou `bottom` (acima), sempre em px da janela. */
+  balao: { top?: number; bottom?: number; left: number; width: number };
+  /** Seta: centro horizontal e topo; null quando o balão está no centro. */
+  seta: { x: number; top: number; aponta: "cima" | "baixo" } | null;
+}
+
+const MARGEM = 16;
+const FOLGA_DESTAQUE = 8;
+const ESPACO_SETA = 52;
+/** Altura que o balão precisa, com folga (texto de 3 linhas + botões). */
+export const ALTURA_BALAO = 230;
+const LARGURA_BALAO = 360;
+
+function limitar(v: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, v));
+}
+
+/**
+ * Onde pôr o balão e a seta para um alvo, na janela de `vw` x `vh`.
+ * Alvo mais alto que 45% da tela é destacado só no topo — o balão precisa
+ * caber e a seta precisa apontar para algo visível.
+ */
+export function posicionar(alvo: Retangulo | null, vw: number, vh: number): Posicao {
+  const width = Math.min(LARGURA_BALAO, vw - 2 * MARGEM);
+  const leftCentro = (vw - width) / 2;
+  if (!alvo) {
+    return {
+      destaque: { top: vh / 2, left: vw / 2, width: 0, height: 0 },
+      lado: "centro",
+      balao: { top: Math.max(MARGEM, (vh - ALTURA_BALAO) / 2), left: leftCentro, width },
+      seta: null,
+    };
+  }
+
+  const altura = Math.min(alvo.height, vh * 0.45);
+  const destaque = {
+    top: alvo.top - FOLGA_DESTAQUE,
+    left: Math.max(4, alvo.left - FOLGA_DESTAQUE),
+    width: Math.min(alvo.width + 2 * FOLGA_DESTAQUE, vw - 8),
+    height: altura + 2 * FOLGA_DESTAQUE,
+  };
+  const baseDestaque = destaque.top + destaque.height;
+  const centroX = limitar(alvo.left + alvo.width / 2, 28, vw - 28);
+  const left = limitar(centroX - width / 2, MARGEM, vw - width - MARGEM);
+
+  const cabeAbaixo = vh - baseDestaque >= ESPACO_SETA + ALTURA_BALAO;
+  const cabeAcima = destaque.top >= ESPACO_SETA + ALTURA_BALAO;
+
+  if (cabeAbaixo || !cabeAcima) {
+    if (!cabeAbaixo) {
+      // Não cabe nem em cima nem embaixo: balão no rodapé, sem seta.
+      return {
+        destaque,
+        lado: "centro",
+        balao: { bottom: MARGEM, left: leftCentro, width },
+        seta: null,
+      };
+    }
+    return {
+      destaque,
+      lado: "abaixo",
+      balao: { top: baseDestaque + ESPACO_SETA, left, width },
+      seta: { x: centroX, top: baseDestaque + 6, aponta: "cima" },
+    };
+  }
+  return {
+    destaque,
+    lado: "acima",
+    balao: { bottom: vh - destaque.top + ESPACO_SETA, left, width },
+    seta: { x: centroX, top: destaque.top - ESPACO_SETA + 6, aponta: "baixo" },
+  };
+}
