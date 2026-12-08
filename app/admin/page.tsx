@@ -8,6 +8,7 @@ import { AdminMateriais } from "@/components/AdminMateriais";
 import { Card, Rotulo, Input, Botao, Vazio } from "@/components/ui";
 import type { TutorialVideos, TaxasEntrega } from "@/lib/config";
 import { telefoneParaExibir } from "@/lib/format";
+import { DIAS_PARA_SUMIDO, textoUltimaVisita } from "@/lib/visita";
 
 interface RestauranteAdmin {
   id: string;
@@ -20,6 +21,9 @@ interface RestauranteAdmin {
   acesso_ate: string | null;
   assinatura_valida: boolean;
   created_at: string;
+  ultima_visita: string | null;
+  /** Dias de calendário desde a última visita (0 = hoje); null = nunca. */
+  dias_sem_visita: number | null;
   fichas: number;
 }
 interface StatusCobranca {
@@ -30,6 +34,7 @@ interface StatusCobranca {
 interface Contadores {
   total: number;
   ultimos7: number;
+  ativos7?: number;
   comFicha: number;
   comTelefone: number;
   concluiramTutorial: number;
@@ -42,6 +47,7 @@ export default function AdminPage() {
   const [restaurantes, setRestaurantes] = useState<RestauranteAdmin[]>([]);
   const [contadores, setContadores] = useState<Contadores | null>(null);
   const [busca, setBusca] = useState("");
+  const [ordem, setOrdem] = useState<"cadastro" | "visita">("cadastro");
 
   const [videos, setVideos] = useState<TutorialVideos>({
     boas_vindas: "",
@@ -102,14 +108,20 @@ export default function AdminPage() {
 
   const filtrados = useMemo(() => {
     const q = busca.trim().toLowerCase();
-    if (!q) return restaurantes;
-    return restaurantes.filter(
-      (r) =>
-        r.nome.toLowerCase().includes(q) ||
-        (r.email ?? "").toLowerCase().includes(q) ||
-        (r.telefone ?? "").includes(q.replace(/\D/g, ""))
+    const lista = !q
+      ? restaurantes
+      : restaurantes.filter(
+          (r) =>
+            r.nome.toLowerCase().includes(q) ||
+            (r.email ?? "").toLowerCase().includes(q) ||
+            (r.telefone ?? "").includes(q.replace(/\D/g, ""))
+        );
+    if (ordem === "cadastro") return lista;
+    // Mais recente primeiro; quem nunca visitou vai para o fim.
+    return [...lista].sort(
+      (a, b) => (b.ultima_visita ?? "").localeCompare(a.ultima_visita ?? "")
     );
-  }, [restaurantes, busca]);
+  }, [restaurantes, busca, ordem]);
 
   async function salvarConfig(chave: string, valor: unknown) {
     setMsg(null);
@@ -129,13 +141,14 @@ export default function AdminPage() {
    */
   function exportarCsv() {
     const linhas = [
-      ["nome", "email", "telefone", "whatsapp", "cadastro", "fichas", "tutorial", "bloqueado"],
+      ["nome", "email", "telefone", "whatsapp", "cadastro", "ultima_visita", "fichas", "tutorial", "bloqueado"],
       ...filtrados.map((r) => [
         r.nome,
         r.email ?? "",
         r.telefone ? `="${r.telefone}"` : "",
         r.telefone ? `https://wa.me/${r.telefone}` : "",
         formatarData(r.created_at),
+        r.ultima_visita ? formatarDataHora(r.ultima_visita) : "nunca",
         String(r.fichas),
         r.onboarding_ok ? "sim" : "nao",
         r.bloqueado ? "sim" : "nao",
@@ -260,9 +273,10 @@ export default function AdminPage() {
 
       {/* Contadores */}
       {contadores && (
-        <div className="mb-8 grid grid-cols-2 gap-3 sm:grid-cols-5">
+        <div className="mb-8 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
           <Kpi rotulo="Cadastros" valor={contadores.total} />
           <Kpi rotulo="Últimos 7 dias" valor={contadores.ultimos7} />
+          <Kpi rotulo="Usaram em 7 dias" valor={contadores.ativos7 ?? 0} destaque />
           <Kpi rotulo="Montaram 1ª ficha" valor={contadores.comFicha} destaque />
           <Kpi rotulo="Com WhatsApp" valor={contadores.comTelefone} />
           <Kpi rotulo="Vendas pagas" valor={contadores.vendas ?? 0} destaque />
@@ -442,6 +456,15 @@ export default function AdminPage() {
             placeholder="Buscar por nome, e-mail ou telefone…"
           />
         </div>
+        <select
+          value={ordem}
+          onChange={(e) => setOrdem(e.target.value as "cadastro" | "visita")}
+          aria-label="Ordenar a lista"
+          className="h-11 rounded-xl border border-line bg-card px-3 text-sm text-ink"
+        >
+          <option value="cadastro">Mais novos</option>
+          <option value="visita">Última visita</option>
+        </select>
         <Botao variante="secundario" onClick={exportarCsv} className="whitespace-nowrap">
           <span className="flex items-center gap-1.5">
             <Download size={15} /> Exportar CSV
@@ -460,6 +483,7 @@ export default function AdminPage() {
                 <th className="px-4 py-3">E-mail</th>
                 <th className="px-4 py-3">WhatsApp</th>
                 <th className="px-4 py-3">Cadastro</th>
+                <th className="px-4 py-3">Última visita</th>
                 <th className="px-4 py-3 text-center">Tutorial</th>
                 <th className="px-4 py-3 text-center">Fichas</th>
                 <th className="px-4 py-3 text-center">Acesso</th>
@@ -494,6 +518,9 @@ export default function AdminPage() {
                     )}
                   </td>
                   <td className="px-4 py-3 text-muted">{formatarData(r.created_at)}</td>
+                  <td className="whitespace-nowrap px-4 py-3">
+                    <UltimaVisita r={r} />
+                  </td>
                   <td className="px-4 py-3 text-center">{r.onboarding_ok ? "✓" : "—"}</td>
                   <td className="px-4 py-3 text-center font-semibold text-brand-deep">{r.fichas}</td>
                   <td className="px-4 py-3 text-center">
@@ -656,6 +683,32 @@ function Kpi({ rotulo, valor, destaque }: { rotulo: string; valor: number; desta
       </p>
     </div>
   );
+}
+
+/** "hoje 14:32" / "ontem" / "há 9 dias"; sumido há uma semana fica em destaque. */
+function UltimaVisita({ r }: { r: RestauranteAdmin }) {
+  const sumido = r.dias_sem_visita === null || r.dias_sem_visita >= DIAS_PARA_SUMIDO;
+  return (
+    <span
+      title={r.ultima_visita ? formatarDataHora(r.ultima_visita) : "Ainda não abriu o app"}
+      className={`text-xs font-medium ${
+        r.dias_sem_visita === 0 ? "text-profit" : sumido ? "text-warn" : "text-muted"
+      }`}
+    >
+      {textoUltimaVisita(r.ultima_visita, r.dias_sem_visita)}
+    </span>
+  );
+}
+
+function formatarDataHora(iso: string): string {
+  return new Date(iso).toLocaleString("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
 
 function formatarData(iso: string): string {

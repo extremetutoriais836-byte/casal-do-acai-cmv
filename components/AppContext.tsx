@@ -118,6 +118,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!ativo) return;
       setRestaurante(r);
       setConfig(cfg);
+      // Última visita, para o painel admin. Sem await: falhar aqui nunca
+      // pode atrasar nem travar o app.
+      void supabase.rpc("registrar_visita").then(({ error }) => {
+        if (error) console.warn("[visita] não registrou:", error.message);
+      });
       setContadores(await carregarContadores(u.id));
       if (!r.onboarding_ok) setTutorialAberto(true);
       setCarregando(false);
