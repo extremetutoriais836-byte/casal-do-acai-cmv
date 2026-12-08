@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { getSupabaseServer } from "@/lib/supabaseServer";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { BUCKET_MATERIAIS, materialPorSlug } from "@/lib/materiais";
-import { lerConfigCobranca, temAcesso } from "@/lib/acesso";
+import { bonusLiberado, lerConfigCobranca } from "@/lib/acesso";
+import { STATUS_PAGOS } from "@/lib/asaas";
 
 /** O link assinado vale pouco: só o tempo de começar o download. */
 const VALIDADE_S = 120;
@@ -12,7 +13,8 @@ const VALIDADE_S = 120;
  *
  * É aqui que o bônus fica protegido de verdade: a tela de compra esconde o
  * app, mas quem decide se o arquivo sai é o servidor — sessão válida, conta
- * não bloqueada e, com a cobrança ligada, acesso pago. O link gerado expira
+ * não bloqueada e, com a cobrança ligada, ao menos 1 pagamento feito (no
+ * teste grátis a calculadora abre, os PDFs não). O link gerado expira
  * em 2 minutos, então repassá-lo não adianta.
  */
 export async function GET(request: Request, { params }: { params: Promise<{ slug: string }> }) {
@@ -31,13 +33,18 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
 
   try {
     const admin = getSupabaseAdmin();
-    const [cobranca, { data: r }] = await Promise.all([
+    const [cobranca, { data: r }, { count: pagos }] = await Promise.all([
       lerConfigCobranca(admin),
       admin.from("restaurantes").select("acesso, acesso_ate, bloqueado").eq("id", user.id).maybeSingle(),
+      admin
+        .from("compras")
+        .select("id", { count: "exact", head: true })
+        .eq("restaurante_id", user.id)
+        .in("status", [...STATUS_PAGOS]),
     ]);
-    if (!r || !temAcesso(r, cobranca)) {
+    if (!r || !bonusLiberado(r, cobranca, (pagos ?? 0) > 0)) {
       return NextResponse.json(
-        { erro: "Os bônus fazem parte da assinatura. Assine ou renove para baixar." },
+        { erro: "Os bônus são liberados no 1º pagamento da assinatura. Durante o teste grátis, use a calculadora à vontade." },
         { status: 403 }
       );
     }

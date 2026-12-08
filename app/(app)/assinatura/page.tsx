@@ -1,17 +1,19 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CalendarCheck2, Gift } from "lucide-react";
+import { CalendarCheck2, CreditCard, Gift, RefreshCw, XCircle } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useApp } from "@/components/AppContext";
 import { brl, dataBR } from "@/lib/format";
 import { diasRestantes } from "@/lib/acesso";
+import { mensal } from "@/lib/oferta";
 import { PageTitulo, Card, Vazio } from "@/components/ui";
-import { PagarAssinatura } from "@/components/PagarAssinatura";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { AssinarCartao } from "@/components/AssinarCartao";
 
 /**
- * "Minha assinatura" — até quando vale, renovar, e o histórico.
- * Renovar antes de vencer soma o mês novo ao que falta.
+ * "Minha assinatura": a situação (teste, ativa, cancelada), o cartão, o
+ * botão de cancelar — sempre à vista — e o histórico de pagamentos.
  */
 
 interface Compra {
@@ -28,13 +30,24 @@ const STATUS: Record<string, { texto: string; cor: string }> = {
   CONFIRMED: { texto: "pago", cor: "text-profit" },
   RECEIVED: { texto: "pago", cor: "text-profit" },
   RECEIVED_IN_CASH: { texto: "pago", cor: "text-profit" },
-  OVERDUE: { texto: "vencida sem pagamento", cor: "text-muted" },
+  OVERDUE: { texto: "não paga", cor: "text-loss" },
   REFUNDED: { texto: "estornada", cor: "text-loss" },
 };
 
+const EM_ABERTO = new Set(["PENDING", "OVERDUE"]);
+
+/** A cobrança do mês sai no dia anterior ao fim do acesso (1 dia de folga). */
+function proximaCobranca(acessoAte: string | null): string | null {
+  if (!acessoAte) return null;
+  return new Date(new Date(acessoAte).getTime() - 86_400_000).toISOString();
+}
+
 export default function AssinaturaPage() {
-  const { restaurante, config } = useApp();
+  const { restaurante, config, recarregarRestaurante } = useApp();
   const [compras, setCompras] = useState<Compra[] | null>(null);
+  const [confirmando, setConfirmando] = useState(false);
+  const [cancelando, setCancelando] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; texto: string } | null>(null);
 
   useEffect(() => {
     if (!restaurante) return;
@@ -46,17 +59,47 @@ export default function AssinaturaPage() {
         .order("criado_em", { ascending: false });
       setCompras((data as Compra[]) ?? []);
     })();
-    // recarrega quando a validade muda (pagamento confirmado)
   }, [restaurante]);
 
   if (!restaurante) return null;
 
+  async function cancelar() {
+    setConfirmando(false);
+    setCancelando(true);
+    setMsg(null);
+    try {
+      const resp = await fetch("/api/assinatura/cancelar", { method: "POST" });
+      const dados = (await resp.json().catch(() => ({}))) as { ok?: boolean; ate?: string | null; erro?: string };
+      if (!resp.ok || !dados.ok) {
+        setMsg({ ok: false, texto: dados.erro ?? "Não foi possível cancelar agora. Tente de novo." });
+        return;
+      }
+      setMsg({
+        ok: true,
+        texto: `Assinatura cancelada. Nada mais será cobrado${dados.ate ? ` e você usa até ${dataBR(dados.ate)}` : ""}.`,
+      });
+      await recarregarRestaurante();
+    } catch {
+      setMsg({ ok: false, texto: "Sem conexão. Tente de novo." });
+    } finally {
+      setCancelando(false);
+    }
+  }
+
   const cortesia = restaurante.acesso === "liberado";
+  const status = restaurante.assinatura_status;
   const dias = diasRestantes(restaurante.acesso_ate);
+  const valendo = dias !== null && dias >= 0;
+  const jaPagou = (compras ?? []).some((c) => ["CONFIRMED", "RECEIVED", "RECEIVED_IN_CASH"].includes(c.status));
+  const cartao = restaurante.cartao_final
+    ? `${restaurante.cartao_bandeira ? `${restaurante.cartao_bandeira.toLowerCase()} ` : ""}final ${restaurante.cartao_final}`
+    : "cadastrado";
+  const podeAssinar =
+    config.cobrancaAtiva && !cortesia && (status === null || status === "cancelada" || !valendo);
 
   return (
     <>
-      <PageTitulo titulo="Minha assinatura" subtitulo="Até quando vale, renovar e o histórico de pagamentos." />
+      <PageTitulo titulo="Minha assinatura" subtitulo="Situação, cartão, cancelamento e pagamentos." />
 
       <Card className="mb-4">
         {!config.cobrancaAtiva ? (
@@ -65,37 +108,65 @@ export default function AssinaturaPage() {
           </Situacao>
         ) : cortesia ? (
           <Situacao icone={<Gift size={20} />} titulo="Acesso de cortesia, sem prazo.">
-            Você não precisa renovar.
+            Você não precisa assinar nem renovar.
+          </Situacao>
+        ) : status === "teste" && valendo ? (
+          <Situacao icone={<Gift size={20} />} titulo={`Teste grátis até ${dataBR(restaurante.teste_ate)}`}>
+            Em <strong>{dataBR(restaurante.teste_ate)}</strong> cobramos a 1ª mensalidade de{" "}
+            <strong>{mensal(config.precoRenovacao)}</strong> no cartão {cartao}. Depois, a renovação é
+            automática todo mês. Cancele antes e nada é cobrado.
+          </Situacao>
+        ) : status === "ativa" && valendo ? (
+          <Situacao icone={<RefreshCw size={20} />} titulo="Assinatura ativa — renova sozinha todo mês">
+            {mensal(config.precoRenovacao)} no cartão {cartao}. Próxima cobrança por volta de{" "}
+            <strong>{dataBR(proximaCobranca(restaurante.acesso_ate))}</strong>.
+          </Situacao>
+        ) : status === "cancelada" && valendo ? (
+          <Situacao icone={<XCircle size={20} />} titulo={`Cancelada — você usa até ${dataBR(restaurante.acesso_ate)}`}>
+            Nada mais será cobrado. Quer voltar? Assine de novo abaixo quando quiser.
           </Situacao>
         ) : (
           <Situacao
             icone={<CalendarCheck2 size={20} />}
-            titulo={
-              restaurante.acesso_ate
-                ? `Válida até ${dataBR(restaurante.acesso_ate)}`
-                : "Ainda sem assinatura"
-            }
+            titulo={restaurante.acesso_ate ? `Válida até ${dataBR(restaurante.acesso_ate)}` : "Ainda sem assinatura"}
           >
             {dias === null
               ? "Assine para usar a calculadora."
               : dias < 0
-                ? "Venceu. Renove para voltar a usar."
+                ? "Acabou. Assine para voltar a usar."
                 : dias === 0
-                  ? "Vence hoje."
-                  : `Faltam ${dias} ${dias === 1 ? "dia" : "dias"}.`}
+                  ? "Acaba hoje. Ative a renovação automática para não perder o acesso."
+                  : `Faltam ${dias} ${dias === 1 ? "dia" : "dias"}. Ative a renovação automática para não ter que lembrar.`}
           </Situacao>
         )}
+
+        {config.cobrancaAtiva && !cortesia && (status === "teste" || status === "ativa") && valendo && (
+          <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-line pt-4">
+            <span className="flex items-center gap-1.5 text-xs text-muted">
+              <CreditCard size={14} /> Cartão {cartao}
+            </span>
+            <button
+              onClick={() => setConfirmando(true)}
+              disabled={cancelando}
+              className="ml-auto rounded-lg px-3 py-2 text-sm font-semibold text-loss ring-1 ring-loss/30 hover:bg-loss-soft disabled:opacity-60"
+            >
+              {cancelando ? "Cancelando…" : "Cancelar assinatura"}
+            </button>
+          </div>
+        )}
+        {msg && <p className={`mt-3 text-sm font-medium ${msg.ok ? "text-profit" : "text-loss"}`}>{msg.texto}</p>}
       </Card>
 
-      {config.cobrancaAtiva && !cortesia && (
+      {podeAssinar && (
         <Card className="mb-4">
-          <h2 className="text-sm font-bold text-ink">Renovar</h2>
+          <h2 className="text-sm font-bold text-ink">
+            {status === "cancelada" || status === "ativa" || jaPagou ? "Assinar de novo" : "Ativar a renovação automática"}
+          </h2>
           <p className="mb-4 mt-1 text-xs leading-relaxed text-muted">
-            {config.precoRenovacao !== null ? `${brl(config.precoRenovacao)} por mais 1 mês. ` : ""}
-            Renovando antes de vencer você não perde nenhum dia: o mês novo começa quando o atual
-            termina.
+            {mensal(config.precoRenovacao)}, cobrado agora no cartão. Se ainda houver dias de acesso, o mês
+            novo é somado a eles — você não perde nenhum dia.
           </p>
-          <PagarAssinatura tipo="renovacao" valor={config.precoRenovacao} pedirDocumento={false} />
+          <AssinarCartao comTeste={false} />
         </Card>
       )}
 
@@ -112,13 +183,13 @@ export default function AssinaturaPage() {
               <li key={c.id} className="flex items-center justify-between gap-3 px-4 py-3">
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-ink">
-                    {c.tipo === "primeira" ? "Primeiro mês" : "Renovação de 1 mês"}
+                    {c.tipo === "primeira" ? "Primeiro pagamento" : "Mensalidade"}
                   </p>
                   <p className="text-xs text-muted">{dataBR(c.criado_em)}</p>
                 </div>
                 <div className="shrink-0 text-right">
                   <p className="text-sm font-semibold text-ink">{brl(Number(c.valor))}</p>
-                  {c.status === "PENDING" && c.invoice_url ? (
+                  {EM_ABERTO.has(c.status) && c.invoice_url ? (
                     <a
                       href={c.invoice_url}
                       target="_blank"
@@ -136,6 +207,19 @@ export default function AssinaturaPage() {
           })}
         </ul>
       )}
+
+      <ConfirmDialog
+        aberto={confirmando}
+        titulo="Cancelar a assinatura?"
+        mensagem={
+          status === "teste"
+            ? `Nada será cobrado. Você continua usando até ${dataBR(restaurante.teste_ate)}, e seus dados ficam salvos.`
+            : `Nada mais será cobrado. Você continua usando até ${dataBR(restaurante.acesso_ate)}, e seus dados ficam salvos.`
+        }
+        confirmarLabel="Cancelar assinatura"
+        onConfirmar={() => void cancelar()}
+        onCancelar={() => setConfirmando(false)}
+      />
     </>
   );
 }

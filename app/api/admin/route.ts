@@ -4,6 +4,7 @@ import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { isAdminEmail } from "@/lib/admin";
 import { STATUS_PAGOS, ambienteDaChave, limparChaveAsaas, normalizarAmbiente } from "@/lib/asaas";
 import { estenderUmMes } from "@/lib/acesso";
+import { diasDesdeVisita } from "@/lib/visita";
 
 /** Confere a sessão e devolve o e-mail se for admin (senão null). */
 async function emailAdmin(): Promise<string | null> {
@@ -31,7 +32,9 @@ export async function GET(request: Request) {
     const [{ data: restaurantes }, { data: fichas }, { data: compras }] = await Promise.all([
       admin
         .from("restaurantes")
-        .select("id, nome, email, telefone, onboarding_ok, bloqueado, acesso, acesso_ate, created_at")
+        .select(
+          "id, nome, email, telefone, onboarding_ok, bloqueado, acesso, acesso_ate, created_at, ultima_visita, assinatura_status, teste_ate"
+        )
         .order("created_at", { ascending: false }),
       admin.from("fichas_tecnicas").select("restaurante_id"),
       admin.from("compras").select("restaurante_id, status, valor"),
@@ -48,12 +51,14 @@ export async function GET(request: Request) {
       fichas: fichasPorRest.get(r.id) ?? 0,
       // Calculado aqui, com o relógio do servidor, e não na tela.
       assinatura_valida: Boolean(r.acesso_ate) && new Date(r.acesso_ate as string).getTime() > agora,
+      dias_sem_visita: diasDesdeVisita(r.ultima_visita, new Date(agora)),
     }));
 
     const seteDias = corteSeteDias();
     const contadores = {
       total: lista.length,
       ultimos7: lista.filter((r) => r.created_at >= seteDias).length,
+      ativos7: lista.filter((r) => r.dias_sem_visita !== null && r.dias_sem_visita < 7).length,
       comFicha: lista.filter((r) => r.fichas > 0).length,
       comTelefone: lista.filter((r) => Boolean(r.telefone)).length,
       concluiramTutorial: lista.filter((r) => r.onboarding_ok).length,
@@ -137,7 +142,10 @@ interface AdminRow {
   bloqueado: boolean;
   acesso: string;
   acesso_ate: string | null;
+  assinatura_status: string | null;
+  teste_ate: string | null;
   created_at: string;
+  ultima_visita: string | null;
 }
 
 /** Corte ISO de 7 dias atrás. Sem Date.now() proibido — new Date() é permitido aqui (runtime Node). */

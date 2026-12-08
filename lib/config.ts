@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { FaixaCmv } from "./calculo";
+import { diasTesteDe } from "./acesso";
 
 /** Espelho tipado da tabela config_app (chave-valor). */
 
@@ -27,8 +28,10 @@ export interface ConfigApp {
   cobrancaAtiva: boolean;
   /** Primeira compra (1 mês), em reais. null = vendas ainda não abertas. */
   precoPrimeiroMes: number | null;
-  /** Cada renovação de 1 mês, em reais. */
+  /** Mensalidade (cartão, renovação automática), em reais. */
   precoRenovacao: number | null;
+  /** Dias grátis antes da 1ª mensalidade. */
+  diasTeste: number;
 }
 
 export const CONFIG_PADRAO: ConfigApp = {
@@ -52,6 +55,7 @@ export const CONFIG_PADRAO: ConfigApp = {
   cobrancaAtiva: false,
   precoPrimeiroMes: null,
   precoRenovacao: null,
+  diasTeste: 7,
 };
 
 /**
@@ -79,6 +83,7 @@ export async function getConfigApp(client: SupabaseClient): Promise<ConfigApp> {
       cobrancaAtiva: map.get("cobranca_ativa") === true,
       precoPrimeiroMes: parseNumeroJsonb(map.get("preco_primeiro_mes")),
       precoRenovacao: parseNumeroJsonb(map.get("preco_renovacao")),
+      diasTeste: diasTesteDe(map.get("dias_teste")),
     };
   } catch {
     return CONFIG_PADRAO;

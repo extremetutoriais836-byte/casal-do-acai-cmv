@@ -187,7 +187,7 @@ const SLIDES: Slide[] = [
     Anim: AnimBonus,
     titulo: "E tem material para levar",
     paragrafo:
-      "No menu, a aba Seus bônus guarda o Guia de boas práticas do iFood e os quatro e-books do Casal do Açaí: a montagem, a operação de pico, estoque e fornecedor, e marca no TikTok. É só tocar em Baixar.",
+      "No menu, a aba Seus bônus guarda o Guia de boas práticas do iFood e os quatro e-books do Casal do Açaí: a montagem, a operação de pico, estoque e fornecedor, e marca no TikTok. É só tocar em Baixar. No teste grátis, eles liberam junto com o 1º pagamento.",
     destaque:
       "Comece por A montagem: a tabela de gramaturas dela é exatamente o que você cadastra na etapa dos copos. Pronto para começar?",
   },

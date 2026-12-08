@@ -9,6 +9,8 @@ let usuario: { id: string } | null;
 let conta: { acesso: string; acesso_ate?: string | null; bloqueado: boolean } | null;
 let config: { chave: string; valor: unknown }[];
 let assinados: { arquivo: string; validade: number; download: unknown }[];
+/** Quantas compras pagas a conta tem (0 = ainda no teste grátis). */
+let pagos: number;
 
 vi.mock("@/lib/supabaseServer", () => ({
   getSupabaseServer: async () => ({ auth: { getUser: async () => ({ data: { user: usuario } }) } }),
@@ -22,7 +24,12 @@ vi.mock("@/lib/supabaseAdmin", () => ({
         eq: () => q,
         in: () => q,
         maybeSingle: () => Promise.resolve({ data: conta, error: null }),
-        then: (ok: (v: unknown) => unknown) => ok({ data: tabela === "config_app" ? config : [], error: null }),
+        then: (ok: (v: unknown) => unknown) =>
+          ok(
+            tabela === "compras"
+              ? { data: null, error: null, count: pagos }
+              : { data: tabela === "config_app" ? config : [], error: null }
+          ),
       };
       return q;
     },
@@ -52,6 +59,7 @@ beforeEach(() => {
     { chave: "preco_primeiro_mes", valor: 49.9 },
   ];
   assinados = [];
+  pagos = 1;
 });
 
 describe("download dos bônus", () => {
@@ -113,5 +121,21 @@ describe("download dos bônus", () => {
     const r = await chamar("../../segredo");
     expect(r.status).toBe(404);
     expect(assinados).toHaveLength(0);
+  });
+
+  it("teste grátis (acesso valendo, nenhum pagamento ainda): 403, nenhum link gerado", async () => {
+    conta = { acesso: "pendente", acesso_ate: new Date(Date.now() + 3 * 86_400_000).toISOString(), bloqueado: false };
+    pagos = 0;
+    const r = await chamar("a-montagem");
+    expect(r.status).toBe(403);
+    expect((await r.json()).erro).toMatch(/1º pagamento/);
+    expect(assinados).toHaveLength(0);
+  });
+
+  it("depois do 1º pagamento baixa", async () => {
+    conta = { acesso: "pendente", acesso_ate: new Date(Date.now() + 30 * 86_400_000).toISOString(), bloqueado: false };
+    pagos = 1;
+    const r = await chamar("a-montagem");
+    expect(r.status).toBe(200);
   });
 });

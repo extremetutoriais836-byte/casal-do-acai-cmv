@@ -38,6 +38,13 @@ export interface Restaurante {
   acesso: "liberado" | "pendente";
   /** Assinatura paga até esta data (ISO). */
   acesso_ate: string | null;
+  /** Mensalidade no cartão: 'teste' | 'ativa' | 'cancelada'; null = nunca assinou no cartão. */
+  assinatura_status: "teste" | "ativa" | "cancelada" | null;
+  /** Fim dos dias grátis (ISO), para quem usou o teste. */
+  teste_ate: string | null;
+  /** Últimos 4 dígitos e bandeira do cartão da assinatura (só para exibir). */
+  cartao_final: string | null;
+  cartao_bandeira: string | null;
 }
 
 /** Usuário logado (ou null). Usar no mount das telas do painel. */
@@ -93,7 +100,8 @@ export async function getRestaurante(id: string): Promise<Restaurante> {
     .select(
       "id, nome, nome_loja, email, telefone, faturamento_estimado, onboarding_ok, " +
         "modelo_entrega, taxa_plataforma, meta_lucro, bloqueado, " +
-        "folga_pct, copos_mes, meta_mensal, copo_principal, acesso, acesso_ate"
+        "folga_pct, copos_mes, meta_mensal, copo_principal, acesso, acesso_ate, " +
+        "assinatura_status, teste_ate, cartao_final, cartao_bandeira"
     )
     .eq("id", id)
     .single();
@@ -118,6 +126,10 @@ export async function getRestaurante(id: string): Promise<Restaurante> {
     // Coluna ausente (migração pendente) = comportamento antigo: liberado.
     acesso: r.acesso === "pendente" ? "pendente" : "liberado",
     acesso_ate: r.acesso_ate ?? null,
+    assinatura_status: r.assinatura_status ?? null,
+    teste_ate: r.teste_ate ?? null,
+    cartao_final: r.cartao_final ?? null,
+    cartao_bandeira: r.cartao_bandeira ?? null,
   };
 }
 

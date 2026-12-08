@@ -16,9 +16,11 @@ function fakeAdmin() {
     let dados: Linha | Linha[] | null = null;
     let conflito = "";
     let unico = false;
+    let contar = false;
     const q = {
-      select() { return q; },
+      select(_c?: string, o?: { count?: string; head?: boolean }) { if (o?.head) contar = true; return q; },
       eq(c: string, v: unknown) { filtros.push((r) => r[c] === v); return q; },
+      in(c: string, v: unknown[]) { filtros.push((r) => v.includes(r[c])); return q; },
       neq(c: string, v: unknown) { filtros.push((r) => r[c] !== v); return q; },
       maybeSingle() { unico = true; return q; },
       insert(d: Linha | Linha[]) { modo = "insert"; dados = d; return q; },
@@ -37,6 +39,7 @@ function fakeAdmin() {
           return ok({ data: null, error: null });
         }
         const alvo = t.filter((r) => filtros.every((f) => f(r)));
+        if (contar) return ok({ data: null, error: null, count: alvo.length } as never);
         if (modo === "update") { for (const r of alvo) Object.assign(r, dados); return ok({ data: alvo, error: null }); }
         return ok({ data: unico ? alvo[0] ?? null : alvo, error: null });
       },
@@ -180,5 +183,58 @@ describe("webhook do Asaas — assinatura mensal", () => {
     const r = await POST(req({ event: "ACCOUNT_STATUS_UPDATED" }));
     expect(r.status).toBe(200);
     expect(await r.json()).toMatchObject({ ignorado: true });
+  });
+});
+
+describe("webhook do Asaas — mensalidade no cartão", () => {
+  const SUB = "sub_123";
+  function mensalidade(ev: string, idEvento: string, status: string, pagamento = "pay_m1") {
+    // Sem externalReference de propósito: a conta tem de ser achada pela assinatura.
+    return { id: idEvento, event: ev, payment: { id: pagamento, customer: "cus_9", subscription: SUB, value: 19.9, status, invoiceUrl: "https://i/m1" } };
+  }
+
+  beforeEach(() => {
+    const fimDoTeste = new Date(Date.now() + 1 * DIA).toISOString();
+    db = {
+      restaurantes: [{ id: CONTA, acesso: "pendente", acesso_ate: fimDoTeste, asaas_assinatura_id: SUB, assinatura_status: "teste" }],
+      compras: [],
+      eventos_webhook: [],
+    };
+  });
+
+  it("cobrança criada pela assinatura entra como primeira, pendente, sem mexer no acesso", async () => {
+    const antes = conta().acesso_ate;
+    await POST(req(mensalidade("PAYMENT_CREATED", "m0", "PENDING")));
+    expect(db.compras).toHaveLength(1);
+    expect(db.compras[0]).toMatchObject({ restaurante_id: CONTA, tipo: "primeira", status: "PENDING", invoice_url: "https://i/m1" });
+    expect(conta().acesso_ate).toBe(antes);
+    expect(conta().assinatura_status).toBe("teste");
+  });
+
+  it("1ª mensalidade paga: soma 1 mês ao fim do teste e a assinatura fica ativa", async () => {
+    await POST(req(mensalidade("PAYMENT_CONFIRMED", "m1", "CONFIRMED")));
+    expect(diasDeValidade()).toBeGreaterThanOrEqual(29);
+    expect(diasDeValidade()).toBeLessThanOrEqual(32);
+    expect(conta().assinatura_status).toBe("ativa");
+    expect(db.compras[0].tipo).toBe("primeira");
+  });
+
+  it("mês seguinte vira renovação", async () => {
+    await POST(req(mensalidade("PAYMENT_CONFIRMED", "m1", "CONFIRMED")));
+    await POST(req(mensalidade("PAYMENT_CREATED", "m2", "PENDING", "pay_m2")));
+    expect(db.compras.find((c) => c.asaas_payment_id === "pay_m2")?.tipo).toBe("renovacao");
+  });
+
+  it("assinatura apagada no Asaas vira cancelada aqui, sem tirar o acesso já pago", async () => {
+    const antes = conta().acesso_ate;
+    const r = await POST(req({ id: "s1", event: "SUBSCRIPTION_DELETED", subscription: { id: SUB, deleted: true } }));
+    expect(r.status).toBe(200);
+    expect(conta().assinatura_status).toBe("cancelada");
+    expect(conta().acesso_ate).toBe(antes);
+  });
+
+  it("outros eventos de assinatura são ignorados", async () => {
+    await POST(req({ id: "s2", event: "SUBSCRIPTION_UPDATED", subscription: { id: SUB, status: "ACTIVE" } }));
+    expect(conta().assinatura_status).toBe("teste");
   });
 });

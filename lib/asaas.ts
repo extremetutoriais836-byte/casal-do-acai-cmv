@@ -88,6 +88,8 @@ export interface EventoAsaas {
   clienteId: string | null;
   /** O id da conta no app, se a cobrança nasceu aqui (externalReference). */
   restauranteId: string | null;
+  /** Assinatura recorrente que gerou a cobrança (sub_...), se houver. */
+  assinaturaId: string | null;
   status: string;
   valor: number;
   invoiceUrl: string | null;
@@ -119,10 +121,45 @@ export function interpretarEvento(corpo: unknown): EventoAsaas | null {
     pagamentoId: pg.id,
     clienteId: typeof pg.customer === "string" ? pg.customer : null,
     restauranteId: UUID.test(ref) ? ref.toLowerCase() : null,
+    assinaturaId: typeof pg.subscription === "string" && pg.subscription ? pg.subscription : null,
     status,
     valor: Number(pg.value) || 0,
     invoiceUrl: typeof pg.invoiceUrl === "string" ? pg.invoiceUrl : null,
     acao,
+  };
+}
+
+export interface EventoAssinatura {
+  eventId: string;
+  evento: string;
+  assinaturaId: string;
+  /** A assinatura deixou de existir no Asaas: não cobra mais nada. */
+  encerrada: boolean;
+}
+
+/**
+ * Eventos da ASSINATURA em si (não da cobrança). O que importa: ela ser
+ * apagada ou desativada no Asaas — inclusive pelo painel do Asaas, à mão.
+ */
+export function interpretarEventoAssinatura(corpo: unknown): EventoAssinatura | null {
+  if (typeof corpo !== "object" || corpo === null) return null;
+  const c = corpo as Record<string, unknown>;
+  const evento = typeof c.event === "string" ? c.event : null;
+  const sub = (typeof c.subscription === "object" && c.subscription !== null
+    ? c.subscription
+    : null) as Record<string, unknown> | null;
+  if (!evento || !evento.startsWith("SUBSCRIPTION_") || !sub || typeof sub.id !== "string") return null;
+  const encerrada =
+    evento === "SUBSCRIPTION_DELETED" ||
+    evento === "SUBSCRIPTION_INACTIVATED" ||
+    sub.deleted === true ||
+    sub.status === "INACTIVE" ||
+    sub.status === "EXPIRED";
+  return {
+    eventId: typeof c.id === "string" && c.id ? c.id : `${sub.id}:${evento}`,
+    evento,
+    assinaturaId: sub.id,
+    encerrada,
   };
 }
 
@@ -188,7 +225,12 @@ export interface ConfigAsaas {
   fetch?: typeof fetch;
 }
 
-async function chamar<T>(cfg: ConfigAsaas, metodo: "GET" | "POST", caminho: string, corpo?: unknown): Promise<T> {
+async function chamar<T>(
+  cfg: ConfigAsaas,
+  metodo: "GET" | "POST" | "DELETE",
+  caminho: string,
+  corpo?: unknown
+): Promise<T> {
   const f = cfg.fetch ?? fetch;
   const chave = limparChaveAsaas(cfg.apiKey);
   const ambiente = ambienteDaChave(chave) ?? normalizarAmbiente(cfg.ambiente);
@@ -299,12 +341,101 @@ export async function criarCobrancaAsaas(
   });
 }
 
+export interface CartaoParaAsaas {
+  nome: string;
+  numero: string;
+  /** "05" */
+  mes: string;
+  /** "2027" */
+  ano: string;
+  cvv: string;
+}
+
+export interface TitularParaAsaas {
+  nome: string;
+  email: string;
+  documento: string;
+  cep: string;
+  numeroEndereco: string;
+  telefone: string;
+}
+
+export interface AssinaturaCriada {
+  id: string;
+  status?: string;
+  nextDueDate?: string;
+  creditCard?: { creditCardNumber?: string; creditCardBrand?: string } | null;
+}
+
+/**
+ * Assinatura mensal no cartão. Com `proximaCobranca` no futuro, a primeira
+ * mensalidade só é cobrada nesse dia (o teste grátis); com a data de hoje,
+ * é cobrada na hora.
+ *
+ * O cartão vai direto daqui para o Asaas, em HTTPS, e não é guardado nem
+ * registrado em lugar nenhum do app — nem em log.
+ */
+export async function criarAssinaturaCartao(
+  cfg: ConfigAsaas,
+  dados: {
+    clienteId: string;
+    valor: number;
+    proximaCobranca: string;
+    descricao: string;
+    referencia: string;
+    cartao: CartaoParaAsaas;
+    titular: TitularParaAsaas;
+    ip: string;
+  }
+): Promise<AssinaturaCriada> {
+  return chamar(cfg, "POST", "/subscriptions", {
+    customer: dados.clienteId,
+    billingType: "CREDIT_CARD",
+    cycle: "MONTHLY",
+    value: dados.valor,
+    nextDueDate: dados.proximaCobranca,
+    description: dados.descricao,
+    externalReference: dados.referencia,
+    creditCard: {
+      holderName: dados.cartao.nome.trim(),
+      number: somenteDigitos(dados.cartao.numero),
+      expiryMonth: dados.cartao.mes,
+      expiryYear: dados.cartao.ano,
+      ccv: dados.cartao.cvv.trim(),
+    },
+    creditCardHolderInfo: {
+      name: dados.titular.nome.trim(),
+      email: dados.titular.email,
+      cpfCnpj: somenteDigitos(dados.titular.documento),
+      postalCode: somenteDigitos(dados.titular.cep),
+      addressNumber: dados.titular.numeroEndereco.trim(),
+      phone: somenteDigitos(dados.titular.telefone),
+      mobilePhone: somenteDigitos(dados.titular.telefone),
+    },
+    remoteIp: dados.ip,
+  });
+}
+
+/** Cancela a assinatura no Asaas. Já apagada (404) conta como cancelada. */
+export async function cancelarAssinaturaAsaas(cfg: ConfigAsaas, assinaturaId: string): Promise<void> {
+  try {
+    await chamar(cfg, "DELETE", `/subscriptions/${encodeURIComponent(assinaturaId)}`);
+  } catch (e) {
+    if (e instanceof ErroAsaas && e.status === 404) return;
+    throw e;
+  }
+}
+
 /** Mensagem para o lojista quando o Asaas recusa. */
 export function traduzErroAsaas(e: unknown): string {
   if (e instanceof ErroAsaas) {
     if (e.status === 401) return "O pagamento está mal configurado (chave do Asaas inválida). Avise o suporte.";
     const desc = e.erros.map((x) => x.description).filter(Boolean).join(" ");
     if (/cpf|cnpj/i.test(desc)) return "O Asaas recusou o CPF/CNPJ. Confira os números.";
+    if (/cart[aã]o|autoriza|recusad|negad|transa[cç][aã]o|saldo|limite/i.test(desc)) {
+      return `O cartão foi recusado${desc ? `: ${desc}` : "."} Confira os dados ou use outro cartão.`;
+    }
+    if (/cep|postal|endere[cç]o/i.test(desc)) return "O Asaas recusou o CEP ou o número do endereço. Confira.";
     return `O Asaas recusou a cobrança: ${desc || e.message}`;
   }
   return "Não foi possível falar com o Asaas agora. Tente de novo em instantes.";

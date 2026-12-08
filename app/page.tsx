@@ -24,6 +24,8 @@ import { BotaoFixo } from "@/components/venda/BotaoFixo";
 import { MATERIAIS } from "@/lib/materiais";
 import { brl } from "@/lib/format";
 import { COPO_EXEMPLO, TAXA_NO_PRECO } from "@/lib/exemploVenda";
+import { diasTesteDe } from "@/lib/acesso";
+import { diasGratis, regraRenovacao, resumoOferta } from "@/lib/oferta";
 
 /**
  * Página de venda — o que quem chega pelo link vê primeiro.
@@ -47,18 +49,20 @@ export const metadata: Metadata = {
 
 interface Oferta {
   ativa: boolean;
-  primeiroMes: number | null;
+  /** Mensalidade no cartão, com renovação automática. */
   renovacao: number | null;
+  /** Dias grátis antes da 1ª mensalidade. */
+  dias: number;
 }
 
 async function lerOferta(): Promise<Oferta> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  const vazia = { ativa: false, primeiroMes: null, renovacao: null };
+  const vazia: Oferta = { ativa: false, renovacao: null, dias: 7 };
   if (!url || !anon) return vazia;
   try {
     const r = await fetch(
-      `${url}/rest/v1/config_app?select=chave,valor&chave=in.(cobranca_ativa,preco_primeiro_mes,preco_renovacao)`,
+      `${url}/rest/v1/config_app?select=chave,valor&chave=in.(cobranca_ativa,preco_renovacao,dias_teste)`,
       { headers: { apikey: anon, Authorization: `Bearer ${anon}` }, next: { revalidate: 60 } }
     );
     if (!r.ok) return vazia;
@@ -70,8 +74,8 @@ async function lerOferta(): Promise<Oferta> {
     };
     return {
       ativa: m.get("cobranca_ativa") === true,
-      primeiroMes: num(m.get("preco_primeiro_mes")),
       renovacao: num(m.get("preco_renovacao")),
+      dias: diasTesteDe(m.get("dias_teste")),
     };
   } catch {
     return vazia;
@@ -133,12 +137,20 @@ const PERGUNTAS = [
     r: "Sim. Você escolhe entre entrega pelo iFood (cerca de 30 %) e motoboy próprio (cerca de 15,5 %), ou digita a taxa do seu contrato.",
   },
   {
-    p: "Como é a cobrança? Tem fidelidade?",
-    r: "O primeiro mês libera tudo. Depois, você renova por mês só se quiser — não há renovação automática nem fidelidade. Pix, boleto ou cartão.",
+    p: "Como funcionam os 7 dias grátis?",
+    r: "Você cria a conta e cadastra o cartão de crédito — hoje não é cobrado nada — e usa a calculadora completa por 7 dias. No fim do teste, a 1ª mensalidade é cobrada no cartão, e o app avisa antes.",
   },
   {
-    p: "Se eu não renovar, perco o que cadastrei?",
-    r: "Não. Seus copos, preços e gastos ficam salvos. Ao renovar, está tudo lá.",
+    p: "A assinatura renova sozinha?",
+    r: "Sim. Depois dos 7 dias grátis, a mensalidade é cobrada automaticamente todo mês no cartão cadastrado, até você cancelar. Em Minha assinatura você vê a data da próxima cobrança.",
+  },
+  {
+    p: "Posso cancelar quando quiser?",
+    r: "Sim, a qualquer momento, em Minha assinatura, com um clique — sem multa e sem fidelidade. Cancelando durante o teste, nada é cobrado. Depois, você usa até o fim do mês já pago e nada mais é cobrado.",
+  },
+  {
+    p: "Se eu cancelar, perco o que cadastrei?",
+    r: "Não. Seus copos, preços e gastos ficam salvos. Se assinar de novo, está tudo lá.",
   },
   {
     p: "Funciona no celular?",
@@ -146,7 +158,7 @@ const PERGUNTAS = [
   },
   {
     p: "Como recebo os bônus?",
-    r: "Na aba Seus bônus, dentro do app. Cada material é um PDF para baixar e consultar quando quiser.",
+    r: "Na aba Seus bônus, dentro do app, liberados no 1º pagamento. Cada material é um PDF para baixar e consultar quando quiser.",
   },
 ];
 
@@ -157,9 +169,10 @@ function emCopos(preco: number): number {
 
 export default async function PaginaDeVenda() {
   const oferta = await lerOferta();
-  const comPreco = oferta.ativa && oferta.primeiroMes !== null;
-  const cta = comPreco ? "Assinar agora" : "Começar agora";
-  const ctaFixo = comPreco ? `Assinar por ${brl(oferta.primeiroMes)}` : "Começar agora";
+  const comPreco = oferta.ativa && oferta.renovacao !== null;
+  const comTeste = comPreco && oferta.dias > 0;
+  const cta = comTeste ? `Testar ${diasGratis(oferta.dias)}` : comPreco ? "Assinar agora" : "Começar agora";
+  const ctaFixo = cta;
 
   return (
     <div className="min-h-screen bg-surface pb-24 md:pb-0">
@@ -199,17 +212,19 @@ export default async function PaginaDeVenda() {
                 </Link>
                 {comPreco && (
                   <span className="text-sm text-white/80">
-                    {brl(oferta.primeiroMes)} o primeiro mês
-                    {oferta.renovacao !== null && <> · depois {brl(oferta.renovacao)}/mês</>}
+                    {resumoOferta(oferta.dias, oferta.renovacao)}
+                    <span className="block text-xs text-white/60">
+                      Renovação automática · cancele quando quiser
+                    </span>
                   </span>
                 )}
               </div>
               {comPreco && (
                 <div className="mt-8 max-w-md rounded-2xl bg-white/[0.04] p-4 ring-1 ring-white/10">
                   <p className="mb-3 text-center text-[11px] font-semibold uppercase tracking-wide text-white/60">
-                    Como assinar
+                    Como começar
                   </p>
-                  <PassosAssinatura atual={0} escuro />
+                  <PassosAssinatura atual={0} escuro dias={oferta.dias} />
                 </div>
               )}
             </Revelar>
@@ -420,20 +435,23 @@ export default async function PaginaDeVenda() {
             {comPreco ? (
               <>
                 <p className="text-sm text-white/70">Assinatura</p>
-                <p className="mt-1">
-                  <span className="text-4xl font-extrabold text-brand-light">{brl(oferta.primeiroMes)}</span>
-                  <span className="ml-2 text-sm text-white/70">o primeiro mês</span>
-                </p>
-                <p className="mt-1 text-xs text-white/60">
-                  Menos que {emCopos(oferta.primeiroMes!)} copos de açaí de 300 ml.
-                </p>
-                {oferta.renovacao !== null && (
-                  <p className="mt-3 text-sm text-white/85">
-                    Depois, <strong>{brl(oferta.renovacao)}/mês</strong> — menos que{" "}
-                    {emCopos(oferta.renovacao) === 1 ? "1 copo" : `${emCopos(oferta.renovacao)} copos`} por
-                    mês. Renova só se quiser.
+                {comTeste ? (
+                  <p className="mt-1">
+                    <span className="text-4xl font-extrabold text-brand-light">{diasGratis(oferta.dias)}</span>
                   </p>
-                )}
+                ) : null}
+                <p className={comTeste ? "mt-2 text-sm text-white/85" : "mt-1"}>
+                  {comTeste ? "Depois, " : ""}
+                  <strong className={comTeste ? "" : "text-4xl font-extrabold text-brand-light"}>
+                    {brl(oferta.renovacao)}/mês
+                  </strong>{" "}
+                  — menos que{" "}
+                  {emCopos(oferta.renovacao!) === 1 ? "1 copo" : `${emCopos(oferta.renovacao!)} copos`} de açaí
+                  de 300 ml por mês.
+                </p>
+                <p className="mt-3 rounded-lg bg-white/[0.06] px-3 py-2 text-xs leading-relaxed text-white/80 ring-1 ring-white/10">
+                  {regraRenovacao(oferta.dias, oferta.renovacao)}
+                </p>
               </>
             ) : (
               <p className="text-xl font-extrabold">Comece agora.</p>
@@ -442,8 +460,8 @@ export default async function PaginaDeVenda() {
               {[
                 "Calculadora completa, no celular e no computador",
                 "Cardápio padrão de açaiteria pronto para usar",
-                "Guia do iFood + 4 e-books do Casal do Açaí",
-                comPreco ? "Pix, boleto ou cartão · sem fidelidade" : "Seus dados ficam salvos",
+                comTeste ? "Guia do iFood + 4 e-books do Casal do Açaí (no 1º pagamento)" : "Guia do iFood + 4 e-books do Casal do Açaí",
+                comPreco ? "Cartão de crédito · cancele quando quiser, sem multa" : "Seus dados ficam salvos",
               ].map((t) => (
                 <li key={t} className="flex items-center gap-2">
                   <Check size={15} className="shrink-0 text-brand-light" /> {t}
@@ -452,7 +470,7 @@ export default async function PaginaDeVenda() {
             </ul>
             {comPreco && (
               <div className="mt-6 border-t border-white/10 pt-5">
-                <PassosAssinatura atual={0} escuro />
+                <PassosAssinatura atual={0} escuro dias={oferta.dias} />
               </div>
             )}
             <Link
@@ -461,6 +479,11 @@ export default async function PaginaDeVenda() {
             >
               {cta} <ArrowRight size={18} />
             </Link>
+            {comTeste && (
+              <p className="mt-2 text-center text-xs text-white/70">
+                Hoje: R$ 0,00 · renovação automática depois do teste · cancele quando quiser
+              </p>
+            )}
             <p className="mt-3 text-center text-xs text-white/60">
               Já é assinante?{" "}
               <Link href="/login" className="font-semibold text-brand-light hover:text-white">
@@ -507,6 +530,11 @@ export default async function PaginaDeVenda() {
           >
             {cta} <ArrowRight size={18} />
           </Link>
+          {comPreco && (
+            <p className="mx-auto mt-3 max-w-md text-xs text-white/70">
+              {regraRenovacao(oferta.dias, oferta.renovacao)}
+            </p>
+          )}
         </Revelar>
       </section>
 
