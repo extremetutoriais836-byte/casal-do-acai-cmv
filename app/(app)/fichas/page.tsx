@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, ClipboardList, Plus, Trash2, X } from "lucide-react";
+import { ArrowRight, Check, ClipboardList, Pencil, Plus, Trash2, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useApp } from "@/components/AppContext";
 import { traduzErroBanco } from "@/lib/erros";
@@ -211,6 +211,21 @@ export default function FichasPage() {
     return ok;
   }
 
+  /** Troca só o nome: ingredientes, preço e o vínculo com o cardápio padrão ficam. */
+  async function renomearCopo(id: string, nome: string): Promise<string | null> {
+    const limpo = nome.trim().replace(/\s+/g, " ");
+    if (!limpo) return "Digite um nome para o copo.";
+    if (limpo.length > 60) return "Nome muito longo (até 60 letras).";
+    const repetido = dados?.fichas.some(
+      (f) => f.id !== id && f.nome_prato.trim().toLowerCase() === limpo.toLowerCase()
+    );
+    if (repetido) return "Já existe um copo com esse nome.";
+    const ok = await comErro("renomear o copo", () =>
+      supabase.from("fichas_tecnicas").update({ nome_prato: limpo }).eq("id", id).then((r) => r)
+    );
+    return ok ? null : "Não foi possível renomear agora. Tente de novo.";
+  }
+
   async function confirmarExcluir() {
     if (!excluir) return;
     const alvo = excluir;
@@ -293,8 +308,14 @@ export default function FichasPage() {
           ) : (
             resultado && (
               <div className="space-y-4">
+                <NomeDoCopo
+                  key={selecionada.id}
+                  nome={selecionada.nome_prato}
+                  onSalvar={(nome) => renomearCopo(selecionada.id, nome)}
+                />
+
                 {/* ---------- O QUE SEMPRE VAI ---------- */}
-                <Card>
+                <Card tour="copo-sempre-vai">
                   <h2 className="mb-1 text-xs font-bold uppercase tracking-wide text-brand">
                     O que sempre vai
                   </h2>
@@ -797,5 +818,100 @@ function FormNovoCopo({
         </div>
       </form>
     </Card>
+  );
+}
+
+/* ------------------------------------------------------------------ *
+ *  Nome do copo, com "Renomear" no lugar
+ * ------------------------------------------------------------------ */
+
+function NomeDoCopo({
+  nome,
+  onSalvar,
+}: {
+  nome: string;
+  /** Devolve a mensagem de erro, ou null se salvou. */
+  onSalvar: (nome: string) => Promise<string | null>;
+}) {
+  const [editando, setEditando] = useState(false);
+  const [valor, setValor] = useState(nome);
+  const [salvando, setSalvando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+
+  async function salvar(e: React.FormEvent) {
+    e.preventDefault();
+    if (valor.trim() === nome.trim()) {
+      setEditando(false);
+      return;
+    }
+    setSalvando(true);
+    const problema = await onSalvar(valor);
+    setSalvando(false);
+    if (problema) setErro(problema);
+    else setEditando(false);
+  }
+
+  if (!editando) {
+    return (
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="min-w-0 truncate text-lg font-extrabold text-brand-deep" title={nome}>
+          {nome}
+        </h2>
+        <button
+          onClick={() => {
+            setValor(nome);
+            setErro(null);
+            setEditando(true);
+          }}
+          className="flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold text-brand ring-1 ring-line hover:bg-brand/5"
+        >
+          <Pencil size={14} /> Renomear
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <form onSubmit={salvar} className="rounded-2xl border border-profit bg-card p-4 ring-1 ring-profit/30">
+      <label htmlFor="nome-copo" className="text-xs font-semibold text-ink">
+        Novo nome do copo
+      </label>
+      <div className="mt-1.5 flex gap-2">
+        <input
+          id="nome-copo"
+          autoFocus
+          value={valor}
+          maxLength={60}
+          onChange={(e) => {
+            setValor(e.target.value);
+            setErro(null);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") setEditando(false);
+          }}
+          placeholder="Ex.: Açaí 300 ml tradicional"
+          className="min-w-0 flex-1 rounded-lg border border-line bg-surface px-3 py-2.5 text-sm text-ink outline-none focus:border-brand focus:ring-2 focus:ring-brand/20"
+        />
+        <button
+          type="submit"
+          disabled={salvando}
+          className="flex shrink-0 items-center gap-1 rounded-lg bg-brand px-3 py-2 text-sm font-semibold text-white hover:bg-brand-vivid disabled:opacity-60"
+        >
+          <Check size={15} /> {salvando ? "Salvando..." : "Salvar"}
+        </button>
+        <button
+          type="button"
+          onClick={() => setEditando(false)}
+          aria-label="Cancelar"
+          className="shrink-0 rounded-lg px-2 text-muted hover:bg-line/60"
+        >
+          <X size={16} />
+        </button>
+      </div>
+      {erro && <p className="mt-2 text-xs font-medium text-loss">{erro}</p>}
+      <p className="mt-2 text-[11px] text-muted">
+        Só o nome muda: ingredientes, adicionais e preços do copo continuam iguais.
+      </p>
+    </form>
   );
 }

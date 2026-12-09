@@ -383,10 +383,11 @@ export default function AdminPage() {
         </p>
 
         <div className="mt-4">
-          <p className="mb-2 text-sm font-semibold text-brand-deep">Vídeos do tutorial</p>
+          <p className="mb-2 text-sm font-semibold text-brand-deep">Vídeos do tour guiado</p>
           <p className="mb-3 text-xs text-muted">
             Cole o ID do vídeo do YouTube (ex.: em <code>youtu.be/AbCdEf123</code>, o ID é{" "}
-            <code>AbCdEf123</code>). Vazio = mostra a animação.
+            <code>AbCdEf123</code>). Com vídeo, o passo do tour ganha o link “Ver em vídeo”; vazio, não
+            aparece nada.
           </p>
           <div className="grid gap-3 sm:grid-cols-2">
             {videoKeys.map((k) => (

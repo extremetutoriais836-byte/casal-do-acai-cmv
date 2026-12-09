@@ -12,7 +12,7 @@ export function PageTitulo({
   etapa?: string;
 }) {
   return (
-    <div className="mb-6">
+    <div data-tour="titulo-pagina" className="mb-6">
       {etapa && (
         <p className="text-xs font-semibold uppercase tracking-wide text-brand">{etapa}</p>
       )}
@@ -25,12 +25,17 @@ export function PageTitulo({
 export function Card({
   children,
   className = "",
+  tour,
 }: {
   children: React.ReactNode;
   className?: string;
+  /** Alvo do tour guiado (data-tour). */
+  tour?: string;
 }) {
   return (
-    <div className={`rounded-2xl border border-line bg-card p-5 ${className}`}>{children}</div>
+    <div data-tour={tour} className={`rounded-2xl border border-line bg-card p-5 ${className}`}>
+      {children}
+    </div>
   );
 }
 
