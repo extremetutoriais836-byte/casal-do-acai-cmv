@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Image from "next/image";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -184,7 +185,22 @@ export default async function PaginaDeVenda() {
         />
         <div className="relative mx-auto max-w-5xl">
           <div className="flex items-center justify-between gap-4">
-            <Logo variant="dark" size={34} />
+            <div className="flex min-w-0 items-center gap-3">
+              <Logo variant="dark" size={34} />
+              {/* Parceiro: discreto, ao lado da marca. */}
+              <span className="flex shrink-0 items-center gap-2 border-l border-white/15 pl-3">
+                <span className="hidden text-[10px] font-semibold uppercase leading-tight tracking-wide text-white/50 sm:block">
+                  Parceiro
+                </span>
+                <Image
+                  src="/casal-do-acai.png"
+                  alt="Casal do Açaí, parceiro"
+                  width={40}
+                  height={36}
+                  className="h-9 w-auto"
+                />
+              </span>
+            </div>
             <Link href="/login" className="text-sm font-semibold text-brand-light hover:text-white">
               Entrar
             </Link>
