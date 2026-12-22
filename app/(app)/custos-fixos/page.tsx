@@ -7,7 +7,15 @@ import { supabase } from "@/lib/supabase";
 import { useApp } from "@/components/AppContext";
 import { traduzErroBanco } from "@/lib/erros";
 import { brl, parseDecimalBR } from "@/lib/format";
-import { TAXA_PROPRIA, type ModeloEntrega } from "@/lib/calculo";
+import { taxaEntrega, type ModeloEntrega } from "@/lib/calculo";
+import { paraLojaCalc } from "@/lib/restaurante";
+import {
+  PLATAFORMAS,
+  plataformaPorId,
+  textoTaxa,
+  type PlataformaId,
+  type TaxasPlataformas,
+} from "@/lib/plataformas";
 import { PageTitulo, Card, Rotulo, Input, Botao, Dica } from "@/components/ui";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 
@@ -35,7 +43,7 @@ interface Custo {
 }
 
 export default function CustosFixosPage() {
-  const { restaurante, recarregarRestaurante, recarregarContadores } = useApp();
+  const { restaurante, recarregarRestaurante, recarregarContadores, config } = useApp();
 
   const [custos, setCustos] = useState<Custo[]>([]);
   const [carregando, setCarregando] = useState(true);
@@ -145,24 +153,26 @@ export default function CustosFixosPage() {
         {/* ============ 1. Como você entrega ============ */}
         <Card tour="loja-entrega">
           <h2 className="flex items-center text-sm font-bold text-ink">
-            Como você entrega no iFood?
+            Em qual app você vende?
             <Dica>
-              O que o iFood fica de cada venda. 30 % é o padrão quando a entrega é deles;
-              se o seu contrato é diferente, digite a sua taxa.
+              Quanto o app fica de cada venda: a comissão mais a taxa do pagamento feito pelo
+              app. Os números são de referência; se o seu contrato for diferente, digite a sua
+              taxa.
             </Dica>
           </h2>
+          <p className="mt-1 text-xs text-muted">
+            Vende em mais de um? Escolha o que mais vende — o preço sugerido é para ele.
+          </p>
 
           <SeletorEntrega
-            key={`${restaurante.modelo_entrega}-${restaurante.taxa_plataforma}`}
+            key={`${restaurante.plataforma}-${restaurante.modelo_entrega}-${restaurante.taxa_entrega}`}
+            plataforma={restaurante.plataforma}
             modelo={restaurante.modelo_entrega}
-            taxaPlataforma={restaurante.taxa_plataforma}
+            taxaEntrega={restaurante.taxa_entrega}
+            taxaAtual={taxaEntrega(paraLojaCalc(restaurante, 0))}
+            taxas={config.taxasPlataformas}
             ocupado={salvando === "entrega"}
-            onSalvar={(modelo, taxa) =>
-              gravarRestaurante(
-                { modelo_entrega: modelo, taxa_plataforma: taxa },
-                "entrega"
-              )
-            }
+            onSalvar={(campos) => gravarRestaurante(campos, "entrega")}
           />
         </Card>
 
@@ -285,78 +295,128 @@ function Cabecalho() {
 }
 
 /* ================================================================== *
- *  1. Entrega: dois cards de escolha + taxa do contrato
+ *  1. App de delivery: o app, o plano e a taxa do contrato
  * ================================================================== */
 
 function SeletorEntrega({
+  plataforma,
   modelo,
-  taxaPlataforma,
+  taxaEntrega: taxaGravada,
+  taxaAtual,
+  taxas,
   ocupado,
   onSalvar,
 }: {
+  plataforma: PlataformaId | null;
   modelo: ModeloEntrega;
-  taxaPlataforma: number;
+  taxaEntrega: number | null;
+  /** A taxa que a conta usa hoje (inclusive a regra antiga). */
+  taxaAtual: number;
+  taxas: TaxasPlataformas;
   ocupado: boolean;
-  onSalvar: (modelo: ModeloEntrega, taxa: number) => Promise<boolean>;
+  onSalvar: (campos: Record<string, unknown>) => Promise<boolean>;
 }) {
   // Inicializadores preguiçosos + `key` no pai: ao recarregar o
   // restaurante o componente remonta com o valor novo, sem efeito algum.
+  const [app, setApp] = useState<PlataformaId | null>(() => plataforma);
   const [escolha, setEscolha] = useState<ModeloEntrega>(() => modelo);
-  const [digitarTaxa, setDigitarTaxa] = useState(false);
-  const [taxa, setTaxa] = useState(() => String(taxaPlataforma).replace(".", ","));
+  const [taxa, setTaxa] = useState(() =>
+    taxaGravada !== null ? String(taxaGravada).replace(".", ",") : ""
+  );
+  const [aviso, setAviso] = useState<string | null>(null);
 
-  async function escolher(m: ModeloEntrega) {
+  async function aplicar(id: PlataformaId, m: ModeloEntrega) {
+    setApp(id);
     setEscolha(m);
-    await onSalvar(m, parseDecimalBR(taxa) || taxaPlataforma);
+    setAviso(null);
+    const ref = taxas[id][m];
+    setTaxa(ref !== null ? String(ref).replace(".", ",") : "");
+    await onSalvar({ plataforma: id, modelo_entrega: m, taxa_entrega: ref });
   }
 
   async function salvarTaxa() {
+    if (!app) return;
     const t = parseDecimalBR(taxa);
-    if (Number.isNaN(t) || t < 0 || t > 50) {
-      setTaxa(String(taxaPlataforma).replace(".", ","));
+    if (taxa.trim() === "") return;
+    if (Number.isNaN(t) || t < 0 || t > 60) {
+      setAviso("Digite uma taxa entre 0 e 60 %.");
       return;
     }
-    await onSalvar(escolha, t);
+    setAviso(null);
+    await onSalvar({ plataforma: app, modelo_entrega: escolha, taxa_entrega: t });
   }
+
+  const info = app ? plataformaPorId(app) : null;
+  const plano = info?.planos.find((p) => p.modelo === escolha) ?? null;
+  // "Não divulgada": o app escolhido não tem taxa de referência neste plano
+  // e o lojista ainda não digitou a dele.
+  const semTaxa = app !== null && taxas[app][escolha] === null && taxaGravada === null;
 
   return (
     <div className="mt-3">
-      <div className="grid gap-3 sm:grid-cols-2">
-        <CardEscolha
-          ativo={escolha === "plataforma"}
-          icone={<Smartphone size={18} />}
-          titulo="Entrega pelo iFood"
-          detalhe={`o app cobra cerca de ${String(taxaPlataforma).replace(".", ",")} % por pedido`}
-          onClick={() => void escolher("plataforma")}
-          ocupado={ocupado}
-        />
-        <CardEscolha
-          ativo={escolha === "propria"}
-          icone={<Bike size={18} />}
-          titulo="Entrega própria (motoboy)"
-          detalhe={`cerca de ${String(TAXA_PROPRIA).replace(".", ",")} %`}
-          onClick={() => void escolher("propria")}
-          ocupado={ocupado}
-        />
+      {/* O app */}
+      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="App de delivery">
+        {PLATAFORMAS.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            role="radio"
+            aria-checked={app === p.id}
+            disabled={ocupado}
+            onClick={() => void aplicar(p.id, escolha)}
+            className={`rounded-full px-4 py-2 text-sm font-bold transition-colors disabled:opacity-60 ${
+              app === p.id
+                ? "bg-brand text-white"
+                : "bg-card text-ink ring-1 ring-line hover:ring-brand/40"
+            }`}
+          >
+            {p.nome}
+          </button>
+        ))}
       </div>
 
-      {escolha === "plataforma" && (
-        <div className="mt-3">
-          {!digitarTaxa ? (
-            <button
-              onClick={() => setDigitarTaxa(true)}
-              className="text-xs font-medium text-brand underline hover:text-brand-vivid"
-            >
-              Sei a taxa do meu contrato — quero digitar
-            </button>
-          ) : (
-            <label className="flex items-end gap-2">
-              <span className="flex-1">
-                <Rotulo ajuda="Entre 0 e 50">Taxa do meu contrato (%)</Rotulo>
+      {!app && (
+        <p className="mt-3 rounded-lg bg-surface px-3 py-2 text-xs text-muted ring-1 ring-line">
+          Hoje a conta usa {textoTaxa(taxaAtual)} de taxa. Escolha o seu app e o plano para usar a
+          taxa dele.
+        </p>
+      )}
+
+      {/* O plano */}
+      {info && (
+        <>
+          <p className="mb-2 mt-4 text-xs font-semibold text-ink">Qual é o seu plano?</p>
+          <div className="grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label={`Plano no ${info.nome}`}>
+            {info.planos.map((p) => {
+              const ref = taxas[info.id][p.modelo];
+              return (
+                <CardEscolha
+                  key={p.modelo}
+                  ativo={escolha === p.modelo}
+                  icone={p.modelo === "propria" ? <Bike size={18} /> : <Smartphone size={18} />}
+                  titulo={p.nome}
+                  detalhe={`${p.quemEntrega} · ${ref !== null ? `cerca de ${textoTaxa(ref)}` : "você digita a taxa"}`}
+                  onClick={() => void aplicar(info.id, p.modelo)}
+                  ocupado={ocupado}
+                />
+              );
+            })}
+          </div>
+
+          {/* A taxa usada na conta */}
+          <div
+            className={`mt-4 rounded-xl p-3 ring-1 ${
+              semTaxa ? "bg-warn-soft ring-warn/30" : "bg-surface ring-line"
+            }`}
+          >
+            <label className="flex flex-wrap items-end gap-3">
+              <span>
+                <Rotulo ajuda="Entre 0 e 60">Taxa usada na conta (%)</Rotulo>
                 <Input
                   inputMode="decimal"
                   className="w-28"
                   value={taxa}
+                  placeholder={semTaxa ? "digite" : undefined}
                   onChange={(e) => setTaxa(e.target.value)}
                   onBlur={() => void salvarTaxa()}
                   onKeyDown={(e) => {
@@ -364,9 +424,23 @@ function SeletorEntrega({
                   }}
                 />
               </span>
+              {plano && !semTaxa && <span className="pb-2 text-xs text-muted">{plano.composicao}</span>}
             </label>
-          )}
-        </div>
+            {semTaxa && (
+              <p className="mt-2 text-xs font-medium text-ink">
+                {info.nome} não divulga a comissão. Digite a do seu contrato somada aos 3,2 % do
+                pagamento pelo app. Até lá, a conta usa {textoTaxa(taxaAtual)}.
+              </p>
+            )}
+            {!semTaxa && (
+              <p className="mt-2 text-[11px] text-muted">
+                Número de referência. Se o seu contrato for diferente, troque aqui.
+              </p>
+            )}
+            {plano?.aviso && <p className="mt-1 text-[11px] text-muted">{plano.aviso}</p>}
+            {aviso && <p className="mt-1 text-xs font-medium text-loss">{aviso}</p>}
+          </div>
+        </>
       )}
     </div>
   );

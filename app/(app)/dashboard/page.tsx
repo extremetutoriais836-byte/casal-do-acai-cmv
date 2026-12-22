@@ -1,5 +1,6 @@
 "use client";
 
+import { nomePlataforma } from "@/lib/plataformas";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -41,6 +42,7 @@ const DESCONTO_PADRAO = 15;
 
 export default function DashboardPage() {
   const { restaurante, contadores, carregando: carregandoApp, recarregarRestaurante, tutorialAberto } = useApp();
+  const app = nomePlataforma(restaurante?.plataforma);
   const router = useRouter();
 
   const [dados, setDados] = useState<DadosCardapio | null>(null);
@@ -157,7 +159,7 @@ export default function DashboardPage() {
   if (carregando) {
     return (
       <>
-        <Cabecalho />
+        <Cabecalho app={app} />
         <div className="flex h-32 items-center justify-center text-muted">Carregando…</div>
       </>
     );
@@ -168,7 +170,7 @@ export default function DashboardPage() {
   if (resultados.length === 0) {
     return (
       <>
-        <Cabecalho />
+        <Cabecalho app={app} />
         {erro && <Erro msg={erro} />}
         <Vazio>
           Ainda não há copo montado para calcular.{" "}
@@ -185,7 +187,7 @@ export default function DashboardPage() {
 
   return (
     <>
-      <Cabecalho />
+      <Cabecalho app={app} />
       {erro && <Erro msg={erro} />}
 
       <div className="space-y-4">
@@ -218,7 +220,7 @@ export default function DashboardPage() {
                 {principal.nome}
               </p>
               <p className="mt-1 text-3xl font-extrabold leading-tight sm:text-4xl">
-                Coloque a {brl(principal.precoSugerido)} no iFood.
+                Coloque a {brl(principal.precoSugerido)} no {app}.
               </p>
               <p className="mt-3 text-sm leading-relaxed text-white/85">
                 Depois da taxa do app, do custo do copo
@@ -353,7 +355,7 @@ export default function DashboardPage() {
         {/* ============ 5. Simulador de desconto ============ */}
         {principal && (
           <Card>
-            <h2 className="text-sm font-bold text-ink">E se eu der desconto no iFood?</h2>
+            <h2 className="text-sm font-bold text-ink">E se eu der desconto no {app}?</h2>
             <SimuladorDesconto
               r={principal}
               desconto={desconto}
@@ -368,6 +370,7 @@ export default function DashboardPage() {
           nomeLoja={restaurante.nome_loja || restaurante.nome}
           metaLucro={restaurante.meta_lucro}
           taxa={principal?.taxa ?? 0}
+          app={app}
         />
 
         {/* ============ 7. Aviso de preço de exemplo ============ */}
@@ -388,11 +391,11 @@ export default function DashboardPage() {
   );
 }
 
-function Cabecalho() {
+function Cabecalho({ app = "iFood" }: { app?: string }) {
   return (
     <PageTitulo
       etapa="Etapa 4 de 4"
-      titulo="Seu preço no iFood"
+      titulo={`Seu preço no ${app}`}
       subtitulo="O número para digitar no cardápio, já descontada a taxa do app."
     />
   );
@@ -509,7 +512,7 @@ function SimuladorDesconto({
           step={5}
           value={desconto}
           onChange={(e) => onDesconto(Number(e.target.value))}
-          aria-label="Desconto no iFood, em porcentagem"
+          aria-label="Desconto no app, em porcentagem"
           className="h-2 flex-1 cursor-pointer appearance-none rounded-full bg-line accent-brand"
         />
         <span className="w-12 shrink-0 text-right text-sm font-bold text-brand-deep">

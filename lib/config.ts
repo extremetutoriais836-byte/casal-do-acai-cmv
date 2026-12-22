@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { FaixaCmv } from "./calculo";
 import { diasTesteDe } from "./acesso";
+import { mesclarTaxas, TAXAS_PLATAFORMAS_PADRAO, type TaxasPlataformas } from "./plataformas";
 
 /** Espelho tipado da tabela config_app (chave-valor). */
 
@@ -32,6 +33,8 @@ export interface ConfigApp {
   precoRenovacao: number | null;
   /** Dias grátis antes da 1ª mensalidade. */
   diasTeste: number;
+  /** Taxa de referência por app de delivery e plano (null = não divulgada). */
+  taxasPlataformas: TaxasPlataformas;
 }
 
 export const CONFIG_PADRAO: ConfigApp = {
@@ -56,6 +59,7 @@ export const CONFIG_PADRAO: ConfigApp = {
   precoPrimeiroMes: null,
   precoRenovacao: null,
   diasTeste: 7,
+  taxasPlataformas: TAXAS_PLATAFORMAS_PADRAO,
 };
 
 /**
@@ -84,6 +88,7 @@ export async function getConfigApp(client: SupabaseClient): Promise<ConfigApp> {
       precoPrimeiroMes: parseNumeroJsonb(map.get("preco_primeiro_mes")),
       precoRenovacao: parseNumeroJsonb(map.get("preco_renovacao")),
       diasTeste: diasTesteDe(map.get("dias_teste")),
+      taxasPlataformas: mesclarTaxas(map.get("taxas_plataformas")),
     };
   } catch {
     return CONFIG_PADRAO;

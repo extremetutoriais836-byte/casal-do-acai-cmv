@@ -86,7 +86,7 @@ export function LiberarAcesso() {
                 {comTeste ? `Comece seus ${diasGratis(config.diasTeste)}` : "Assine a calculadora"}
               </h1>
               <p className="mt-2 text-sm leading-relaxed text-white/80">
-                Descubra quanto custa cada copo e por quanto vender no iFood.
+                Descubra quanto custa cada copo e por quanto vender no iFood, na 99Food ou na Keeta.
               </p>
             </>
           ) : (
@@ -123,7 +123,7 @@ export function LiberarAcesso() {
               <Calculator size={18} className="mt-0.5 shrink-0 text-brand" />
               <span>
                 <strong>Calculadora de CMV completa</strong> — o preço de cada copo pronto para digitar
-                no iFood, com a taxa do app e os seus gastos fixos na conta.
+                no app de delivery, com a taxa dele e os seus gastos fixos na conta.
               </span>
             </li>
             <li className="flex gap-3">

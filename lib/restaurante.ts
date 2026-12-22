@@ -1,6 +1,7 @@
 "use client";
 
 import type { User } from "@supabase/supabase-js";
+import { ehPlataforma, type PlataformaId } from "./plataformas";
 import { supabase } from "./supabase";
 import {
   FOLGA_PADRAO_PCT,
@@ -38,6 +39,10 @@ export interface Restaurante {
   acesso: "liberado" | "pendente";
   /** Assinatura paga até esta data (ISO). */
   acesso_ate: string | null;
+  /** App de delivery escolhido em Minha loja; null = iFood (regra antiga). */
+  plataforma: PlataformaId | null;
+  /** Taxa total do app escolhido, em %; null = regra antiga. */
+  taxa_entrega: number | null;
   /** Mensalidade no cartão: 'teste' | 'ativa' | 'cancelada'; null = nunca assinou no cartão. */
   assinatura_status: "teste" | "ativa" | "cancelada" | null;
   /** Fim dos dias grátis (ISO), para quem usou o teste. */
@@ -101,7 +106,7 @@ export async function getRestaurante(id: string): Promise<Restaurante> {
       "id, nome, nome_loja, email, telefone, faturamento_estimado, onboarding_ok, " +
         "modelo_entrega, taxa_plataforma, meta_lucro, bloqueado, " +
         "folga_pct, copos_mes, meta_mensal, copo_principal, acesso, acesso_ate, " +
-        "assinatura_status, teste_ate, cartao_final, cartao_bandeira"
+        "assinatura_status, teste_ate, cartao_final, cartao_bandeira, plataforma, taxa_entrega"
     )
     .eq("id", id)
     .single();
@@ -130,6 +135,8 @@ export async function getRestaurante(id: string): Promise<Restaurante> {
     teste_ate: r.teste_ate ?? null,
     cartao_final: r.cartao_final ?? null,
     cartao_bandeira: r.cartao_bandeira ?? null,
+    plataforma: ehPlataforma(r.plataforma) ? r.plataforma : null,
+    taxa_entrega: r.taxa_entrega != null && Number.isFinite(Number(r.taxa_entrega)) ? Number(r.taxa_entrega) : null,
   };
 }
 
@@ -141,6 +148,7 @@ export function paraLojaCalc(r: Restaurante, gastoFixoMes: number): LojaCalc {
   return {
     modeloEntrega: r.modelo_entrega,
     taxaPlataforma: r.taxa_plataforma,
+    taxaApp: r.taxa_entrega,
     metaLucro: r.meta_lucro,
     folgaPct: r.folga_pct,
     gastoFixoMes,

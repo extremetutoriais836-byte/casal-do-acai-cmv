@@ -43,7 +43,7 @@ export const NAV_ITENS: NavItem[] = [
   },
   {
     href: "/dashboard",
-    label: "Seu preço no iFood",
+    label: "Seu preço no app",
     descricao: "O número pra digitar",
     icon: TrendingUp,
     etapa: 4,

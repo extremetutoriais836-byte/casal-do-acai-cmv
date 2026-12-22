@@ -71,22 +71,22 @@ export const PASSOS_TOUR: PassoTour[] = [
     alvos: [{ id: "loja-entrega" }],
     etiqueta: "Passo 3 de 4",
     titulo: "Conte como é a sua loja",
-    texto: "Três perguntas: como você entrega, quanto gasta no mês e quantos copos vende. É isso que põe o aluguel no preço.",
+    texto: "Três perguntas: em qual app você vende (iFood, 99Food ou Keeta) e o plano, quanto gasta no mês e quantos copos vende.",
     video: "passo_3",
   },
   {
     rota: "/dashboard",
     alvos: [
       { id: "preco-ifood" },
-      { id: "meta-copo", texto: "Diga quanto quer ganhar por copo. Com os passos 1 a 3 feitos, aqui embaixo aparece o preço para o iFood." },
+      { id: "meta-copo", texto: "Diga quanto quer ganhar por copo. Com os passos 1 a 3 feitos, aqui embaixo aparece o preço para o app." },
       {
         id: "titulo-pagina",
-        texto: "Aqui aparece o preço para digitar no iFood — já com a taxa e o seu lucro — assim que os passos 1 a 3 estiverem feitos.",
+        texto: "Aqui aparece o preço para digitar no app — já com a taxa e o seu lucro — assim que os passos 1 a 3 estiverem feitos.",
       },
     ],
     etiqueta: "Passo 4 de 4",
-    titulo: "Seu preço no iFood",
-    texto: "Este é o número para digitar no cardápio do iFood — já com a taxa do app e o seu lucro.",
+    titulo: "Seu preço no app",
+    texto: "Este é o número para digitar no cardápio do app (iFood, 99Food ou Keeta) — já com a taxa dele e o seu lucro.",
     video: "passo_4",
   },
   {

@@ -115,6 +115,11 @@ export interface FichaCalc {
 export interface LojaCalc {
   modeloEntrega: ModeloEntrega;
   taxaPlataforma: number;
+  /**
+   * Taxa total do app escolhido em "Minha loja" (iFood, 99Food, Keeta), em
+   * %. Quando existe, vale ela; null/ausente = a regra antiga abaixo.
+   */
+  taxaApp?: number | null;
   metaLucro: number;
   folgaPct: number;
   gastoFixoMes: number;
@@ -126,8 +131,14 @@ export interface LojaCalc {
  *  Taxa da plataforma
  * ------------------------------------------------------------------ */
 
-/** Entrega própria tem taxa fixa; a taxa digitada só vale para plataforma. */
-export function taxaEntrega(loja: Pick<LojaCalc, "modeloEntrega" | "taxaPlataforma">): number {
+/**
+ * A taxa do app escolhido, se houver. Sem ela (contas de antes da escolha
+ * de app): entrega própria tem taxa fixa e a digitada vale para plataforma.
+ */
+export function taxaEntrega(
+  loja: Pick<LojaCalc, "modeloEntrega" | "taxaPlataforma" | "taxaApp">
+): number {
+  if (typeof loja.taxaApp === "number" && Number.isFinite(loja.taxaApp)) return loja.taxaApp;
   return loja.modeloEntrega === "propria" ? TAXA_PROPRIA : loja.taxaPlataforma;
 }
 
