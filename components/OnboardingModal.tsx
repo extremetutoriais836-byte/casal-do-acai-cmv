@@ -120,7 +120,7 @@ const SLIDES: Slide[] = [
     Anim: AnimCopo,
     titulo: "Vamos descobrir por quanto vender o seu copo",
     paragrafo:
-      "A maioria das lojas de açaí precifica no chute, porque descobrir o custo real dá trabalho. Em quatro passos você vai saber quanto gasta em cada copo e qual preço digitar no iFood para sobrar o que você quer.",
+      "A maioria das lojas de açaí precifica no chute, porque descobrir o custo real dá trabalho. Em quatro passos você vai saber quanto gasta em cada copo e qual preço digitar no iFood, no 99Food ou na Keeta para sobrar o que você quer.",
     destaque:
       "No fim você sai com a lista de preços pronta para corrigir o cardápio. Leva cerca de 10 minutos, e dá para parar e voltar quando quiser.",
   },
@@ -147,7 +147,7 @@ const SLIDES: Slide[] = [
     Anim: AnimEntrega,
     titulo: "Três perguntas sobre a sua loja",
     paragrafo:
-      "Como você entrega (pelo iFood, cerca de 30 %, ou por motoboy próprio, cerca de 15,5 %), quanto gasta por mês com a loja e quantos copos vende por mês. É essa última que faz o aluguel entrar no preço de cada copo.",
+      "Em qual app você vende (iFood, 99Food ou Keeta) e em qual plano — dá para comparar quanto o copo sai em cada um antes de escolher —, quanto gasta por mês com a loja e quantos copos vende por mês. É essa última que faz o aluguel entrar no preço de cada copo.",
     destaque:
       "Não sabe ainda? Chute, ou pule. O resultado sai avisando que está sem os gastos fixos, e você volta depois.",
   },

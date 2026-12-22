@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { FaixaCmv } from "./calculo";
+import { PLATAFORMAS_PADRAO, validarCatalogo, type Plataforma } from "./plataformas";
 
 /** Espelho tipado da tabela config_app (chave-valor). */
 
@@ -21,6 +22,8 @@ export interface ConfigApp {
   faixasCmv: FaixaCmv[];
   taxasEntrega: TaxasEntrega;
   metaLucroPadrao: number;
+  /** Apps de venda e planos (iFood, 99Food, Keeta…). Editável sem redeploy. */
+  plataformas: Plataforma[];
 }
 
 export const CONFIG_PADRAO: ConfigApp = {
@@ -40,6 +43,7 @@ export const CONFIG_PADRAO: ConfigApp = {
   ],
   taxasEntrega: { propria: 15.5, plataforma: 30.0 },
   metaLucroPadrao: 4.0,
+  plataformas: PLATAFORMAS_PADRAO,
 };
 
 /**
@@ -64,6 +68,7 @@ export async function getConfigApp(client: SupabaseClient): Promise<ConfigApp> {
         (map.get("taxas_entrega") as TaxasEntrega) ?? CONFIG_PADRAO.taxasEntrega,
       metaLucroPadrao:
         parseNumeroJsonb(map.get("meta_lucro_padrao")) ?? CONFIG_PADRAO.metaLucroPadrao,
+      plataformas: validarCatalogo(map.get("plataformas")) ?? CONFIG_PADRAO.plataformas,
     };
   } catch {
     return CONFIG_PADRAO;

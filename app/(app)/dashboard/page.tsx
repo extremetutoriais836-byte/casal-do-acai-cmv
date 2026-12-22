@@ -22,12 +22,13 @@ import {
   type DadosCardapio,
 } from "@/lib/cardapio";
 import { paraLojaCalc } from "@/lib/restaurante";
+import { acharPlano, nomeDaPlataforma } from "@/lib/plataformas";
 import { carregarTemplates, ehPrecoDeExemplo, precosDeExemplo } from "@/lib/templates";
 import { PageTitulo, Card, Input, Vazio, Dica } from "@/components/ui";
 import { LevarOsPrecos } from "@/components/LevarOsPrecos";
 
 /**
- * Etapa 4 — "Seu preço no iFood".
+ * Etapa 4 — "Seu preço no <app>" (iFood, 99Food, Keeta — o que a loja escolheu).
  *
  * O app terminava num painel de indicadores. O dono de açaiteria não
  * precisa de painel: ele precisa de um número para digitar no cardápio.
@@ -40,7 +41,19 @@ import { LevarOsPrecos } from "@/components/LevarOsPrecos";
 const DESCONTO_PADRAO = 15;
 
 export default function DashboardPage() {
-  const { restaurante, contadores, carregando: carregandoApp, recarregarRestaurante } = useApp();
+  const {
+    restaurante,
+    config,
+    contadores,
+    carregando: carregandoApp,
+    recarregarRestaurante,
+  } = useApp();
+  const nomeApp = nomeDaPlataforma(config.plataformas, restaurante?.plataforma);
+  const planoApp = acharPlano(
+    config.plataformas,
+    restaurante?.plataforma,
+    restaurante?.plano_plataforma
+  );
   const router = useRouter();
 
   const [dados, setDados] = useState<DadosCardapio | null>(null);
@@ -156,7 +169,7 @@ export default function DashboardPage() {
   if (carregando) {
     return (
       <>
-        <Cabecalho />
+        <Cabecalho nomeApp={nomeApp} />
         <div className="flex h-32 items-center justify-center text-muted">Carregando…</div>
       </>
     );
@@ -167,7 +180,7 @@ export default function DashboardPage() {
   if (resultados.length === 0) {
     return (
       <>
-        <Cabecalho />
+        <Cabecalho nomeApp={nomeApp} />
         {erro && <Erro msg={erro} />}
         <Vazio>
           Ainda não há copo montado para calcular.{" "}
@@ -184,7 +197,7 @@ export default function DashboardPage() {
 
   return (
     <>
-      <Cabecalho />
+      <Cabecalho nomeApp={nomeApp} />
       {erro && <Erro msg={erro} />}
 
       <div className="space-y-4">
@@ -217,7 +230,7 @@ export default function DashboardPage() {
                 {principal.nome}
               </p>
               <p className="mt-1 text-3xl font-extrabold leading-tight sm:text-4xl">
-                Coloque a {brl(principal.precoSugerido)} no iFood.
+                Coloque a {brl(principal.precoSugerido)} no {nomeApp}.
               </p>
               <p className="mt-3 text-sm leading-relaxed text-white/85">
                 Depois da taxa do app, do custo do copo
@@ -235,6 +248,15 @@ export default function DashboardPage() {
                   .
                 </p>
               )}
+
+              <p className="mt-2 text-xs text-white/60">
+                Vendendo no {nomeApp}
+                {planoApp ? ` · ${planoApp.nome}` : ""} · o app fica com{" "}
+                {num(principal.taxa, 1)} % de cada venda.{" "}
+                <Link href="/custos-fixos" className="underline">
+                  Trocar de app ou plano
+                </Link>
+              </p>
 
               <ComparaPrecoAtual r={principal} />
 
@@ -352,7 +374,7 @@ export default function DashboardPage() {
         {/* ============ 5. Simulador de desconto ============ */}
         {principal && (
           <Card>
-            <h2 className="text-sm font-bold text-ink">E se eu der desconto no iFood?</h2>
+            <h2 className="text-sm font-bold text-ink">E se eu der desconto no {nomeApp}?</h2>
             <SimuladorDesconto
               r={principal}
               desconto={desconto}
@@ -367,6 +389,7 @@ export default function DashboardPage() {
           nomeLoja={restaurante.nome_loja || restaurante.nome}
           metaLucro={restaurante.meta_lucro}
           taxa={principal?.taxa ?? 0}
+          nomeApp={nomeApp}
         />
 
         {/* ============ 7. Aviso de preço de exemplo ============ */}
@@ -387,11 +410,11 @@ export default function DashboardPage() {
   );
 }
 
-function Cabecalho() {
+function Cabecalho({ nomeApp }: { nomeApp: string }) {
   return (
     <PageTitulo
       etapa="Etapa 4 de 4"
-      titulo="Seu preço no iFood"
+      titulo={`Seu preço no ${nomeApp}`}
       subtitulo="O número para digitar no cardápio, já descontada a taxa do app."
     />
   );
@@ -508,7 +531,7 @@ function SimuladorDesconto({
           step={5}
           value={desconto}
           onChange={(e) => onDesconto(Number(e.target.value))}
-          aria-label="Desconto no iFood, em porcentagem"
+          aria-label="Desconto no app, em porcentagem"
           className="h-2 flex-1 cursor-pointer appearance-none rounded-full bg-line accent-brand"
         />
         <span className="w-12 shrink-0 text-right text-sm font-bold text-brand-deep">

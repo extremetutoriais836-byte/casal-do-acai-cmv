@@ -107,6 +107,11 @@ Os `.sql` na raiz são migrações idempotentes:
     cada um com o catálogo de 14 insumos e 11 itens. O catálogo é escrito uma vez e
     replicado pelo próprio INSERT. 500 ml (280 g) e 700 ml (400 g) de açaí, e a
     paçoca fora do 300 ml, são **proposta** — confirmar.
+23. `schema_plataforma.sql` — em `restaurantes`: `plataforma` (ifood|99food|keeta…) e
+    `plano_plataforma`. A taxa que entra no preço continua em `taxa_plataforma`
+    (com `modelo_entrega='plataforma'`). Catálogo de apps/planos em `lib/plataformas.ts`,
+    sobrescrevível pela chave `plataformas` de `config_app` (sem redeploy). Sem a
+    migração o app segue funcionando (lê/grava só a taxa).
 
 > **Dois formatos em `templates_ficha`.** Os 5 modelos da v1 têm `insumos` como
 > **array**; os 4 da v2, como **objeto** com `catalogo` e `itens`. Os antigos ficam

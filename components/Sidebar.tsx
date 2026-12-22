@@ -7,6 +7,7 @@ import { supabase } from "@/lib/supabase";
 import { Logo } from "./Logo";
 import { NAV_ITENS, type NavItem } from "./nav";
 import { useApp, type Contadores } from "./AppContext";
+import { nomeDaPlataforma } from "@/lib/plataformas";
 import type { Restaurante } from "@/lib/restaurante";
 
 /**
@@ -39,7 +40,8 @@ export function Sidebar({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { contadores, abrirTutorial, restaurante } = useApp();
+  const { contadores, abrirTutorial, restaurante, config } = useApp();
+  const nomeApp = nomeDaPlataforma(config.plataformas, restaurante?.plataforma);
 
   const feitas = NAV_ITENS.filter(
     (i) => i.requer && etapaConcluida(i, contadores, restaurante)
@@ -103,7 +105,9 @@ export function Sidebar({
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-1.5">
                   <Icone size={15} className={ativo ? "text-brand" : "text-muted"} />
-                  <span className="truncate text-sm font-semibold">{item.label}</span>
+                  <span className="truncate text-sm font-semibold">
+                    {item.etapa === 4 ? `Seu preço no ${nomeApp}` : item.label}
+                  </span>
                 </span>
                 <span className="block truncate text-xs text-muted">{item.descricao}</span>
               </span>

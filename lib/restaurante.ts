@@ -31,6 +31,10 @@ export interface Restaurante {
   meta_mensal: number | null;
   /** Ficha destacada no dashboard. */
   copo_principal: string | null;
+  /** App onde vende (id de lib/plataformas). null = conta antiga, lida como iFood. */
+  plataforma: string | null;
+  /** Plano escolhido dentro do app. null = taxa digitada à mão / conta antiga. */
+  plano_plataforma: string | null;
 }
 
 /** Usuário logado (ou null). Usar no mount das telas do painel. */
@@ -81,15 +85,23 @@ export async function ensureRestauranteDoUsuario(user: User): Promise<Restaurant
 
 /** Lê o restaurante já com defaults aplicados. */
 export async function getRestaurante(id: string): Promise<Restaurante> {
-  const { data } = await supabase
+  const colunas =
+    "id, nome, nome_loja, email, telefone, faturamento_estimado, onboarding_ok, " +
+    "modelo_entrega, taxa_plataforma, meta_lucro, bloqueado, " +
+    "folga_pct, copos_mes, meta_mensal, copo_principal";
+
+  // As colunas de plataforma vêm de schema_plataforma.sql. Se a migração
+  // ainda não rodou, o PostgREST recusa o select INTEIRO e a loja voltaria
+  // com tudo no padrão. Então tenta com elas e, se faltar, lê sem.
+  let { data, error } = await supabase
     .from("restaurantes")
-    .select(
-      "id, nome, nome_loja, email, telefone, faturamento_estimado, onboarding_ok, " +
-        "modelo_entrega, taxa_plataforma, meta_lucro, bloqueado, " +
-        "folga_pct, copos_mes, meta_mensal, copo_principal"
-    )
+    .select(`${colunas}, plataforma, plano_plataforma`)
     .eq("id", id)
     .single();
+  if (error && colunaFaltante(error)) {
+    console.warn("[restaurante] falta rodar schema_plataforma.sql — lendo sem plataforma.");
+    ({ data, error } = await supabase.from("restaurantes").select(colunas).eq("id", id).single());
+  }
 
   const r = (data ?? {}) as Partial<Restaurante>;
   return {
@@ -108,6 +120,8 @@ export async function getRestaurante(id: string): Promise<Restaurante> {
     copos_mes: r.copos_mes ?? null,
     meta_mensal: r.meta_mensal ?? null,
     copo_principal: r.copo_principal ?? null,
+    plataforma: r.plataforma ?? null,
+    plano_plataforma: r.plano_plataforma ?? null,
   };
 }
 
@@ -125,6 +139,32 @@ export function paraLojaCalc(r: Restaurante, gastoFixoMes: number): LojaCalc {
     coposMes: r.copos_mes,
     metaMensal: r.meta_mensal,
   };
+}
+
+/**
+ * Grava a escolha de app + plano. A taxa vai SEMPRE em taxa_plataforma com
+ * modelo_entrega = 'plataforma': é o caminho em que o motor usa a taxa
+ * gravada. ('propria' fixa 15,5 % e ignoraria a taxa do plano escolhido.)
+ *
+ * Sem a migração das colunas novas, grava só a taxa — o preço sai certo,
+ * só o nome do app não fica guardado.
+ */
+export async function salvarPlataforma(
+  id: string,
+  plataforma: string,
+  plano: string | null,
+  taxaPct: number
+): Promise<ErroBanco | null> {
+  const base = { modelo_entrega: "plataforma", taxa_plataforma: taxaPct };
+  const { error } = await supabase
+    .from("restaurantes")
+    .update({ ...base, plataforma, plano_plataforma: plano })
+    .eq("id", id);
+  if (!error) return null;
+  if (!colunaFaltante(error)) return error;
+  console.warn("[restaurante] falta rodar schema_plataforma.sql — gravando só a taxa.");
+  const r = await supabase.from("restaurantes").update(base).eq("id", id);
+  return r.error;
 }
 
 export async function marcarOnboardingOk(id: string): Promise<void> {

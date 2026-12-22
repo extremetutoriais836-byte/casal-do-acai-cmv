@@ -36,11 +36,12 @@ export function textoDaLista(
   resultados: ResultadoCopo[],
   nomeLoja: string,
   metaLucro: number,
-  taxa: number
+  taxa: number,
+  nomeApp = "iFood"
 ): string {
   const linhas = resultados.map((r) => `${r.nome}: ${brl(r.precoSugerido)}`);
   return [
-    `Preços para o iFood — ${nomeLoja}`,
+    `Preços para o ${nomeApp} — ${nomeLoja}`,
     ...linhas,
     `(lucro de ${brl(metaLucro)} por copo já descontada a taxa de ${num(taxa, 1)} %)`,
   ].join("\n");

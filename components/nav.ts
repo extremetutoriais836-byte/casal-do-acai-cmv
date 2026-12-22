@@ -36,7 +36,7 @@ export const NAV_ITENS: NavItem[] = [
   {
     href: "/custos-fixos",
     label: "Minha loja",
-    descricao: "Entrega, gastos e volume",
+    descricao: "App, gastos e volume",
     icon: Receipt,
     etapa: 3,
     requer: "copos_mes",

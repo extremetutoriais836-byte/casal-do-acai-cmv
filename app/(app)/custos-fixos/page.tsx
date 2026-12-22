@@ -2,13 +2,17 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Bike, ChevronDown, Plus, Smartphone, Trash2 } from "lucide-react";
+import { ArrowRight, ChevronDown, Plus, Trash2 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useApp } from "@/components/AppContext";
 import { traduzErroBanco } from "@/lib/erros";
 import { brl, parseDecimalBR } from "@/lib/format";
-import { TAXA_PROPRIA, type ModeloEntrega } from "@/lib/calculo";
-import { PageTitulo, Card, Rotulo, Input, Botao, Dica } from "@/components/ui";
+import { calcularCopo, taxaEntrega } from "@/lib/calculo";
+import { carregarCardapio, paraFichaCalc, type DadosCardapio } from "@/lib/cardapio";
+import { paraLojaCalc, salvarPlataforma } from "@/lib/restaurante";
+import { nomeDaPlataforma, type Plataforma } from "@/lib/plataformas";
+import { SeletorPlataforma, type CopoReferencia } from "@/components/SeletorPlataforma";
+import { PageTitulo, Card, Input, Botao, Dica } from "@/components/ui";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 
 /**
@@ -35,13 +39,14 @@ interface Custo {
 }
 
 export default function CustosFixosPage() {
-  const { restaurante, recarregarRestaurante, recarregarContadores } = useApp();
+  const { restaurante, config, recarregarRestaurante, recarregarContadores } = useApp();
 
   const [custos, setCustos] = useState<Custo[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
   const [salvando, setSalvando] = useState<string | null>(null);
   const [detalhando, setDetalhando] = useState(false);
+  const [cardapio, setCardapio] = useState<DadosCardapio | null>(null);
 
   const carregar = useCallback(async () => {
     if (!restaurante) return;
@@ -53,6 +58,15 @@ export default function CustosFixosPage() {
     if (error) setErro(traduzErroBanco(error, "carregar seus gastos"));
     setCustos((data as Custo[]) ?? []);
     setCarregando(false);
+  }, [restaurante]);
+
+  // O cardápio só serve para o seletor de app mostrar "seu copo sairia a
+  // R$ X" em cada plano. Se falhar, os planos aparecem sem esse preço.
+  useEffect(() => {
+    if (!restaurante) return;
+    void carregarCardapio(supabase, restaurante.id)
+      .then(setCardapio)
+      .catch((e) => console.warn("[minha loja] cardápio para o seletor:", e));
   }, [restaurante]);
 
   useEffect(() => {
@@ -75,6 +89,18 @@ export default function CustosFixosPage() {
   const gastoTotal = (Number(principal?.valor_mensal) || 0) + somaOutras;
 
   const coposMes = restaurante?.copos_mes ?? null;
+
+  /** Copo principal na conta do motor; a taxa não mexe no custoTotal. */
+  const copoReferencia = useMemo<CopoReferencia | null>(() => {
+    if (!cardapio || !restaurante) return null;
+    const loja = paraLojaCalc(restaurante, gastoTotal);
+    const resultados = cardapio.fichas
+      .map((f) => calcularCopo(paraFichaCalc(f, cardapio.insumoPorId), cardapio.calcPorId, loja))
+      .filter((r) => r.custoIngredientes > 0);
+    const r =
+      resultados.find((x) => x.fichaId === restaurante.copo_principal) ?? resultados[0];
+    return r ? { nome: r.nome, custoTotal: r.custoTotal, metaLucro: r.metaLucro } : null;
+  }, [cardapio, restaurante, gastoTotal]);
   const fixoPorCopo = coposMes && coposMes > 0 ? gastoTotal / coposMes : null;
 
   /* ---------------------------- ações ------------------------------- */
@@ -142,27 +168,44 @@ export default function CustosFixosPage() {
       )}
 
       <div className="space-y-4">
-        {/* ============ 1. Como você entrega ============ */}
+        {/* ============ 1. Em qual app você vende ============ */}
         <Card>
           <h2 className="flex items-center text-sm font-bold text-ink">
-            Como você entrega no iFood?
+            Em qual app você vende?
             <Dica>
-              O que o iFood fica de cada venda. 30 % é o padrão quando a entrega é deles;
-              se o seu contrato é diferente, digite a sua taxa.
+              Cada app e cada plano ficam com uma parte diferente de cada venda. Olhe os
+              planos, veja quanto o seu copo sairia em cada um e só então escolha. Os
+              valores são a tabela pública de cada app — confira o seu contrato.
             </Dica>
           </h2>
 
-          <SeletorEntrega
-            key={`${restaurante.modelo_entrega}-${restaurante.taxa_plataforma}`}
-            modelo={restaurante.modelo_entrega}
-            taxaPlataforma={restaurante.taxa_plataforma}
+          <SeletorPlataforma
+            key={`${restaurante.plataforma}-${restaurante.plano_plataforma}-${restaurante.taxa_plataforma}-${restaurante.modelo_entrega}`}
+            plataformas={config.plataformas}
+            plataformaAtual={restaurante.plataforma}
+            planoAtual={restaurante.plano_plataforma}
+            taxaAtual={taxaEntrega(paraLojaCalc(restaurante, 0))}
+            copo={copoReferencia}
             ocupado={salvando === "entrega"}
-            onSalvar={(modelo, taxa) =>
-              gravarRestaurante(
-                { modelo_entrega: modelo, taxa_plataforma: taxa },
-                "entrega"
-              )
-            }
+            onUsar={async (plataforma, plano, taxa) => {
+              setErro(null);
+              setSalvando("entrega");
+              const e = await salvarPlataforma(restaurante.id, plataforma, plano, taxa);
+              setSalvando(null);
+              if (e) {
+                console.error("[minha loja] plataforma:", e);
+                setErro(traduzErroBanco(e, "salvar o app"));
+                return false;
+              }
+              await recarregarRestaurante();
+              return true;
+            }}
+          />
+
+          <MensalidadeAviso
+            plataformas={config.plataformas}
+            plataforma={restaurante.plataforma}
+            plano={restaurante.plano_plataforma}
           />
         </Card>
 
@@ -285,131 +328,32 @@ function Cabecalho() {
 }
 
 /* ================================================================== *
- *  1. Entrega: dois cards de escolha + taxa do contrato
+ *  1. Lembrete da mensalidade do plano
  * ================================================================== */
 
-function SeletorEntrega({
-  modelo,
-  taxaPlataforma,
-  ocupado,
-  onSalvar,
+/**
+ * A mensalidade é valor fixo por mês, não porcentagem — então não entra
+ * na taxa. Ela pesa no preço do jeito certo se o dono somar aos gastos.
+ */
+function MensalidadeAviso({
+  plataformas,
+  plataforma,
+  plano,
 }: {
-  modelo: ModeloEntrega;
-  taxaPlataforma: number;
-  ocupado: boolean;
-  onSalvar: (modelo: ModeloEntrega, taxa: number) => Promise<boolean>;
+  plataformas: Plataforma[];
+  plataforma: string | null;
+  plano: string | null;
 }) {
-  // Inicializadores preguiçosos + `key` no pai: ao recarregar o
-  // restaurante o componente remonta com o valor novo, sem efeito algum.
-  const [escolha, setEscolha] = useState<ModeloEntrega>(() => modelo);
-  const [digitarTaxa, setDigitarTaxa] = useState(false);
-  const [taxa, setTaxa] = useState(() => String(taxaPlataforma).replace(".", ","));
-
-  async function escolher(m: ModeloEntrega) {
-    setEscolha(m);
-    await onSalvar(m, parseDecimalBR(taxa) || taxaPlataforma);
-  }
-
-  async function salvarTaxa() {
-    const t = parseDecimalBR(taxa);
-    if (Number.isNaN(t) || t < 0 || t > 50) {
-      setTaxa(String(taxaPlataforma).replace(".", ","));
-      return;
-    }
-    await onSalvar(escolha, t);
-  }
-
+  const p = plataformas
+    .find((x) => x.id === plataforma)
+    ?.planos.find((x) => x.id === plano);
+  if (!p?.mensalidade) return null;
   return (
-    <div className="mt-3">
-      <div className="grid gap-3 sm:grid-cols-2">
-        <CardEscolha
-          ativo={escolha === "plataforma"}
-          icone={<Smartphone size={18} />}
-          titulo="Entrega pelo iFood"
-          detalhe={`o app cobra cerca de ${String(taxaPlataforma).replace(".", ",")} % por pedido`}
-          onClick={() => void escolher("plataforma")}
-          ocupado={ocupado}
-        />
-        <CardEscolha
-          ativo={escolha === "propria"}
-          icone={<Bike size={18} />}
-          titulo="Entrega própria (motoboy)"
-          detalhe={`cerca de ${String(TAXA_PROPRIA).replace(".", ",")} %`}
-          onClick={() => void escolher("propria")}
-          ocupado={ocupado}
-        />
-      </div>
-
-      {escolha === "plataforma" && (
-        <div className="mt-3">
-          {!digitarTaxa ? (
-            <button
-              onClick={() => setDigitarTaxa(true)}
-              className="text-xs font-medium text-brand underline hover:text-brand-vivid"
-            >
-              Sei a taxa do meu contrato — quero digitar
-            </button>
-          ) : (
-            <label className="flex items-end gap-2">
-              <span className="flex-1">
-                <Rotulo ajuda="Entre 0 e 50">Taxa do meu contrato (%)</Rotulo>
-                <Input
-                  inputMode="decimal"
-                  className="w-28"
-                  value={taxa}
-                  onChange={(e) => setTaxa(e.target.value)}
-                  onBlur={() => void salvarTaxa()}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-                  }}
-                />
-              </span>
-            </label>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function CardEscolha({
-  ativo,
-  icone,
-  titulo,
-  detalhe,
-  onClick,
-  ocupado,
-}: {
-  ativo: boolean;
-  icone: React.ReactNode;
-  titulo: string;
-  detalhe: string;
-  onClick: () => void;
-  ocupado: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      role="radio"
-      aria-checked={ativo}
-      disabled={ocupado}
-      onClick={onClick}
-      className={`rounded-xl border p-4 text-left transition-colors disabled:opacity-60 ${
-        ativo
-          ? "border-brand bg-brand/5 ring-1 ring-brand"
-          : "border-line bg-card hover:border-brand/40"
-      }`}
-    >
-      <span
-        className={`flex h-8 w-8 items-center justify-center rounded-lg ${
-          ativo ? "bg-brand text-white" : "bg-line text-muted"
-        }`}
-      >
-        {icone}
-      </span>
-      <span className="mt-2 block text-sm font-bold text-ink">{titulo}</span>
-      <span className="mt-0.5 block text-xs text-muted">{detalhe}</span>
-    </button>
+    <p className="mt-3 text-xs text-muted">
+      O {nomeDaPlataforma(plataformas, plataforma)} cobra mensalidade de{" "}
+      <strong className="text-ink">{brl(p.mensalidade)}</strong> nesse plano. Se ela vale para
+      a sua loja, some no gasto do mês aqui embaixo.
+    </p>
   );
 }
 
