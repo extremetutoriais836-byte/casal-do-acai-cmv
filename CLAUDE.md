@@ -157,6 +157,10 @@ Os `.sql` na raiz são migrações idempotentes:
     ('primeira'|'renovacao'), `config_app` `preco_primeiro_mes` (49,90) e `preco_renovacao`
     (19,90); triggers estendidos para proteger `acesso_ate`. (`preco_acesso` fica, sem uso.)
 26. `schema_ultima_visita.sql` — `restaurantes.ultima_visita` + RPC `registrar_visita()` (admin).
+28. `schema_plataformas.sql` — `restaurantes.plataforma` (ifood|99food|keeta) e `taxa_entrega`
+    (taxa total do app escolhido em Minha loja; null = regra antiga: própria 15,5%, plataforma =
+    `taxa_plataforma`) + `config_app.taxas_plataformas` (referência por app/plano, editável no
+    /admin; null = não divulgada). Presets e textos em `lib/plataformas.ts`.
 27. `schema_teste_gratis.sql` — assinatura no cartão: `asaas_assinatura_id`, `assinatura_status`
     (teste|ativa|cancelada), `teste_ate`, `cartao_final/bandeira`, `documento_hash`, contador de
     tentativas; `config_app.dias_teste` (7); triggers protegem tudo isso (só service role).

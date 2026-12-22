@@ -6,7 +6,13 @@ import { ShieldCheck, Search, Ban, RotateCcw, Download, MessageCircle } from "lu
 import { Logo } from "@/components/Logo";
 import { AdminMateriais } from "@/components/AdminMateriais";
 import { Card, Rotulo, Input, Botao, Vazio } from "@/components/ui";
-import type { TutorialVideos, TaxasEntrega } from "@/lib/config";
+import type { TutorialVideos } from "@/lib/config";
+import {
+  mesclarTaxas,
+  PLATAFORMAS,
+  TAXAS_PLATAFORMAS_PADRAO,
+  type TaxasPlataformas,
+} from "@/lib/plataformas";
 import { telefoneParaExibir } from "@/lib/format";
 import { DIAS_PARA_SUMIDO, textoUltimaVisita } from "@/lib/visita";
 
@@ -60,7 +66,8 @@ export default function AdminPage() {
     bonus: "",
   });
   const [meta, setMeta] = useState("4.00");
-  const [taxas, setTaxas] = useState<TaxasEntrega>({ propria: 15.5, plataforma: 30 });
+  // Taxa de cada app e plano, como texto do campo ("" = não divulgada).
+  const [taxasApps, setTaxasApps] = useState<Record<string, string>>(() => paraCampos(TAXAS_PLATAFORMAS_PADRAO));
   const [msg, setMsg] = useState<string | null>(null);
 
   const [statusCobranca, setStatusCobranca] = useState<StatusCobranca | null>(null);
@@ -89,8 +96,7 @@ export default function AdminPage() {
       );
       const tv = map.get("tutorial_videos") as TutorialVideos | undefined;
       if (tv) setVideos({ ...tv });
-      const tx = map.get("taxas_entrega") as TaxasEntrega | undefined;
-      if (tx) setTaxas(tx);
+      setTaxasApps(paraCampos(mesclarTaxas(map.get("taxas_plataformas"))));
       const ml = map.get("meta_lucro_padrao");
       if (ml != null) setMeta(String(ml));
       setCobrancaAtiva(map.get("cobranca_ativa") === true);
@@ -421,32 +427,39 @@ export default function AdminPage() {
             <Rotulo>Meta de lucro padrão (R$)</Rotulo>
             <Input value={meta} onChange={(e) => setMeta(e.target.value)} inputMode="decimal" />
           </label>
-          <label>
-            <Rotulo>Taxa entrega própria (%)</Rotulo>
-            <Input
-              value={String(taxas.propria)}
-              onChange={(e) => setTaxas({ ...taxas, propria: Number(e.target.value) })}
-              inputMode="decimal"
-            />
-          </label>
-          <label>
-            <Rotulo>Taxa plataforma (%)</Rotulo>
-            <Input
-              value={String(taxas.plataforma)}
-              onChange={(e) => setTaxas({ ...taxas, plataforma: Number(e.target.value) })}
-              inputMode="decimal"
-            />
-          </label>
+        </div>
+
+        <p className="mb-1 mt-6 text-sm font-semibold text-brand-deep">Taxas dos apps de delivery (%)</p>
+        <p className="mb-3 text-xs text-muted">
+          Comissão + pagamento pelo app. É o número que já vem preenchido quando o lojista escolhe o
+          app e o plano em Minha loja (ele pode trocar pelo do contrato). Vazio = “não divulgada”: o
+          lojista digita. Quem já escolheu não muda sozinho.
+        </p>
+        <div className="grid gap-3 sm:grid-cols-3">
+          {PLATAFORMAS.map((p) => (
+            <div key={p.id} className="rounded-xl border border-line p-3">
+              <p className="text-sm font-bold text-ink">{p.nome}</p>
+              {p.planos.map((pl) => (
+                <label key={pl.modelo} className="mt-2 block">
+                  <Rotulo ajuda={pl.quemEntrega}>{pl.nome}</Rotulo>
+                  <Input
+                    inputMode="decimal"
+                    className="w-28"
+                    value={taxasApps[`${p.id}.${pl.modelo}`] ?? ""}
+                    placeholder="não divulgada"
+                    onChange={(e) => setTaxasApps({ ...taxasApps, [`${p.id}.${pl.modelo}`]: e.target.value })}
+                  />
+                </label>
+              ))}
+            </div>
+          ))}
         </div>
         <div className="mt-3 flex items-center gap-2">
           <Botao
             variante="secundario"
             onClick={() => {
               salvarConfig("meta_lucro_padrao", Number(String(meta).replace(",", ".")));
-              salvarConfig("taxas_entrega", {
-                propria: Number(taxas.propria),
-                plataforma: Number(taxas.plataforma),
-              });
+              salvarConfig("taxas_plataformas", deCampos(taxasApps));
             }}
           >
             Salvar taxas e meta
@@ -740,4 +753,30 @@ function formatarData(iso: string): string {
   } catch {
     return iso.slice(0, 10);
   }
+}
+
+/** Taxas de cada app/plano -> textos dos campos ("" = não divulgada). */
+function paraCampos(t: TaxasPlataformas): Record<string, string> {
+  const campos: Record<string, string> = {};
+  for (const p of PLATAFORMAS) {
+    for (const pl of p.planos) {
+      const v = t[p.id][pl.modelo];
+      campos[`${p.id}.${pl.modelo}`] = v === null ? "" : String(v).replace(".", ",");
+    }
+  }
+  return campos;
+}
+
+/** Textos dos campos -> o JSON gravado em config_app (vazio ou inválido = null). */
+function deCampos(campos: Record<string, string>): Record<string, Record<string, number | null>> {
+  const saida: Record<string, Record<string, number | null>> = {};
+  for (const p of PLATAFORMAS) {
+    saida[p.id] = {};
+    for (const pl of p.planos) {
+      const n = Number((campos[`${p.id}.${pl.modelo}`] ?? "").replace(",", "."));
+      const bruto = (campos[`${p.id}.${pl.modelo}`] ?? "").trim();
+      saida[p.id][pl.modelo] = bruto && Number.isFinite(n) && n >= 0 && n <= 60 ? n : null;
+    }
+  }
+  return saida;
 }

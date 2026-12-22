@@ -134,8 +134,8 @@ const PERGUNTAS = [
     r: "Comece pelo cardápio padrão de açaiteria — 14 ingredientes e 4 copos já montados — e troque os preços aos poucos. O que ainda for de exemplo fica marcado.",
   },
   {
-    p: "Serve para entrega própria?",
-    r: "Sim. Você escolhe entre entrega pelo iFood (cerca de 30 %) e motoboy próprio (cerca de 15,5 %), ou digita a taxa do seu contrato.",
+    p: "Serve para 99Food, Keeta e entrega própria?",
+    r: "Sim. Você escolhe o app (iFood, 99Food ou Keeta) e o plano — entrega pelo app ou motoboy próprio — e a taxa vem preenchida. Se o seu contrato for diferente, é só digitar a sua.",
   },
   {
     p: "Como funcionam os 7 dias grátis?",
@@ -209,7 +209,7 @@ export default async function PaginaDeVenda() {
           <div className="mt-12 grid items-center gap-10 md:grid-cols-[1.15fr_1fr]">
             <Revelar>
               <p className="text-xs font-bold uppercase tracking-[0.18em] text-brand-light">
-                Para quem vende açaí no iFood
+                Para quem vende açaí no iFood, 99Food e Keeta
               </p>
               <h1 className="mt-3 text-3xl font-extrabold leading-tight sm:text-5xl">
                 Descubra o preço certo de cada copo — e pare de vender no prejuízo.
