@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 import { Menu, X } from "lucide-react";
 import { AppProvider, useApp } from "@/components/AppContext";
 import { Sidebar } from "@/components/Sidebar";
@@ -9,7 +10,10 @@ import { Logo } from "@/components/Logo";
 import { NavegacaoEtapas } from "@/components/NavegacaoEtapas";
 import { LiberarAcesso } from "@/components/LiberarAcesso";
 import { AvisoVencimento } from "@/components/AvisoVencimento";
+import { FaixaCardapio, PerguntaCardapio } from "@/components/PerguntaCardapio";
+import { NAV_ITENS } from "@/components/nav";
 import { temAcesso } from "@/lib/acesso";
+import { comoPerguntar } from "@/lib/progresso";
 
 function Shell({ children }: { children: React.ReactNode }) {
   const { carregando, restaurante, config } = useApp();
@@ -22,6 +26,13 @@ function Shell({ children }: { children: React.ReactNode }) {
     Boolean(restaurante) &&
     !temAcesso(restaurante!, { ativa: config.cobrancaAtiva }) &&
     !restaurante!.bloqueado;
+  // Conta nova diz quantos itens tem antes de tudo; a antiga vê só uma faixa,
+  // nas quatro etapas.
+  const pathname = usePathname();
+  const pergunta = !carregando && restaurante && !aguardandoPagamento && !restaurante.bloqueado
+    ? comoPerguntar(restaurante, config.itensCardapioDesde)
+    : null;
+  const perguntarAntes = pergunta === "tela" && pathname !== "/assinatura";
   const [drawer, setDrawer] = useState(false);
   const [admin, setAdmin] = useState(false);
 
@@ -87,9 +98,12 @@ function Shell({ children }: { children: React.ReactNode }) {
             </div>
           ) : aguardandoPagamento ? (
             <LiberarAcesso />
+          ) : perguntarAntes && restaurante ? (
+            <PerguntaCardapio restauranteId={restaurante.id} />
           ) : (
             <>
               <AvisoVencimento />
+              {pergunta === "faixa" && NAV_ITENS.some((i) => i.href === pathname) && <FaixaCardapio />}
               {children}
               <NavegacaoEtapas />
             </>
@@ -98,7 +112,7 @@ function Shell({ children }: { children: React.ReactNode }) {
       </div>
 
       {/* O tutorial é de como usar o app: só depois que o acesso está liberado. */}
-      {!aguardandoPagamento && <TourGuiado />}
+      {!aguardandoPagamento && !perguntarAntes && <TourGuiado />}
     </div>
   );
 }

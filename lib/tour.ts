@@ -56,6 +56,7 @@ export const PASSOS_TOUR: PassoTour[] = [
     rota: "/fichas",
     alvos: [
       { id: "copo-sempre-vai" },
+      { id: "quadro-cardapio", texto: "Aqui ficam todos os itens do seu cardápio. Monte um de cada vez: o app mostra quantos já estão prontos e qual é o próximo." },
       {
         id: "titulo-pagina",
         texto: "Aqui você monta cada copo: o que sempre vai e os adicionais grátis. O cardápio padrão do passo 1 já traz 4 copos prontos.",

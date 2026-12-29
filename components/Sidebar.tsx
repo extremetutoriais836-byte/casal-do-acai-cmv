@@ -14,7 +14,8 @@ import type { Restaurante } from "@/lib/restaurante";
  * Quando uma etapa conta como concluída.
  *   1. tem ingrediente cadastrado
  *   2. tem copo COM ao menos um item que sempre vai (copo vazio não conta:
- *      não há preço a calcular)
+ *      não há preço a calcular). Quem disse quantos itens tem no cardápio
+ *      só conclui com todos montados
  *   3. informou quantos copos vende por mês — é o que faz o gasto fixo
  *      entrar no preço. Quem pulou a etapa não ganha o visto, porque não
  *      concluiu; e o resultado diz que está sem os gastos fixos.
@@ -26,7 +27,7 @@ function etapaConcluida(
   r: Restaurante | null
 ): boolean {
   if (item.requer === "insumos") return c.insumos > 0;
-  if (item.requer === "fichas") return c.fichasMontadas > 0;
+  if (item.requer === "fichas") return c.cardapio ? c.cardapio.montados >= c.cardapio.total : c.fichasMontadas > 0;
   if (item.requer === "copos_mes") return (r?.copos_mes ?? 0) > 0;
   return false;
 }
@@ -106,7 +107,11 @@ export function Sidebar({
                   <Icone size={15} className={ativo ? "text-brand" : "text-muted"} />
                   <span className="truncate text-sm font-semibold">{item.label}</span>
                 </span>
-                <span className="block truncate text-xs text-muted">{item.descricao}</span>
+                <span className="block truncate text-xs text-muted">
+                  {item.requer === "fichas" && contadores.cardapio
+                    ? `${contadores.cardapio.montados} de ${contadores.cardapio.total} montados`
+                    : item.descricao}
+                </span>
               </span>
             </Link>
           );

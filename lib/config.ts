@@ -41,6 +41,8 @@ export interface ConfigApp {
   faixasInsumo: FaixaInsumo[];
   /** Peso médio sem casca de uma unidade, para quem não tem balança. */
   pesosMedios: PesoMedio[];
+  /** Conta criada a partir desta data vê a pergunta "Quantos itens você tem?". */
+  itensCardapioDesde: string | null;
 }
 
 export const CONFIG_PADRAO: ConfigApp = {
@@ -68,6 +70,7 @@ export const CONFIG_PADRAO: ConfigApp = {
   taxasPlataformas: TAXAS_PLATAFORMAS_PADRAO,
   faixasInsumo: FAIXAS_INSUMO_PADRAO,
   pesosMedios: PESOS_MEDIOS_PADRAO,
+  itensCardapioDesde: null,
 };
 
 /**
@@ -99,10 +102,15 @@ export async function getConfigApp(client: SupabaseClient): Promise<ConfigApp> {
       taxasPlataformas: mesclarTaxas(map.get("taxas_plataformas")),
       faixasInsumo: mesclarFaixas(map.get("faixas_insumo")),
       pesosMedios: mesclarPesos(map.get("pesos_medios")),
+      itensCardapioDesde: dataOuNull(map.get("itens_cardapio_desde")),
     };
   } catch {
     return CONFIG_PADRAO;
   }
+}
+
+function dataOuNull(v: unknown): string | null {
+  return typeof v === "string" && !Number.isNaN(Date.parse(v)) ? v : null;
 }
 
 function parseNumeroJsonb(v: unknown): number | null {

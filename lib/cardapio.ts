@@ -32,6 +32,8 @@ export interface InsumoRow {
   compra_unidade?: string | null;
   rendimento_origem?: string | null;
   alertas_confirmados?: string[];
+  /** Última vez que o lojista viu a conta e disse "está certo". */
+  conferido_em?: string | null;
 }
 
 export interface ItemRow {
@@ -123,7 +125,8 @@ export function paraFichaCalc(f: FichaRow, porId: Map<string, InsumoRow>): Ficha
  * ------------------------------------------------------------------ */
 
 const COLUNAS_INSUMO =
-  "id, nome, unidade_medida, custo_por_unidade, preco_pago, quantidade_embalagem, como_compra";
+  "id, nome, unidade_medida, custo_por_unidade, preco_pago, quantidade_embalagem, como_compra, " +
+  "categoria, compra_quantidade, compra_unidade, rendimento_origem, conferido_em";
 const COLUNAS_FICHA =
   "id, nome_prato, preco_venda, tamanho_ml, adicionais_gratis_max, meta_lucro, ordem, origem_template";
 
@@ -162,7 +165,7 @@ export async function carregarCardapio(
   if (insRes.error) throw insRes.error;
   if (ficRes.error) throw ficRes.error;
 
-  const insumos = (insRes.data as InsumoRow[]) ?? [];
+  const insumos = (insRes.data as unknown as InsumoRow[]) ?? [];
   const base = (ficRes.data as Omit<FichaRow, "itens">[]) ?? [];
 
   const porFicha = new Map<string, ItemRow[]>();

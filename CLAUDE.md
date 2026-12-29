@@ -172,7 +172,12 @@ Os `.sql` na raiz são migrações idempotentes:
     veio da loja (vazio = cadastro antigo, mesma medida). Tabela `historico_cadastro` (só select/insert)
     e RPC `corrigir_insumo` (invoker): edita o ingrediente e TODOS os itens de copo juntos, ou nada.
     **Editar ingrediente é sempre pela RPC**, nunca `update` direto. Teste local, em Postgres
-    descartável: `bash testes/insumos_compra.sh`. Regras e textos da tela: `lib/compra.ts`.
+    descartável: `bash testes/migracoes.sh`. Regras e textos da tela: `lib/compra.ts`.
+30. `schema_itens_cardapio.sql` — **só aditiva**, rodar ANTES de publicar o app (a leitura do restaurante
+    pede as colunas). `restaurantes`: `itens_cardapio` (null = não disse), `itens_cardapio_adiado_em`
+    ("Agora não"). Tabela `itens_planejados` (sem delete: tirar é `descartado`). Config
+    `itens_cardapio_desde`: conta criada depois vê a pergunta de tela cheia; as outras, só uma faixa.
+    Item montado = comida + embalagem, sem bloqueio (`lib/progresso.ts`); planejado NÃO é ficha vazia.
 
 > **Dois formatos em `templates_ficha`.** Os 5 modelos da v1 têm `insumos` como
 > **array**; os 4 da v2, como **objeto** com `catalogo` e `itens`. Os antigos ficam

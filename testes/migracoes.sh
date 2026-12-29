@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Testa schema_insumos_compra.sql num Postgres LOCAL e descartável.
+# Testa as migrações num Postgres LOCAL e descartável.
 # Nunca toca em banco remoto. Precisa dos binários do Postgres 15+.
-#   bash testes/insumos_compra.sh
+#   bash testes/migracoes.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 BIN=${PGBIN:-/usr/lib/postgresql/16/bin}
@@ -24,11 +24,14 @@ grant usage on schema auth, public to anon, authenticated, service_role;
 alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
 alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;
 SQL
-for f in schema.sql schema_rls.sql schema_mapeamentos.sql schema_pedidos.sql schema_multitenant.sql; do
+for f in schema.sql schema_rls.sql schema_mapeamentos.sql schema_pedidos.sql schema_multitenant.sql schema_config.sql; do
   "${SQL[@]}" -f "$RAIZ/$f" 2>&1 | grep -v NOTICE || true
 done
 "${SQL[@]}" -f "$RAIZ/testes/insumos_compra_antes.sql"
-"${SQL[@]}" -f "$RAIZ/schema_insumos_compra.sql" 2>&1 | grep -v NOTICE || true
-"${SQL[@]}" -f "$RAIZ/schema_insumos_compra.sql" >/dev/null 2>&1   # idempotente
-"${SQL[@]}" -f "$RAIZ/testes/insumos_compra_depois.sql"
-echo "insumos_compra: ok"
+# Cada migração roda duas vezes: tem de ser idempotente.
+for m in insumos_compra itens_cardapio; do
+  "${SQL[@]}" -f "$RAIZ/schema_$m.sql" 2>&1 | grep -v NOTICE || true
+  "${SQL[@]}" -f "$RAIZ/schema_$m.sql" >/dev/null 2>&1
+  { cat "$RAIZ/testes/ajuda.sql" "$RAIZ/testes/${m}_depois.sql"; } | "${SQL[@]}" -f -
+done
+echo "migracoes: ok"

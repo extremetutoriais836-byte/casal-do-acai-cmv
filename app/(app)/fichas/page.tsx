@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Check, ClipboardList, Pencil, Plus, Trash2, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
@@ -35,6 +35,12 @@ import {
   Interruptor,
 } from "@/components/ui";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { ContadorItens } from "@/components/ContadorItens";
+import { CopiarItem, type ItemCopiado } from "@/components/CopiarItem";
+import { QuadroCardapio } from "@/components/QuadroCardapio";
+import { carregarPlanejados } from "@/lib/planejados";
+import { calcularProgresso, copoDoPlanejado, limitarItens, type ItemPlanejado } from "@/lib/progresso";
+import { carregarTemplates, precosDeExemplo } from "@/lib/templates";
 
 /**
  * Etapa 2 — "O que vai em cada copo".
@@ -50,7 +56,8 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 const FOLGA_LIGADA = 10;
 
 export default function FichasPage() {
-  const { restaurante, recarregarContadores, recarregarRestaurante } = useApp();
+  const { restaurante, recarregarContadores, recarregarRestaurante, definirItensCardapio } = useApp();
+  const declarado = restaurante?.itens_cardapio ?? null;
 
   const [dados, setDados] = useState<DadosCardapio | null>(null);
   const [gastoFixo, setGastoFixo] = useState(0);
@@ -59,15 +66,25 @@ export default function FichasPage() {
   const [excluir, setExcluir] = useState<FichaRow | null>(null);
   const [criandoCopo, setCriandoCopo] = useState(false);
   const [salvandoFolga, setSalvandoFolga] = useState(false);
+  // Só para quem disse quantos itens tem no cardápio.
+  const [planejados, setPlanejados] = useState<ItemPlanejado[]>([]);
+  const [exemplos, setExemplos] = useState<Map<string, number>>(new Map());
+  const montagem = useRef<HTMLDivElement>(null);
+  const montando = useRef(false);
 
   const carregar = useCallback(async () => {
     if (!restaurante) return;
-    const [d, g] = await Promise.all([
+    const comQuadro = restaurante.itens_cardapio !== null;
+    const [d, g, p, t] = await Promise.all([
       carregarCardapio(supabase, restaurante.id),
       carregarGastoFixo(supabase, restaurante.id),
+      comQuadro ? carregarPlanejados(supabase, restaurante.id) : [],
+      comQuadro ? carregarTemplates(supabase) : [],
     ]);
     setDados(d);
     setGastoFixo(g);
+    setPlanejados(p);
+    setExemplos(precosDeExemplo(t));
   }, [restaurante]);
 
   useEffect(() => {
@@ -98,7 +115,29 @@ export default function FichasPage() {
     );
   }, [dados, selecionada, restaurante, gastoFixo]);
 
+  const progresso = useMemo(
+    () =>
+      dados && declarado !== null
+        ? calcularProgresso({ declarado, fichas: dados.fichas, insumoPorId: dados.insumoPorId, planejados, exemplos })
+        : null,
+    [dados, declarado, planejados, exemplos]
+  );
+
+  const custos = useMemo(() => {
+    if (!progresso || !dados || !restaurante) return new Map<string, number>();
+    const loja = paraLojaCalc(restaurante, gastoFixo);
+    return new Map(
+      dados.fichas.map((f) => [f.id, calcularCopo(paraFichaCalc(f, dados.insumoPorId), dados.calcPorId, loja).custoCopo])
+    );
+  }, [progresso, dados, restaurante, gastoFixo]);
+
   /* ---------------------------- ações ------------------------------- */
+
+  function abrir(id: string) {
+    setCriandoCopo(false);
+    setSelecionadaId(id);
+    requestAnimationFrame(() => montagem.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  }
 
   async function comErro(
     acao: string,
@@ -110,9 +149,13 @@ export default function FichasPage() {
       if (r && r.error) {
         console.error(`[fichas] ${acao}:`, r.error);
         setErro(traduzErroBanco(r.error as never, acao));
+        // Uma ação de dois passos pode ter gravado o primeiro: mostra o que ficou.
+        await carregar();
         return false;
       }
       await carregar();
+      // O menu também mostra "4 de 10 montados".
+      if (declarado !== null) void recarregarContadores();
       return true;
     } catch (e) {
       console.error(`[fichas] ${acao}:`, e);
@@ -195,9 +238,15 @@ export default function FichasPage() {
     );
   }
 
-  async function criarCopo(nome: string, tamanhoMl: number | null, preco: number | null) {
-    const ok = await comErro("criar o copo", () =>
-      supabase
+  async function criarCopo(
+    nome: string,
+    tamanhoMl: number | null,
+    preco: number | null,
+    planejado?: ItemPlanejado
+  ) {
+    let novoId: string | null = null;
+    const ok = await comErro("criar o copo", async () => {
+      const r = await supabase
         .from("fichas_tecnicas")
         .insert({
           restaurante_id: restaurante!.id,
@@ -207,12 +256,45 @@ export default function FichasPage() {
           adicionais_gratis_max: 0,
           ordem: (dados?.fichas.length ?? 0) + 1,
         })
-    );
-    if (ok) {
+        .select("id")
+        .single();
+      if (r.error) return r;
+      novoId = (r.data as { id: string }).id;
+      if (!planejado) return;
+      // Liga o copo ao item da lista de espera, para ele não aparecer duas vezes.
+      return supabase.from("itens_planejados").update({ ficha_id: novoId }).eq("id", planejado.id);
+    });
+    if (novoId) {
       setCriandoCopo(false);
-      await recarregarContadores();
+      abrir(novoId);
     }
+    if (ok) await recarregarContadores();
     return ok;
+  }
+
+  async function montarPlanejado(p: ItemPlanejado) {
+    if (montando.current) return; // toque duplo não cria dois copos
+    montando.current = true;
+    const { nome, tamanhoMl } = copoDoPlanejado(p.nome);
+    await criarCopo(nome, tamanhoMl, null, p);
+    montando.current = false;
+  }
+
+  async function descartarPlanejado(p: ItemPlanejado) {
+    await comErro("tirar o item da lista", () =>
+      supabase.from("itens_planejados").update({ descartado: true }).eq("id", p.id).then((r) => r)
+    );
+  }
+
+  /** Ingredientes de outro copo, com as quantidades que o lojista acabou de digitar. */
+  async function copiarItens(ficha: FichaRow, itens: ItemCopiado[], maxAdicionais: number) {
+    return comErro("copiar os ingredientes", async () => {
+      const r = await supabase
+        .from("ingredientes_ficha")
+        .insert(itens.map((i) => ({ ...i, ficha_tecnica_id: ficha.id })));
+      if (r.error || maxAdicionais === ficha.adicionais_gratis_max) return r;
+      return supabase.from("fichas_tecnicas").update({ adicionais_gratis_max: maxAdicionais }).eq("id", ficha.id);
+    });
   }
 
   /** Troca só o nome: ingredientes, preço e o vínculo com o cardápio padrão ficam. */
@@ -258,6 +340,7 @@ export default function FichasPage() {
   }
 
   const semInsumos = dados.insumos.length === 0;
+  const outrosComItens = dados.fichas.filter((f) => f.id !== selecionada?.id && f.itens.length > 0);
 
   return (
     <>
@@ -273,6 +356,25 @@ export default function FichasPage() {
         </p>
       )}
 
+      {progresso && (
+        <QuadroCardapio
+          progresso={progresso}
+          custos={custos}
+          selecionadaId={selecionada?.id ?? null}
+          bloqueado={semInsumos}
+          onAbrir={abrir}
+          onMontar={(p) => void montarPlanejado(p)}
+          onNovo={() => {
+            setCriandoCopo(true);
+            requestAnimationFrame(() => montagem.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+          }}
+          onDescartar={(p) => void descartarPlanejado(p)}
+          onNumero={definirItensCardapio}
+        />
+      )}
+
+      <div ref={montagem} className="scroll-mt-4" />
+
       {semInsumos ? (
         <Vazio>
           Primeiro cadastre o que você compra.{" "}
@@ -283,7 +385,8 @@ export default function FichasPage() {
         </Vazio>
       ) : (
         <>
-          {/* ---------- Abas de copo ---------- */}
+          {/* ---------- Abas de copo (sem o quadro do cardápio) ---------- */}
+          {!progresso && (
           <div className="-mx-1 mb-5 flex gap-2 overflow-x-auto px-1 pb-1">
             {dados.fichas.map((f) => (
               <Chip
@@ -300,15 +403,21 @@ export default function FichasPage() {
               </span>
             </Chip>
           </div>
+          )}
+          {!progresso && restaurante?.itens_cardapio_adiado_em && (
+            <DizerQuantosItens minimo={dados.fichas.length} onSalvar={definirItensCardapio} />
+          )}
 
           {criandoCopo && (
             <FormNovoCopo onCriar={criarCopo} onCancelar={() => setCriandoCopo(false)} />
           )}
 
           {!selecionada ? (
-            <Vazio>
-              Você ainda não tem copo nenhum. Crie o primeiro em “Novo copo”.
-            </Vazio>
+            !progresso && (
+              <Vazio>
+                Você ainda não tem copo nenhum. Crie o primeiro em “Novo copo”.
+              </Vazio>
+            )
           ) : (
             resultado && (
               <div className="space-y-4">
@@ -317,6 +426,15 @@ export default function FichasPage() {
                   nome={selecionada.nome_prato}
                   onSalvar={(nome) => renomearCopo(selecionada.id, nome)}
                 />
+
+                {selecionada.itens.length === 0 && outrosComItens.length > 0 && (
+                  <CopiarItem
+                    key={`copiar-${selecionada.id}`}
+                    outros={outrosComItens}
+                    insumoPorId={dados.insumoPorId}
+                    onCopiar={(itens, max) => copiarItens(selecionada, itens, max)}
+                  />
+                )}
 
                 {/* ---------- O QUE SEMPRE VAI ---------- */}
                 <Card tour="copo-sempre-vai">
@@ -511,6 +629,42 @@ export default function FichasPage() {
         onCancelar={() => setExcluir(null)}
       />
     </>
+  );
+}
+
+/* ================================================================== *
+ *  Quem tocou em "Agora não" ainda pode dizer o número depois
+ * ================================================================== */
+
+function DizerQuantosItens({
+  minimo,
+  onSalvar,
+}: {
+  minimo: number;
+  onSalvar: (n: number) => Promise<string | null>;
+}) {
+  const [numero, setNumero] = useState<number | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  if (numero === null) {
+    return (
+      <button
+        type="button"
+        onClick={() => setNumero(limitarItens(minimo))}
+        className="mb-4 text-xs font-medium text-muted underline hover:text-ink"
+      >
+        Dizer quantos itens tenho no cardápio
+      </button>
+    );
+  }
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-3">
+      <ContadorItens valor={numero} minimo={minimo} onChange={setNumero} />
+      <Botao onClick={async () => setErro(await onSalvar(numero))}>Salvar</Botao>
+      <button type="button" className="text-sm text-muted underline" onClick={() => setNumero(null)}>
+        Cancelar
+      </button>
+      {erro && <p className="w-full text-sm font-medium text-loss">{erro}</p>}
+    </div>
   );
 }
 
