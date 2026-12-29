@@ -315,6 +315,13 @@ public/locus-logo-escuro.svg · locus-logo-claro.svg · locus-simbolo.svg   a ma
   e a tela usa `temAcesso`/`diasRestantes`; o preço cobrado, porém, só o servidor decide.)
 - **iFood / assinatura antiga:** as tabelas da versão SaaS seguem no banco, sem UI.
 
+## Prévias da Vercel desligadas
+
+`vercel.json` só deixa a Vercel publicar o `main` (`git.deploymentEnabled`). Os outros branches
+não geram prévia porque o ambiente Preview usa as chaves e o banco de produção: uma prévia
+funcionaria de verdade. Para voltar a ter prévias, primeiro dê ao Preview uma chave de sandbox
+do Asaas e um banco separado; depois remova a regra.
+
 ## Validação
 
 Três portões, nesta ordem, antes de considerar pronto:
