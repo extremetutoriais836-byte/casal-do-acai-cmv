@@ -1,16 +1,3 @@
-\set VERBOSITY terse
-create function pg_temp.confere(ok boolean, o_que text) returns void language plpgsql as $$
-begin if ok is not true then raise exception 'FALHOU: %', o_que; end if; raise info 'ok: %', o_que; end $$;
--- Roda um comando que TEM de falhar com o código esperado.
-create function pg_temp.recusa(cmd text, codigo text, o_que text) returns void language plpgsql as $$
-begin
-  begin execute cmd; exception when others then
-    if sqlstate = codigo then raise info 'ok: %', o_que; return; end if;
-    raise exception 'FALHOU: % (veio % %)', o_que, sqlstate, sqlerrm;
-  end;
-  raise exception 'FALHOU: % (foi aceito)', o_que;
-end $$;
-
 -- 1. Nada existente muda.
 select pg_temp.confere(not exists ((table public.foto_antes except table public.vw_cmv_ficha) union all (table public.vw_cmv_ficha except table public.foto_antes)), 'custo de todas as fichas igual antes e depois');
 select pg_temp.confere(not exists (select id, nome, como_compra, preco_pago, quantidade_embalagem, unidade_medida, custo_por_unidade, updated_at from public.foto_insumos

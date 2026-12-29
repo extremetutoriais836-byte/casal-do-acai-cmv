@@ -50,6 +50,11 @@ export interface Restaurante {
   /** Últimos 4 dígitos e bandeira do cartão da assinatura (só para exibir). */
   cartao_final: string | null;
   cartao_bandeira: string | null;
+  /** Quantos itens disse que tem no cardápio; null = ainda não disse. */
+  itens_cardapio: number | null;
+  /** Quando tocou em "Agora não" na faixa que pergunta o número. */
+  itens_cardapio_adiado_em: string | null;
+  created_at: string | null;
 }
 
 /** Usuário logado (ou null). Usar no mount das telas do painel. */
@@ -106,7 +111,8 @@ export async function getRestaurante(id: string): Promise<Restaurante> {
       "id, nome, nome_loja, email, telefone, faturamento_estimado, onboarding_ok, " +
         "modelo_entrega, taxa_plataforma, meta_lucro, bloqueado, " +
         "folga_pct, copos_mes, meta_mensal, copo_principal, acesso, acesso_ate, " +
-        "assinatura_status, teste_ate, cartao_final, cartao_bandeira, plataforma, taxa_entrega"
+        "assinatura_status, teste_ate, cartao_final, cartao_bandeira, plataforma, taxa_entrega, " +
+        "itens_cardapio, itens_cardapio_adiado_em, created_at"
     )
     .eq("id", id)
     .single();
@@ -135,6 +141,9 @@ export async function getRestaurante(id: string): Promise<Restaurante> {
     teste_ate: r.teste_ate ?? null,
     cartao_final: r.cartao_final ?? null,
     cartao_bandeira: r.cartao_bandeira ?? null,
+    itens_cardapio: r.itens_cardapio ?? null,
+    itens_cardapio_adiado_em: r.itens_cardapio_adiado_em ?? null,
+    created_at: r.created_at ?? null,
     plataforma: ehPlataforma(r.plataforma) ? r.plataforma : null,
     taxa_entrega: r.taxa_entrega != null && Number.isFinite(Number(r.taxa_entrega)) ? Number(r.taxa_entrega) : null,
   };
