@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { FichaRow, InsumoRow, ItemRow } from "./cardapio";
-import { getConfigApp } from "./config";
+import type { ConfigApp } from "./config";
+import { calcularProgresso, type ItemPlanejado } from "./progresso";
 import { revisar } from "./revisao";
 import { carregarTemplates, precosDeExemplo } from "./templates";
 
@@ -18,14 +19,25 @@ async function lerTudo<T>(admin: SupabaseClient, tabela: string, colunas: string
   }
 }
 
+export interface SituacaoConta {
+  /** Cartões em "Revisar meu cadastro", pelas mesmas regras da tela dela. */
+  alertas: number;
+  insumos: number;
+  montados: number;
+  total: number;
+}
+
 /**
- * Quantos cartões cada conta tem em "Revisar meu cadastro", pelas mesmas
- * regras da tela dela. SERVER-ONLY: recebe o cliente com service role.
+ * Em que pé está cada conta: o que tem para revisar e quantos itens montou.
+ * SERVER-ONLY: recebe o cliente com service role.
  */
-export async function alertasPorConta(admin: SupabaseClient): Promise<Map<string, number>> {
+export async function situacaoPorConta(
+  admin: SupabaseClient,
+  config: ConfigApp,
+  lojas: { id: string; itens_cardapio: number | null }[]
+): Promise<Map<string, SituacaoConta>> {
   type ComLoja<T> = T & { restaurante_id: string };
-  const [config, templates, insumos, fichas, itens] = await Promise.all([
-    getConfigApp(admin),
+  const [templates, insumos, fichas, itens, planejados] = await Promise.all([
     carregarTemplates(admin),
     lerTudo<ComLoja<InsumoRow>>(
       admin,
@@ -43,20 +55,26 @@ export async function alertasPorConta(admin: SupabaseClient): Promise<Map<string
       "ingredientes_ficha",
       "id, ficha_tecnica_id, insumo_id, quantidade_utilizada, tipo"
     ),
+    lerTudo<ComLoja<ItemPlanejado>>(admin, "itens_planejados", "id, restaurante_id, nome, ficha_id, descartado"),
   ]);
   const exemplos = precosDeExemplo(templates);
   const porFicha = Map.groupBy(itens, (i) => i.ficha_tecnica_id);
   const insumosDe = Map.groupBy(insumos, (i) => i.restaurante_id);
   const fichasDe = Map.groupBy(fichas, (f) => f.restaurante_id);
+  const planejadosDe = Map.groupBy(planejados, (p) => p.restaurante_id);
   return new Map(
-    [...insumosDe].map(([loja, dela]) => [
-      loja,
-      revisar({
-        insumos: dela,
-        fichas: (fichasDe.get(loja) ?? []).map((f) => ({ ...f, itens: porFicha.get(f.id) ?? [] })),
-        faixas: config.faixasInsumo,
+    lojas.map(({ id, itens_cardapio }) => {
+      const dela = insumosDe.get(id) ?? [];
+      const copos = (fichasDe.get(id) ?? []).map((f) => ({ ...f, itens: porFicha.get(f.id) ?? [] }));
+      const { montados, total } = calcularProgresso({
+        declarado: itens_cardapio ?? 0,
+        fichas: copos,
+        insumoPorId: new Map(dela.map((i) => [i.id, i])),
+        planejados: planejadosDe.get(id) ?? [],
         exemplos,
-      }).total,
-    ])
+      });
+      const alertas = revisar({ insumos: dela, fichas: copos, faixas: config.faixasInsumo, exemplos }).total;
+      return [id, { alertas, insumos: dela.length, montados, total }];
+    })
   );
 }

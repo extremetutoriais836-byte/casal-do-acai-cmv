@@ -190,6 +190,9 @@ Os `.sql` na raiz são migrações idempotentes:
 33. `schema_canais.sql` — **só aditiva**, rodar ANTES de publicar o app. Tabela `canais_venda`, preenchida uma
     vez só: conta que já existia entra com o app que usa e a MESMA taxa, mais o balcão ligado com taxa 0.
     Rodar de novo não mexe em quem se cadastrou depois. As colunas antigas de `restaurantes` ficam como estão.
+34. `schema_lembretes.sql` — **só aditiva**, rodar ANTES de publicar o app (a leitura do restaurante pede a
+    coluna). `restaurantes.lembrete_adiado_ate`, config `lembretes_ativos` (false desliga para todos) e tabela
+    `contatos_cs` (quem pediu ajuda e quem a equipe chamou), SEM política: só o servidor lê e grava.
 
 > **Dois formatos em `templates_ficha`.** Os 5 modelos da v1 têm `insumos` como
 > **array**; os 4 da v2, como **objeto** com `catalogo` e `itens`. Os antigos ficam
@@ -290,6 +293,10 @@ public/locus-logo-escuro.svg · locus-logo-claro.svg · locus-simbolo.svg   a ma
   preço, quantidade ou um ingrediente sumiu. Tela, impressão, WhatsApp e planilha saem dos mesmos
   resultados. Partes de um preço na tela passam por `contaDaVenda()` / `contaDoCusto()`, que fecham
   os centavos. `/ficha-tecnica` só redireciona. O papel é `.so-impressao`, direto no `<body>`.
+- **Lembrete** (`lib/lembrete.ts`): "Faltam 8 dos seus 10 itens" nos dias 2, 5 e 10 desde o cadastro, só ao
+  ABRIR o app e só para quem disse quantos itens tem. Mostrar já grava o próximo dia. "Travei" registra em
+  `contatos_cs` por `/api/ajuda`. No `/admin`, "Quem parou no meio" abre o WhatsApp com a mensagem pronta:
+  **nada é enviado sozinho**; mensagem automática é outra decisão (consentimento, custo, número).
 - **Lucro por copo confirmado:** quando o lucro pedido passa de `LUCRO_ALTO_VEZES` (2) vezes o
   custo do copo, as telas perguntam antes de mostrar preço (`lib/lucro.ts`). O "sim" fica em
   `fichas_tecnicas.alertas_confirmados`, chave `lucro_alto|<valor>`: outro valor pergunta de novo.

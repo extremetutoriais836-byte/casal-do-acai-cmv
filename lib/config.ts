@@ -45,6 +45,8 @@ export interface ConfigApp {
   itensCardapioDesde: string | null;
   /** Conta criada a partir desta data só abre os copos depois dos ingredientes. */
   etapasEmOrdemDesde: string | null;
+  /** "Faltam 8 dos seus 10 itens" nos dias 2, 5 e 10. */
+  lembretesAtivos: boolean;
 }
 
 export const CONFIG_PADRAO: ConfigApp = {
@@ -74,6 +76,7 @@ export const CONFIG_PADRAO: ConfigApp = {
   pesosMedios: PESOS_MEDIOS_PADRAO,
   itensCardapioDesde: null,
   etapasEmOrdemDesde: null,
+  lembretesAtivos: false,
 };
 
 /**
@@ -107,6 +110,7 @@ export async function getConfigApp(client: SupabaseClient): Promise<ConfigApp> {
       pesosMedios: mesclarPesos(map.get("pesos_medios")),
       itensCardapioDesde: dataOuNull(map.get("itens_cardapio_desde")),
       etapasEmOrdemDesde: dataOuNull(map.get("etapas_em_ordem_desde")),
+      lembretesAtivos: map.get("lembretes_ativos") === true,
     };
   } catch {
     return CONFIG_PADRAO;

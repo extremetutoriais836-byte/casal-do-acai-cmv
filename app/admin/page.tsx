@@ -6,6 +6,7 @@ import { ShieldCheck, Search, Ban, RotateCcw, Download, MessageCircle } from "lu
 import { Logo } from "@/components/Logo";
 import { AdminMateriais } from "@/components/AdminMateriais";
 import { AdminFaixas } from "@/components/AdminFaixas";
+import { AdminParados, type LojaParadaAdmin } from "@/components/AdminParados";
 import { AdminPesos } from "@/components/AdminPesos";
 import { mesclarPesos, PESOS_MEDIOS_PADRAO, type PesoMedio } from "@/lib/compra";
 import { FAIXAS_INSUMO_PADRAO, mesclarFaixas, type FaixaInsumo } from "@/lib/sanidade";
@@ -83,6 +84,8 @@ export default function AdminPage() {
   const [cobrancaAtiva, setCobrancaAtiva] = useState(false);
   const [diasTeste, setDiasTeste] = useState("7");
   const [precoRenovacao, setPrecoRenovacao] = useState("");
+  const [parados, setParados] = useState<LojaParadaAdmin[] | null>(null);
+  const [lembretes, setLembretes] = useState(false);
   const [msgCobranca, setMsgCobranca] = useState<string | null>(null);
 
   async function carregar() {
@@ -96,6 +99,7 @@ export default function AdminPage() {
     setRestaurantes(data.restaurantes ?? []);
     setContadores(data.contadores ?? null);
     setStatusCobranca(data.cobranca ?? null);
+    setParados(data.parados ?? null);
 
     const cfgRes = await fetch("/api/admin/config");
     if (cfgRes.ok) {
@@ -112,6 +116,7 @@ export default function AdminPage() {
       const ml = map.get("meta_lucro_padrao");
       if (ml != null) setMeta(String(ml));
       setCobrancaAtiva(map.get("cobranca_ativa") === true);
+      setLembretes(map.get("lembretes_ativos") === true);
       const dt = map.get("dias_teste");
       const p2 = map.get("preco_renovacao");
       setDiasTeste(dt != null ? String(dt) : "7");
@@ -311,6 +316,13 @@ export default function AdminPage() {
           <Kpi rotulo="Vendas pagas" valor={contadores.vendas ?? 0} destaque />
         </div>
       )}
+
+      <AdminParados
+        key={`${lembretes}-${versaoFaixas}`}
+        lojas={parados}
+        lembretesAtivos={lembretes}
+        onLembretes={(v) => salvarConfig("lembretes_ativos", v)}
+      />
 
       {/* Venda do acesso */}
       <Card className="mb-8">

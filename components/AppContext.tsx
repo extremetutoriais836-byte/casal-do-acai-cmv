@@ -14,8 +14,10 @@ import { getConfigApp, CONFIG_PADRAO, type ConfigApp } from "@/lib/config";
 import { carregarCardapio } from "@/lib/cardapio";
 import { etapasFechadas, precoPorConferir } from "@/lib/conferencia";
 import { traduzErroBanco } from "@/lib/erros";
+import { amanha, deveLembrar, DIAS_LEMBRETE } from "@/lib/lembrete";
+import { diasDesdeVisita } from "@/lib/visita";
 import { carregarPlanejados } from "@/lib/planejados";
-import { calcularProgresso } from "@/lib/progresso";
+import { calcularProgresso, linkDoPasso } from "@/lib/progresso";
 import { revisar } from "@/lib/revisao";
 import type { FaixaInsumo } from "@/lib/sanidade";
 import { carregarTemplates, precosDeExemplo } from "@/lib/templates";
@@ -32,7 +34,7 @@ export interface Contadores {
   fichasMontadas: number;
   custos: number;
   /** "4 de 10 itens montados". null = a conta não disse quantos itens tem. */
-  cardapio: { montados: number; total: number } | null;
+  cardapio: { montados: number; total: number; proximo: { texto: string; href: string } | null } | null;
   /** Preços do cardápio padrão que ninguém trocou nem confirmou. */
   precosDeExemplo: number;
   /** Quantos cartões há em "Revisar meu cadastro". */
@@ -62,6 +64,9 @@ interface AppState {
   definirItensCardapio: (n: number) => Promise<string | null>;
   /** "Agora não" da faixa: não pergunta de novo. */
   adiarItensCardapio: () => Promise<string | null>;
+  /** "Faltam 8 dos seus 10 itens": decidido uma vez, ao abrir o app. */
+  lembrete: boolean;
+  fecharLembrete: () => void;
   abrirTutorial: () => void;
   fecharTutorial: () => void;
 }
@@ -96,8 +101,8 @@ async function carregarContadores(
     const exemplos = precosDeExemplo(templates);
     let cardapio: Contadores["cardapio"] = null;
     if (declarado !== null) {
-      const { montados, total } = calcularProgresso({ declarado, fichas, insumoPorId, planejados, exemplos });
-      cardapio = { montados, total };
+      const p = calcularProgresso({ declarado, fichas, insumoPorId, planejados, exemplos });
+      cardapio = { montados: p.montados, total: p.total, proximo: linkDoPasso(p) };
     }
     return {
       insumos: insumos.length,
@@ -132,6 +137,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [carregando, setCarregando] = useState(true);
   const [tutorialAberto, setTutorialAberto] = useState(false);
   // Segunda parte do tour, logo depois de terminar os ingredientes.
+  const [lembrete, setLembrete] = useState(false);
   const [continuandoTour, setContinuandoTour] = useState(false);
 
   const recarregarContadores = useCallback(async () => {
@@ -140,7 +146,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [restaurante, config.faixasInsumo]);
 
   const gravarRestaurante = useCallback(
-    async (campos: Partial<Pick<Restaurante, "itens_cardapio" | "itens_cardapio_adiado_em" | "insumos_concluidos_em">>) => {
+    async (campos: Partial<Pick<Restaurante, "itens_cardapio" | "itens_cardapio_adiado_em" | "insumos_concluidos_em" | "lembrete_adiado_ate">>) => {
       if (!restaurante) return "Sua conta ainda está carregando. Tente de novo.";
       const { error } = await supabase.from("restaurantes").update(campos).eq("id", restaurante.id);
       if (error) {
@@ -183,8 +189,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       void supabase.rpc("registrar_visita").then(({ error }) => {
         if (error) console.warn("[visita] não registrou:", error.message);
       });
-      setContadores(await carregarContadores(u.id, r.itens_cardapio, cfg.faixasInsumo));
+      const c = await carregarContadores(u.id, r.itens_cardapio, cfg.faixasInsumo);
+      setContadores(c);
       if (!r.onboarding_ok) setTutorialAberto(true);
+      else if (cfg.lembretesAtivos) setLembrete(deveLembrar(r, c.cardapio, new Date()));
       setCarregando(false);
     })();
     return () => {
@@ -222,8 +230,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setRestaurante,
     recarregarRestaurante,
     recarregarContadores,
-    definirItensCardapio: (n) => gravarRestaurante({ itens_cardapio: n }),
+    definirItensCardapio: (n) => {
+      // Conta antiga que acabou de dizer o número não leva o lembrete na mesma hora.
+      const hoje = new Date();
+      const antiga = (diasDesdeVisita(restaurante?.created_at ?? null, hoje) ?? 0) >= DIAS_LEMBRETE[0];
+      const primeiraVez = restaurante?.itens_cardapio === null;
+      return gravarRestaurante({ itens_cardapio: n, ...(primeiraVez && antiga ? { lembrete_adiado_ate: amanha(hoje) } : {}) });
+    },
     adiarItensCardapio: () => gravarRestaurante({ itens_cardapio_adiado_em: new Date().toISOString() }),
+    lembrete,
+    fecharLembrete: () => setLembrete(false),
     abrirTutorial: () => setTutorialAberto(true),
     fecharTutorial: () => {
       setTutorialAberto(false);

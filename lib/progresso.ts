@@ -109,6 +109,15 @@ export type ProximoPasso =
   | { tipo: "planejado"; id: string; nome: string; texto: string }
   | { tipo: "sem_nome"; texto: string };
 
+/** Onde o próximo passo leva. Só preço de exemplo pendente leva aos ingredientes. */
+export function linkDoPasso(p: Pick<Progresso, "proximo" | "fichas">): { texto: string; href: string } | null {
+  const q = p.proximo;
+  if (q) return { texto: q.texto, href: q.tipo === "ficha" ? `/fichas?copo=${q.id}` : "/fichas" };
+  return p.fichas.some((f) => f.pendencia === "precos_de_exemplo")
+    ? { texto: "Conferir os preços de exemplo", href: "/insumos" }
+    : null;
+}
+
 export interface Progresso {
   montados: number;
   total: number;

@@ -10,6 +10,7 @@ import { Logo } from "@/components/Logo";
 import { NavegacaoEtapas } from "@/components/NavegacaoEtapas";
 import { LiberarAcesso } from "@/components/LiberarAcesso";
 import { AvisoVencimento } from "@/components/AvisoVencimento";
+import { LembreteCardapio } from "@/components/LembreteCardapio";
 import { FaixaCardapio, PerguntaCardapio } from "@/components/PerguntaCardapio";
 import { EtapaFechada, FaixaExemplos, FaixaRevisar } from "@/components/EtapaFechada";
 import { NAV_ITENS } from "@/components/nav";
@@ -18,7 +19,7 @@ import { ROTAS_DEPOIS_DOS_INGREDIENTES } from "@/lib/conferencia";
 import { comoPerguntar } from "@/lib/progresso";
 
 function Shell({ children }: { children: React.ReactNode }) {
-  const { carregando, restaurante, config, contadores, fechadas } = useApp();
+  const { carregando, restaurante, config, contadores, fechadas, lembrete, tutorialAberto } = useApp();
 
   // Cobrança ligada e sem assinatura em dia: a tela de compra toma o lugar
   // do app. Desligada, todo mundo entra — é assim que o app se comporta até
@@ -128,6 +129,8 @@ function Shell({ children }: { children: React.ReactNode }) {
 
       {/* O tutorial é de como usar o app: só depois que o acesso está liberado. */}
       {!aguardandoPagamento && !perguntarAntes && <TourGuiado />}
+      {lembrete && !carregando && !tutorialAberto && !aguardandoPagamento && !perguntarAntes && !restaurante?.bloqueado &&
+        pathname !== "/assinatura" && <LembreteCardapio />}
     </div>
   );
 }

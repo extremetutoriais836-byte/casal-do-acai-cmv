@@ -4,24 +4,25 @@ import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { isAdminEmail } from "@/lib/admin";
 import { STATUS_PAGOS, ambienteDaChave, limparChaveAsaas, normalizarAmbiente } from "@/lib/asaas";
 import { estenderUmMes } from "@/lib/acesso";
-import { diasDesdeVisita } from "@/lib/visita";
-import { alertasPorConta } from "@/lib/alertasPorConta";
+import { diasDesdeVisita, textoUltimaVisita } from "@/lib/visita";
+import { getConfigApp } from "@/lib/config";
+import { DIAS_LEMBRETE, etapaParada, ordenarParadas } from "@/lib/lembrete";
+import { situacaoPorConta, type SituacaoConta } from "@/lib/situacaoPorConta";
 
-/** Confere a sessão e devolve o e-mail se for admin (senão null). */
-async function emailAdmin(): Promise<string | null> {
+/** Confere a sessão e devolve o usuário se for admin (senão null). */
+async function usuarioAdmin(): Promise<{ id: string } | null> {
   const supabase = await getSupabaseServer();
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  const email = user?.email ?? null;
-  return isAdminEmail(email) ? email : null;
+  return user && isAdminEmail(user.email) ? { id: user.id } : null;
 }
 
 export async function GET(request: Request) {
-  const email = await emailAdmin();
+  const quem = await usuarioAdmin();
   const probe = new URL(request.url).searchParams.get("probe");
 
-  if (!email) {
+  if (!quem) {
     // probe é usado pela sidebar só p/ decidir se mostra o link — não é erro.
     if (probe) return NextResponse.json({ admin: false });
     return NextResponse.json({ admin: false, erro: "Acesso restrito." }, { status: 403 });
@@ -30,21 +31,24 @@ export async function GET(request: Request) {
 
   try {
     const admin = getSupabaseAdmin();
-    const [{ data: restaurantes }, { data: fichas }, { data: compras }, alertas] = await Promise.all([
+    const [{ data: restaurantes }, { data: fichas }, { data: compras }, config] = await Promise.all([
       admin
         .from("restaurantes")
         .select(
-          "id, nome, email, telefone, onboarding_ok, bloqueado, acesso, acesso_ate, created_at, ultima_visita, assinatura_status, teste_ate"
+          "id, nome, email, telefone, onboarding_ok, bloqueado, acesso, acesso_ate, created_at, ultima_visita, assinatura_status, teste_ate, " +
+            "itens_cardapio, insumos_concluidos_em, copos_mes"
         )
         .order("created_at", { ascending: false }),
       admin.from("fichas_tecnicas").select("restaurante_id"),
       admin.from("compras").select("restaurante_id, status, valor"),
-      // Só a contagem: a Locus vê quem precisa de ajuda, sem editar por ele.
-      alertasPorConta(admin).catch((e) => {
-        console.error("[admin] alertas do cadastro:", e);
-        return null;
-      }),
+      getConfigApp(admin),
     ]);
+    const lojas = (restaurantes as unknown as AdminRow[]) ?? [];
+    // Só a contagem: a Locus vê quem precisa de ajuda, sem editar por ele.
+    const situacao = await situacaoPorConta(admin, config, lojas).catch((e) => {
+      console.error("[admin] situação das contas:", e);
+      return null;
+    });
 
     const fichasPorRest = new Map<string, number>();
     for (const f of (fichas as { restaurante_id: string }[]) ?? []) {
@@ -52,10 +56,10 @@ export async function GET(request: Request) {
     }
 
     const agora = Date.now();
-    const lista = ((restaurantes as AdminRow[]) ?? []).map((r) => ({
+    const lista = lojas.map((r) => ({
       ...r,
       fichas: fichasPorRest.get(r.id) ?? 0,
-      alertas: alertas ? (alertas.get(r.id) ?? 0) : null,
+      alertas: situacao ? (situacao.get(r.id)?.alertas ?? 0) : null,
       // Calculado aqui, com o relógio do servidor, e não na tela.
       assinatura_valida: Boolean(r.acesso_ate) && new Date(r.acesso_ate as string).getTime() > agora,
       dias_sem_visita: diasDesdeVisita(r.ultima_visita, new Date(agora)),
@@ -83,7 +87,14 @@ export async function GET(request: Request) {
         normalizarAmbiente(process.env.ASAAS_ENV),
     };
 
-    return NextResponse.json({ admin: true, restaurantes: lista, contadores, cobranca });
+    const parados = situacao
+      ? await quemParou(admin, lojas, situacao, config, new Date(agora)).catch((e) => {
+          console.error("[admin] quem parou:", e);
+          return null;
+        })
+      : null;
+
+    return NextResponse.json({ admin: true, restaurantes: lista, contadores, cobranca, parados });
   } catch (e) {
     return NextResponse.json(
       { admin: true, erro: (e as Error).message || "Falha ao ler dados." },
@@ -98,17 +109,31 @@ export async function GET(request: Request) {
  *   { restauranteId, acesso: 'liberado'|'pendente' } cortesia sem prazo, ou tirar
  *   { restauranteId, maisUmMes: true }               +1 mês de assinatura (ex.:
  *                                                    pagou por fora do app)
+ *   { restauranteId, chamada: true }                 anota quem abriu o WhatsApp
+ *                                                    desta loja, e quando
  */
 export async function POST(request: Request) {
-  const email = await emailAdmin();
-  if (!email) return NextResponse.json({ erro: "Acesso restrito." }, { status: 403 });
+  const quem = await usuarioAdmin();
+  if (!quem) return NextResponse.json({ erro: "Acesso restrito." }, { status: 403 });
 
   const body = (await request.json().catch(() => ({}))) as {
     restauranteId?: string;
     bloqueado?: boolean;
     acesso?: string;
     maisUmMes?: boolean;
+    chamada?: boolean;
   };
+  if (body.restauranteId && body.chamada === true) {
+    const { error } = await getSupabaseAdmin()
+      .from("contatos_cs")
+      .insert({ restaurante_id: body.restauranteId, por: quem.id, motivo: "chamada" });
+    if (error) {
+      console.error("[admin] chamada:", error);
+      return NextResponse.json({ erro: "Não anotou a chamada." }, { status: 500 });
+    }
+    return NextResponse.json({ ok: true });
+  }
+
   const mudanca: Record<string, unknown> = {};
   if (typeof body.bloqueado === "boolean") mudanca.bloqueado = body.bloqueado;
   if (body.acesso === "liberado" || body.acesso === "pendente") {
@@ -140,6 +165,63 @@ export async function POST(request: Request) {
   }
 }
 
+/** "Quem parou no meio": 2 dias ou mais e alguma etapa por terminar. */
+async function quemParou(
+  admin: ReturnType<typeof getSupabaseAdmin>,
+  lojas: AdminRow[],
+  situacao: Map<string, SituacaoConta>,
+  config: Awaited<ReturnType<typeof getConfigApp>>,
+  agora: Date
+) {
+  const { data, error } = await admin
+    .from("contatos_cs")
+    .select("restaurante_id, por, motivo, criado_em")
+    .order("criado_em", { ascending: false })
+    .limit(1000);
+  if (error) throw error;
+  const contatos = (data ?? []) as { restaurante_id: string; por: string; motivo: string; criado_em: string }[];
+  const ultimo = (loja: string, motivo: string) => contatos.find((c) => c.restaurante_id === loja && c.motivo === motivo);
+
+  // Quem chamou aparece pelo começo do e-mail; só admins veem este painel.
+  const autores = [...new Set(contatos.filter((c) => c.motivo === "chamada").map((c) => c.por))];
+  const nomes = new Map(
+    await Promise.all(
+      autores.map(async (id): Promise<[string, string]> => {
+        const { data } = await admin.auth.admin.getUserById(id);
+        return [id, data.user?.email?.split("@")[0] ?? "equipe"];
+      })
+    )
+  );
+
+  return ordenarParadas(
+    lojas.flatMap((r) => {
+      const s = situacao.get(r.id);
+      const dias = diasDesdeVisita(r.created_at, agora) ?? 0;
+      const etapa = s && etapaParada({ ...r, ...s }, config, agora);
+      const ajuda = ultimo(r.id, "pediu_ajuda");
+      const chamada = ultimo(r.id, "chamada");
+      const pediuAjudaEm = ajuda && (!chamada || ajuda.criado_em > chamada.criado_em) ? ajuda.criado_em : null;
+      if (!s || r.bloqueado || (!pediuAjudaEm && (!etapa || dias < DIAS_LEMBRETE[0]))) return [];
+      return [
+        {
+          id: r.id,
+          nome: r.nome,
+          telefone: r.telefone,
+          etapa: etapa ?? ("copos" as const),
+          dias,
+          insumos: s.insumos,
+          montados: s.montados,
+          total: s.total,
+          declarou: r.itens_cardapio !== null,
+          pediuAjudaEm,
+          chamada: chamada ? { em: chamada.criado_em, por: nomes.get(chamada.por) ?? "equipe" } : null,
+          ultimaVisita: textoUltimaVisita(r.ultima_visita, diasDesdeVisita(r.ultima_visita, agora)),
+        },
+      ];
+    })
+  );
+}
+
 interface AdminRow {
   id: string;
   nome: string;
@@ -153,6 +235,9 @@ interface AdminRow {
   teste_ate: string | null;
   created_at: string;
   ultima_visita: string | null;
+  itens_cardapio: number | null;
+  insumos_concluidos_em: string | null;
+  copos_mes: number | null;
 }
 
 /** Corte ISO de 7 dias atrás. Sem Date.now() proibido — new Date() é permitido aqui (runtime Node). */
