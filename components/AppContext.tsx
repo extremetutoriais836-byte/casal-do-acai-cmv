@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { User } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
@@ -9,6 +9,7 @@ import {
   getRestaurante,
   type Restaurante,
 } from "@/lib/restaurante";
+import { canaisDaLoja, canalPrincipal, type Canal } from "@/lib/canais";
 import { getConfigApp, CONFIG_PADRAO, type ConfigApp } from "@/lib/config";
 import { carregarCardapio } from "@/lib/cardapio";
 import { etapasFechadas, precoPorConferir } from "@/lib/conferencia";
@@ -42,6 +43,10 @@ interface AppState {
   user: User | null;
   restaurante: Restaurante | null;
   config: ConfigApp;
+  /** Onde a loja vende: sempre os quatro lugares, na ordem da tela. */
+  canais: Canal[];
+  /** O primeiro ligado: preço em destaque, meta do mês e simulador. */
+  principal: Canal | null;
   contadores: Contadores;
   carregando: boolean;
   tutorialAberto: boolean;
@@ -187,12 +192,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, [router]);
 
+  const canais = useMemo(
+    () => (restaurante ? canaisDaLoja(restaurante, config.taxasPlataformas) : []),
+    [restaurante, config.taxasPlataformas]
+  );
+  const principal = useMemo(() => (canais.length > 0 ? canalPrincipal(canais) : null), [canais]);
+
   const fechadas = restaurante !== null && etapasFechadas(restaurante, config.etapasEmOrdemDesde);
 
   const value: AppState = {
     user,
     restaurante,
     config,
+    canais,
+    principal,
     contadores,
     carregando,
     tutorialAberto,

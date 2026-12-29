@@ -187,6 +187,9 @@ Os `.sql` na raiz são migrações idempotentes:
     `fichas_tecnicas.alertas_confirmados` e RPC `trocar_insumo` (nos copos da lista, um ingrediente por outro da
     mesma loja, com histórico). `/revisar` mostra os alertas da conta (`lib/revisao.ts`), grava só no clique e
     desfaz pelo `antes` do histórico, só se nada mudou depois. O `/admin` mostra a contagem por conta.
+33. `schema_canais.sql` — **só aditiva**, rodar ANTES de publicar o app. Tabela `canais_venda`, preenchida uma
+    vez só: conta que já existia entra com o app que usa e a MESMA taxa, mais o balcão ligado com taxa 0.
+    Rodar de novo não mexe em quem se cadastrou depois. As colunas antigas de `restaurantes` ficam como estão.
 
 > **Dois formatos em `templates_ficha`.** Os 5 modelos da v1 têm `insumos` como
 > **array**; os 4 da v2, como **objeto** com `catalogo` e `itens`. Os antigos ficam
@@ -213,6 +216,8 @@ Os `.sql` na raiz são migrações idempotentes:
   `origem_template` (chave do import idempotente).
 - `ingredientes_ficha` — junção N:N ficha×insumo. `quantidade_utilizada` na **unidade original** do insumo.
   `tipo`: `base` (sempre vai) ou `adicional_gratis` (o cliente escolhe; contam os N mais caros).
+- `canais_venda` — onde a loja vende (uma linha por canal: `ativo`, `modelo`, `taxa_pct`,
+  `custo_por_pedido`, `itens_por_pedido`). Sem delete: desligar é `ativo = false`.
 - `custos_fixos` — gastos mensais. A tela edita a linha `descricao = 'Gastos da loja'`;
   as demais linhas somam a ela (ficam atrás de "Detalhar gastos").
 - `compras` — uma linha por cobrança no Asaas (`asaas_payment_id` único, `status` do Asaas,
@@ -271,6 +276,14 @@ public/locus-logo-escuro.svg · locus-logo-claro.svg · locus-simbolo.svg   a ma
   `carregarCardapio()` (lib/cardapio), monta a loja com `paraLojaCalc()` e chama
   `calcularCopo()` / `resumoMeta()` / `simularDesconto()`. Se precisar de um número novo,
   ele nasce no motor, com teste.
+- **Preço por canal** (`lib/canais.ts`): o mesmo copo tem um preço no iFood, 99Food, Keeta e balcão.
+  `useApp()` entrega `canais` (sempre os quatro) e `principal` (o primeiro ligado com taxa, na ordem
+  acima); toda conta passa por `paraLojaCalc(loja, gasto, canal)`. O principal manda no destaque, na
+  meta do mês, no simulador e no preço de hoje. Sem linha em `canais_venda` = conta nova: iFood,
+  99Food e balcão com as taxas de referência; a primeira gravação salva os quatro. Canal sem taxa
+  (Keeta) nunca mostra preço. O app principal é espelhado em `restaurantes.plataforma`,
+  `modelo_entrega` e `taxa_entrega`: é o caminho de volta. 99Food com entrega da 99 soma
+  `custo_por_pedido / itens_por_pedido` antes de dividir pela taxa.
 - **Lucro por copo confirmado:** quando o lucro pedido passa de `LUCRO_ALTO_VEZES` (2) vezes o
   custo do copo, as telas perguntam antes de mostrar preço (`lib/lucro.ts`). O "sim" fica em
   `fichas_tecnicas.alertas_confirmados`, chave `lucro_alto|<valor>`: outro valor pergunta de novo.

@@ -212,7 +212,7 @@ await passo('a conta completa abre', async () => {
 
 await passo('lista de preços e aviso de preço de exemplo', async () => {
   const txt = await pg.locator('main').innerText();
-  if (!/Preços para o iFood/.test(txt)) throw new Error('lista para copiar ausente');
+  if (!/Preços (para o iFood )?— /.test(txt)) throw new Error('lista para copiar ausente');
   if (!/ainda são de exemplo/.test(txt)) throw new Error('aviso de preço de exemplo ausente');
   console.log('       lista presente e aviso presente');
   await tiro('12-levar-precos');

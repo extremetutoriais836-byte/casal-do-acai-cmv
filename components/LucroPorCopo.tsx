@@ -4,6 +4,7 @@ import { useState } from "react";
 import { TriangleAlert } from "lucide-react";
 import { AvisoNumero } from "@/components/AvisoNumero";
 import { Botao, Card, Dica, Input } from "@/components/ui";
+import { noCanal, type CanalId } from "@/lib/canais";
 import { divisaoDoPreco, type ResultadoCopo } from "@/lib/calculo";
 import { brl } from "@/lib/format";
 import { lerNumeroBR, numeroParaCampo, type LeituraNumero } from "@/lib/numero";
@@ -14,13 +15,13 @@ const OPCOES = [3, 4, 5];
 export function LucroPorCopo({
   valor,
   exemplo,
-  app,
+  canal,
   onSalvar,
 }: {
   valor: number;
   /** Copo em destaque, para mostrar para onde vai cada real. null = sem preço agora. */
   exemplo: ResultadoCopo | null;
-  app: string;
+  canal: CanalId;
   onSalvar: (v: number) => Promise<void> | void;
 }) {
   const daLista = OPCOES.includes(valor);
@@ -105,12 +106,12 @@ export function LucroPorCopo({
       {exemplo && d && (
         <div className="mt-4 border-t border-line pt-3">
           <p className="text-xs text-muted">
-            De cada <strong className="text-ink">{brl(exemplo.precoSugerido)}</strong> do {exemplo.nome.toLowerCase()}:
+            De cada <strong className="text-ink">{brl(exemplo.precoSugerido)}</strong> do {exemplo.nome.toLowerCase()} {noCanal(canal)}:
           </p>
           <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1.5 text-sm sm:grid-cols-4">
             <Parte rotulo="paga o copo" valor={d.copo} />
             {d.loja > 0 && <Parte rotulo="paga a loja" valor={d.loja} />}
-            <Parte rotulo={`fica com o ${app}`} valor={d.app} />
+            {d.app > 0 && <Parte rotulo={canal === "balcao" ? "maquininha" : `vai para ${noCanal(canal).slice(1)}`} valor={d.app} />}
             <Parte rotulo="sobra para você" valor={d.voce} destaque />
           </dl>
         </div>

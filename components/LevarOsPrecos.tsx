@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { ClipboardCheck, Copy, Download } from "lucide-react";
 
-import type { ResultadoCopo } from "@/lib/calculo";
-import { csvDosPrecos, nomeDoArquivo, textoDaLista } from "@/lib/precos";
+import { noCanal } from "@/lib/canais";
+import { csvDosPrecos, nomeDoArquivo, textoDaLista, type PrecosDoCanal } from "@/lib/precos";
 
 /**
  * O fim da jornada: levar os preços embora.
@@ -19,21 +19,17 @@ import { csvDosPrecos, nomeDoArquivo, textoDaLista } from "@/lib/precos";
  */
 
 export function LevarOsPrecos({
-  resultados,
+  canais,
   nomeLoja,
-  taxa,
-  app = "iFood",
 }: {
-  resultados: ResultadoCopo[];
+  /** Só os lugares com preço; o primeiro é o principal. */
+  canais: PrecosDoCanal[];
   nomeLoja: string;
-  taxa: number;
-  /** Nome do app de delivery escolhido em Minha loja. */
-  app?: string;
 }) {
   const [copiado, setCopiado] = useState(false);
   const [erroCopia, setErroCopia] = useState(false);
 
-  const texto = textoDaLista(resultados, nomeLoja, taxa, app);
+  const texto = textoDaLista(canais, nomeLoja);
 
   async function copiar() {
     setErroCopia(false);
@@ -51,7 +47,7 @@ export function LevarOsPrecos({
 
   function baixar() {
     // BOM: sem ele o Excel em português abre "Açaí" como "AÃ§aÃ­".
-    const blob = new Blob(["﻿" + csvDosPrecos(resultados)], {
+    const blob = new Blob(["﻿" + csvDosPrecos(canais)], {
       type: "text/csv;charset=utf-8;",
     });
     const url = URL.createObjectURL(blob);
@@ -62,13 +58,13 @@ export function LevarOsPrecos({
     URL.revokeObjectURL(url);
   }
 
-  if (resultados.length === 0) return null;
+  if (!canais[0]?.resultados.length) return null;
 
   return (
     <div className="rounded-2xl border border-line bg-card p-5">
       <h2 className="text-sm font-bold text-ink">Agora leve para o seu cardápio</h2>
       <p className="mt-1 text-xs text-muted">
-        Estes são os preços para digitar no {app}. Copie para consultar enquanto edita, ou
+        Estes são os preços para {canais.length > 1 ? "cada lugar onde você vende" : `digitar ${noCanal(canais[0].id)}`}. Copie para consultar enquanto edita, ou
         baixe a planilha com a conta aberta.
       </p>
 

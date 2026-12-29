@@ -7,6 +7,7 @@ import { ChevronDown, Pencil, ShoppingBasket } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useApp } from "@/components/AppContext";
 import { brl, num, pct } from "@/lib/format";
+import { emCadaCanal, tituloCanal, type Canal, type PrecoNoCanal } from "@/lib/canais";
 import { calcularCopo, type LinhaItem, type ResultadoCopo } from "@/lib/calculo";
 import { perguntarLucro } from "@/lib/lucro";
 import {
@@ -14,6 +15,7 @@ import {
   carregarGastoFixo,
   paraFichaCalc,
   type DadosCardapio,
+  type FichaRow,
 } from "@/lib/cardapio";
 import { paraLojaCalc } from "@/lib/restaurante";
 import { PageTitulo, Card, Vazio, CampoBusca, normalizar } from "@/components/ui";
@@ -52,7 +54,7 @@ function Cabecalho() {
 }
 
 function Conteudo() {
-  const { restaurante } = useApp();
+  const { restaurante, canais, principal } = useApp();
   const params = useSearchParams();
   const copoNaUrl = params.get("copo");
 
@@ -88,13 +90,16 @@ function Conteudo() {
     return dados?.fichas[0]?.id ?? null;
   }, [mexeu, abertaManual, copoNaUrl, dados]);
 
-  const resultados = useMemo<ResultadoCopo[]>(() => {
-    if (!dados || !restaurante) return [];
-    const loja = paraLojaCalc(restaurante, gastoFixo);
-    return dados.fichas.map((f) =>
-      calcularCopo(paraFichaCalc(f, dados.insumoPorId), dados.calcPorId, loja)
-    );
-  }, [dados, restaurante, gastoFixo]);
+  const { resultados, porCanal } = useMemo(() => {
+    const vazio = { resultados: [] as ResultadoCopo[], porCanal: new Map<string, PrecoNoCanal[]>() };
+    if (!dados || !restaurante || !principal) return vazio;
+    const calcular = (f: FichaRow) => (c: Canal) =>
+      calcularCopo(paraFichaCalc(f, dados.insumoPorId), dados.calcPorId, paraLojaCalc(restaurante, gastoFixo, c));
+    return {
+      resultados: dados.fichas.map((f) => calcular(f)(principal)),
+      porCanal: new Map(dados.fichas.map((f) => [f.id, emCadaCanal(canais, calcular(f))])),
+    };
+  }, [dados, restaurante, gastoFixo, canais, principal]);
 
   const filtrados = useMemo(() => {
     const q = normalizar(busca);
@@ -179,6 +184,7 @@ function Conteudo() {
               {expandida && (
                 <Detalhe
                   r={r}
+                  precos={porCanal.get(r.fichaId) ?? []}
                   semPreco={perguntarLucro(r, dados?.fichas.find((f) => f.id === r.fichaId)?.alertas_confirmados)}
                 />
               )}
@@ -199,7 +205,7 @@ function Conteudo() {
  *  Os três blocos da conta
  * ================================================================== */
 
-function Detalhe({ r, semPreco }: { r: ResultadoCopo; semPreco: boolean }) {
+function Detalhe({ r, precos, semPreco }: { r: ResultadoCopo; precos: PrecoNoCanal[]; semPreco: boolean }) {
   const semItens = r.itensBase.length === 0 && r.adicionais.length === 0;
 
   if (semItens) {
@@ -303,16 +309,32 @@ function Detalhe({ r, semPreco }: { r: ResultadoCopo; semPreco: boolean }) {
       <div className="mt-4 rounded-lg bg-warn-soft px-3 py-2.5 text-xs text-ink">
         O lucro pedido, {brl(r.metaLucro)}, passa de 2 vezes o custo deste copo. Confirme em{" "}
         <Link href="/dashboard" className="font-semibold text-brand underline">
-          Seu preço no app
+          Seus preços
         </Link>{" "}
         para ver o preço.
       </div>
       ) : (
       <div className="mt-4 rounded-lg bg-card px-3 py-2.5 text-xs text-muted ring-1 ring-line">
-        No preço sugerido de <strong className="text-ink">{brl(r.precoSugerido)}</strong>, o
-        custo do copo é <strong className="text-ink">{pct(r.cmvPct)}</strong> do preço, e
-        sobram <strong className="text-ink">{brl(r.sobra)}</strong> depois da taxa de{" "}
-        {num(r.taxa, 1)} %.
+        <ul className="space-y-1.5">
+          {precos.map(({ canal, r: x }) => (
+            <li key={canal.id}>
+              <strong className="text-ink">{tituloCanal(canal.id)}:</strong>{" "}
+              {x === null ? (
+                <Link href="/custos-fixos" className="font-semibold text-brand underline">
+                  digite sua taxa
+                </Link>
+              ) : (
+                <>
+                  no preço sugerido de <strong className="text-ink">{brl(x.precoSugerido)}</strong>, o custo do copo é{" "}
+                  <strong className="text-ink">{pct(x.cmvPct)}</strong> do preço, e sobram{" "}
+                  <strong className="text-ink">{brl(x.sobra)}</strong>
+                  {x.taxa > 0 && <> depois da taxa de {num(x.taxa, 1)} %</>}
+                  {x.entrega > 0 && <> e de {brl(x.entrega)} da entrega</>}.
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
       </div>
       )}
 

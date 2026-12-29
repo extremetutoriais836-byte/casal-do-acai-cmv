@@ -41,7 +41,7 @@ const MOSTRAR = 8;
 type Gravacao = PromiseLike<{ error: { hint?: string | null; message?: string; code?: string } | null }>;
 
 export default function RevisarPage() {
-  const { restaurante, config, recarregarContadores } = useApp();
+  const { restaurante, principal, config, recarregarContadores } = useApp();
   const [dados, setDados] = useState<DadosCardapio | null>(null);
   const [gastoFixo, setGastoFixo] = useState(0);
   const [exemplos, setExemplos] = useState<Map<string, number>>(new Map());
@@ -110,7 +110,7 @@ export default function RevisarPage() {
     setOcupado(false);
   }
 
-  if (!dados || !revisao || !restaurante) {
+  if (!dados || !revisao || !restaurante || !principal) {
     return (
       <>
         <Titulo />
@@ -119,7 +119,7 @@ export default function RevisarPage() {
     );
   }
 
-  const loja = paraLojaCalc(restaurante, gastoFixo);
+  const loja = paraLojaCalc(restaurante, gastoFixo, principal);
   const base = { insumos: dados.insumos, fichas: dados.fichas, loja };
   const nomes = new Map(dados.insumos.map((i) => [i.id, i.nome]));
 

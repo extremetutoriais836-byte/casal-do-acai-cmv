@@ -50,7 +50,7 @@ const RESULTADOS = [
 ];
 
 describe("texto para colar no WhatsApp", () => {
-  const txt = textoDaLista(RESULTADOS, "Açaí do Centro", 30);
+  const txt = textoDaLista([{ id: "ifood", resultados: RESULTADOS }], "Açaí do Centro");
 
   it("abre com o nome da loja", () => {
     expect(semNbsp(txt.split("\n")[0])).toBe("Preços para o iFood — Açaí do Centro");
@@ -80,7 +80,7 @@ describe("texto para colar no WhatsApp", () => {
 });
 
 describe("planilha", () => {
-  const csv = csvDosPrecos(RESULTADOS);
+  const csv = csvDosPrecos([{ id: "ifood", resultados: RESULTADOS }]);
   const linhas = csv.split("\r\n");
 
   it("tem o cabeçalho que a spec define, na ordem", () => {
@@ -118,8 +118,45 @@ describe("planilha", () => {
       INSUMOS,
       LOJA
     );
-    const linha = csvDosPrecos([esquisito]).split("\r\n")[1];
+    const linha = csvDosPrecos([{ id: "ifood", resultados: [esquisito] }]).split("\r\n")[1];
     expect(linha.split(";")).toHaveLength(12);
     expect(linha.startsWith("Copo grande, o maior;")).toBe(true);
+  });
+});
+
+describe("vendendo em mais de um lugar", () => {
+  const em = (taxaApp: number, entregaPorItem = 0) =>
+    [copo("a", "Copo de 300 ml", 160), copo("b", "Copo de 500 ml", 280)].map((c) =>
+      calcularCopo(c, INSUMOS, { ...LOJA, taxaApp, entregaPorItem })
+    );
+  const canais = [
+    { id: "ifood" as const, resultados: em(26.2) },
+    { id: "99food" as const, resultados: em(12.1, 4.25) },
+    { id: "balcao" as const, resultados: em(0) },
+  ];
+  const br = (n: number) => n.toFixed(2).replace(".", ",");
+
+  it("o texto traz um bloco por lugar, com o preço de cada um", () => {
+    const linhas = semNbsp(textoDaLista(canais, "Açaí do Centro")).split("\n");
+    expect(linhas[0]).toBe("Preços — Açaí do Centro");
+    for (const [titulo, c] of [["iFood", canais[0]], ["99Food", canais[1]], ["Balcão", canais[2]]] as const) {
+      const k = linhas.indexOf(titulo);
+      expect(linhas[k + 1]).toBe(`Copo de 300 ml: R$ ${br(c.resultados[0].precoSugerido)} (sobram R$ ${br(c.resultados[0].sobra)})`);
+    }
+  });
+
+  it("a planilha mantém as colunas de sempre e soma quatro por lugar", () => {
+    const [cab, l1] = csvDosPrecos(canais).split("\r\n").map((l) => l.split(";"));
+    expect(cab).toHaveLength(12 + 4 * 3);
+    expect(l1).toHaveLength(cab.length);
+    expect(l1[cab.indexOf("preco_balcao")]).toBe(br(canais[2].resultados[0].precoSugerido));
+    expect(l1[cab.indexOf("entrega_99food")]).toBe("4,25");
+    expect(l1[cab.indexOf("preco_sugerido")]).toBe(l1[cab.indexOf("preco_ifood")]);
+  });
+
+  it("só no balcão, o texto não fala em taxa", () => {
+    const txt = semNbsp(textoDaLista([canais[2]], "Açaí do Centro"));
+    expect(txt).toContain("Preços para o balcão — Açaí do Centro");
+    expect(txt).not.toContain("taxa");
   });
 });
