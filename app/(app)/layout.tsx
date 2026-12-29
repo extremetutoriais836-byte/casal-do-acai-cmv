@@ -11,12 +11,14 @@ import { NavegacaoEtapas } from "@/components/NavegacaoEtapas";
 import { LiberarAcesso } from "@/components/LiberarAcesso";
 import { AvisoVencimento } from "@/components/AvisoVencimento";
 import { FaixaCardapio, PerguntaCardapio } from "@/components/PerguntaCardapio";
+import { EtapaFechada, FaixaExemplos } from "@/components/EtapaFechada";
 import { NAV_ITENS } from "@/components/nav";
 import { temAcesso } from "@/lib/acesso";
+import { ROTAS_DEPOIS_DOS_INGREDIENTES } from "@/lib/conferencia";
 import { comoPerguntar } from "@/lib/progresso";
 
 function Shell({ children }: { children: React.ReactNode }) {
-  const { carregando, restaurante, config } = useApp();
+  const { carregando, restaurante, config, contadores, fechadas } = useApp();
 
   // Cobrança ligada e sem assinatura em dia: a tela de compra toma o lugar
   // do app. Desligada, todo mundo entra — é assim que o app se comporta até
@@ -33,6 +35,12 @@ function Shell({ children }: { children: React.ReactNode }) {
     ? comoPerguntar(restaurante, config.itensCardapioDesde)
     : null;
   const perguntarAntes = pergunta === "tela" && pathname !== "/assinatura";
+  const etapaTrancada = fechadas && ROTAS_DEPOIS_DOS_INGREDIENTES.includes(pathname);
+  // Uma faixa por vez, menos na tela do preço: lá o aviso de exemplo sempre aparece.
+  const avisarExemplos =
+    !fechadas &&
+    contadores.precosDeExemplo > 0 &&
+    (pathname === "/dashboard" || (pergunta !== "faixa" && ["/fichas", "/custos-fixos"].includes(pathname)));
   const [drawer, setDrawer] = useState(false);
   const [admin, setAdmin] = useState(false);
 
@@ -104,8 +112,9 @@ function Shell({ children }: { children: React.ReactNode }) {
             <>
               <AvisoVencimento />
               {pergunta === "faixa" && NAV_ITENS.some((i) => i.href === pathname) && <FaixaCardapio />}
-              {children}
-              <NavegacaoEtapas />
+              {avisarExemplos && <FaixaExemplos quantos={contadores.precosDeExemplo} />}
+              {etapaTrancada ? <EtapaFechada /> : children}
+              {!etapaTrancada && <NavegacaoEtapas />}
             </>
           )}
         </main>

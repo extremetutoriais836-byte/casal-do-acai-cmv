@@ -37,6 +37,7 @@ import {
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { ContadorItens } from "@/components/ContadorItens";
 import { CopiarItem, type ItemCopiado } from "@/components/CopiarItem";
+import { FormIngrediente } from "@/components/FormIngrediente";
 import { QuadroCardapio } from "@/components/QuadroCardapio";
 import { carregarPlanejados } from "@/lib/planejados";
 import { calcularProgresso, copoDoPlanejado, limitarItens, type ItemPlanejado } from "@/lib/progresso";
@@ -339,7 +340,12 @@ export default function FichasPage() {
     );
   }
 
-  const semInsumos = dados.insumos.length === 0;
+  const visiveis = dados.insumos.filter((i) => !i.oculto);
+  const semInsumos = visiveis.length === 0;
+  const aoCriarInsumo = async () => {
+    await carregar();
+    await recarregarContadores();
+  };
   const outrosComItens = dados.fichas.filter((f) => f.id !== selecionada?.id && f.itens.length > 0);
 
   return (
@@ -456,7 +462,8 @@ export default function FichasPage() {
 
                   <SeletorInsumo
                     key={`base-${selecionada.id}`}
-                    insumos={dados.insumos}
+                    insumos={visiveis}
+                    onCriado={aoCriarInsumo}
                     jaUsados={selecionada.itens
                       .filter((i) => i.tipo === "base")
                       .map((i) => i.insumo_id)}
@@ -530,7 +537,8 @@ export default function FichasPage() {
 
                   <SeletorInsumo
                     key={`adic-${selecionada.id}`}
-                    insumos={dados.insumos}
+                    insumos={visiveis}
+                    onCriado={aoCriarInsumo}
                     jaUsados={selecionada.itens
                       .filter((i) => i.tipo === "adicional_gratis")
                       .map((i) => i.insumo_id)}
@@ -844,12 +852,17 @@ function SeletorInsumo({
   jaUsados,
   rotulo,
   onAdicionar,
+  onCriado,
 }: {
   insumos: InsumoRow[];
   jaUsados: string[];
   rotulo: string;
   onAdicionar: (insumoId: string, digitado: number) => Promise<boolean>;
+  /** Cadastrou um ingrediente novo daqui: recarrega a lista. */
+  onCriado: () => Promise<void>;
 }) {
+  const { restaurante, config } = useApp();
+  const [criando, setCriando] = useState(false);
   const [aberto, setAberto] = useState(false);
   const [insumoId, setInsumoId] = useState("");
   const [quantidade, setQuantidade] = useState("");
@@ -864,11 +877,10 @@ function SeletorInsumo({
     return (
       <button
         onClick={() => setAberto(true)}
-        disabled={disponiveis.length === 0}
-        className="mt-3 flex items-center gap-1 text-sm font-semibold text-brand hover:text-brand-vivid disabled:opacity-50"
+        className="mt-3 flex items-center gap-1 text-sm font-semibold text-brand hover:text-brand-vivid"
       >
         <Plus size={15} />
-        {disponiveis.length === 0 ? "Todos os ingredientes já estão aqui" : rotulo}
+        {rotulo}
       </button>
     );
   }
@@ -948,6 +960,29 @@ function SeletorInsumo({
           </button>
         </div>
       </div>
+      {criando && restaurante ? (
+        <div className="mt-3">
+          <FormIngrediente
+            original={null}
+            restauranteId={restaurante.id}
+            faixas={config.faixasInsumo}
+            pesos={config.pesosMedios}
+            onCancelar={() => setCriando(false)}
+            onSalvo={async (id) => {
+              await onCriado();
+              setInsumoId(id);
+              setCriando(false);
+            }}
+          />
+          <button type="button" onClick={() => setCriando(false)} className="mt-2 text-xs text-muted underline">
+            Cancelar
+          </button>
+        </div>
+      ) : (
+        <button type="button" onClick={() => setCriando(true)} className="mt-3 text-xs font-semibold text-brand underline">
+          Não está na lista? Cadastrar ingrediente novo
+        </button>
+      )}
     </div>
   );
 }

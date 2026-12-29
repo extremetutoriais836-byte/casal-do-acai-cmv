@@ -85,7 +85,8 @@ export function FormIngrediente({
   restauranteId: string;
   faixas: FaixaInsumo[];
   pesos: PesoMedio[];
-  onSalvo: () => Promise<void> | void;
+  /** Recebe o id do ingrediente gravado. */
+  onSalvo: (id: string) => Promise<void> | void;
   onCancelar: () => void;
 }) {
   const [inicial] = useState(() => (original ? deInsumoSalvo(original) : null));
@@ -337,13 +338,14 @@ export function FormIngrediente({
       alertas_confirmados: conferencia.alertas.reduce<string[]>(confirmarAlerta, []),
       conferido_em: new Date().toISOString(),
     };
-    const { error } = original
+    let id = original?.id ?? "";
+    const { data, error } = original
       ? await supabase.rpc("corrigir_insumo", {
           p_insumo_id: original.id,
           p_dados: { ...colunas, motivo: "edicao" },
           p_itens: conferencia.itens,
         })
-      : await supabase.from("insumos").insert({ ...colunas, restaurante_id: restauranteId });
+      : await supabase.from("insumos").insert({ ...colunas, restaurante_id: restauranteId }).select("id").single();
     if (error) {
       console.error("[ingrediente] erro ao salvar:", error);
       setSalvando(false);
@@ -357,7 +359,8 @@ export function FormIngrediente({
       setErro(traduzErroBanco(error, "salvar o ingrediente"));
       return;
     }
-    await onSalvo();
+    if (!original) id = (data as { id: string }).id;
+    await onSalvo(id);
   }
 
   /* ---------------- tela ---------------- */

@@ -25,7 +25,6 @@ import {
   type DadosCardapio,
 } from "@/lib/cardapio";
 import { paraLojaCalc } from "@/lib/restaurante";
-import { carregarTemplates, ehPrecoDeExemplo, precosDeExemplo } from "@/lib/templates";
 import { PageTitulo, Card, Input, Vazio, Dica } from "@/components/ui";
 import { LevarOsPrecos } from "@/components/LevarOsPrecos";
 
@@ -49,7 +48,6 @@ export default function DashboardPage() {
 
   const [dados, setDados] = useState<DadosCardapio | null>(null);
   const [gastoFixo, setGastoFixo] = useState(0);
-  const [exemplos, setExemplos] = useState<Map<string, number>>(new Map());
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
   const [abrirConta, setAbrirConta] = useState(false);
@@ -58,14 +56,12 @@ export default function DashboardPage() {
 
   const carregar = useCallback(async () => {
     if (!restaurante) return;
-    const [d, g, t] = await Promise.all([
+    const [d, g] = await Promise.all([
       carregarCardapio(supabase, restaurante.id),
       carregarGastoFixo(supabase, restaurante.id),
-      carregarTemplates(supabase),
     ]);
     setDados(d);
     setGastoFixo(g);
-    setExemplos(precosDeExemplo(t));
     setCarregando(false);
   }, [restaurante]);
 
@@ -121,11 +117,6 @@ export default function DashboardPage() {
     () => resumoMeta(resultados, restaurante?.meta_mensal ?? null),
     [resultados, restaurante?.meta_mensal]
   );
-
-  const temPrecoDeExemplo = useMemo(() => {
-    if (!dados || exemplos.size === 0) return false;
-    return dados.insumos.some((i) => ehPrecoDeExemplo(i.nome, i.preco_pago, exemplos));
-  }, [dados, exemplos]);
 
   /* ------------------------- gravações ------------------------------ */
 
@@ -385,20 +376,6 @@ export default function DashboardPage() {
           taxa={principal?.taxa ?? 0}
           app={app}
         />
-
-        {/* ============ 7. Aviso de preço de exemplo ============ */}
-        {temPrecoDeExemplo && (
-          <div className="flex items-start gap-3 rounded-2xl border border-warn/30 bg-warn-soft p-4">
-            <TriangleAlert size={18} className="mt-0.5 shrink-0 text-warn" />
-            <p className="text-sm text-ink">
-              Alguns preços ainda são de exemplo. Troque pelos da sua última compra em{" "}
-              <Link href="/insumos" className="font-semibold text-brand underline">
-                O que você compra
-              </Link>{" "}
-              para o resultado ficar certo.
-            </p>
-          </div>
-        )}
       </div>
     </>
   );
