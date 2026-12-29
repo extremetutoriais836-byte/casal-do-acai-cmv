@@ -1,6 +1,7 @@
 "use client";
 
 import type { User } from "@supabase/supabase-js";
+import { carregarCanais, entregaPorItem, type Canal, type LinhaCanal } from "./canais";
 import { ehPlataforma, type PlataformaId } from "./plataformas";
 import { supabase } from "./supabase";
 import {
@@ -57,6 +58,8 @@ export interface Restaurante {
   created_at: string | null;
   /** Quando tocou em "Já cadastrei tudo o que uso". */
   insumos_concluidos_em: string | null;
+  /** Linhas de `canais_venda`; [] = conta nova que ainda não mexeu; null = não deu para ler. */
+  canais: LinhaCanal[] | null;
 }
 
 /** Usuário logado (ou null). Usar no mount das telas do painel. */
@@ -107,6 +110,7 @@ export async function ensureRestauranteDoUsuario(user: User): Promise<Restaurant
 
 /** Lê o restaurante já com defaults aplicados. */
 export async function getRestaurante(id: string): Promise<Restaurante> {
+  const lerCanais = carregarCanais(supabase, id);
   const { data } = await supabase
     .from("restaurantes")
     .select(
@@ -122,6 +126,7 @@ export async function getRestaurante(id: string): Promise<Restaurante> {
   const r = (data ?? {}) as Partial<Restaurante>;
   return {
     id,
+    canais: await lerCanais,
     nome: r.nome ?? "Minha açaiteria",
     email: r.email ?? null,
     telefone: r.telefone ?? null,
@@ -153,14 +158,16 @@ export async function getRestaurante(id: string): Promise<Restaurante> {
 }
 
 /**
- * Restaurante + gasto fixo do mês na forma que o motor entende. Existe
- * para nenhuma tela ter de lembrar quais campos o cálculo consome.
+ * Restaurante + gasto fixo do mês + canal de venda, na forma que o motor
+ * entende. Existe para nenhuma tela ter de lembrar quais campos o cálculo
+ * consome. O canal vem de `useApp()`: `principal` ou um de `canais`.
  */
-export function paraLojaCalc(r: Restaurante, gastoFixoMes: number): LojaCalc {
+export function paraLojaCalc(r: Restaurante, gastoFixoMes: number, canal: Canal): LojaCalc {
   return {
     modeloEntrega: r.modelo_entrega,
     taxaPlataforma: r.taxa_plataforma,
-    taxaApp: r.taxa_entrega,
+    taxaApp: canal.taxa,
+    entregaPorItem: entregaPorItem(canal),
     metaLucro: r.meta_lucro,
     folgaPct: r.folga_pct,
     gastoFixoMes,

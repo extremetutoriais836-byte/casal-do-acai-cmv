@@ -1,6 +1,5 @@
 "use client";
 
-import { nomePlataforma } from "@/lib/plataformas";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -18,21 +17,24 @@ import {
   type ResultadoCopo,
   type Situacao,
 } from "@/lib/calculo";
+import { emCadaCanal, faltaEntrega, noCanal, type Canal, type PrecoNoCanal } from "@/lib/canais";
 import {
   carregarCardapio,
   carregarGastoFixo,
   paraFichaCalc,
   type DadosCardapio,
+  type FichaRow,
 } from "@/lib/cardapio";
 import { paraLojaCalc } from "@/lib/restaurante";
 import { PageTitulo, Card, Input, Vazio } from "@/components/ui";
+import { PrecoPorCanal } from "@/components/PrecoPorCanal";
 import { LevarOsPrecos } from "@/components/LevarOsPrecos";
 import { LucroPorCopo, PerguntaLucro } from "@/components/LucroPorCopo";
 import { TextoPrecoAtual } from "@/components/PrecoDeHoje";
 import { chaveLucro, perguntarLucro } from "@/lib/lucro";
 
 /**
- * Etapa 4 — "Seu preço no iFood".
+ * Etapa 4 — "Seus preços".
  *
  * O app terminava num painel de indicadores. O dono de açaiteria não
  * precisa de painel: ele precisa de um número para digitar no cardápio.
@@ -45,8 +47,9 @@ import { chaveLucro, perguntarLucro } from "@/lib/lucro";
 const DESCONTO_PADRAO = 15;
 
 export default function DashboardPage() {
-  const { restaurante, contadores, carregando: carregandoApp, recarregarRestaurante, tutorialAberto } = useApp();
-  const app = nomePlataforma(restaurante?.plataforma);
+  const { restaurante, canais, principal: canal, contadores, carregando: carregandoApp, recarregarRestaurante, tutorialAberto } = useApp();
+  const onde = noCanal(canal?.id ?? "ifood");
+  const varios = canais.filter((c) => c.ativo).length > 1;
   const router = useRouter();
 
   const [dados, setDados] = useState<DadosCardapio | null>(null);
@@ -92,14 +95,17 @@ export default function DashboardPage() {
 
   /* ------------------------- o cálculo ------------------------------ */
 
-  const resultados = useMemo<ResultadoCopo[]>(() => {
-    if (!dados || !restaurante) return [];
-    const loja = paraLojaCalc(restaurante, gastoFixo);
-    return dados.fichas
-      .map((f) => calcularCopo(paraFichaCalc(f, dados.insumoPorId), dados.calcPorId, loja))
+  const { resultados, porCanal } = useMemo(() => {
+    const vazio = { resultados: [] as ResultadoCopo[], porCanal: new Map<string, PrecoNoCanal[]>() };
+    if (!dados || !restaurante || !canal) return vazio;
+    const calcular = (f: FichaRow) => (c: Canal) =>
+      calcularCopo(paraFichaCalc(f, dados.insumoPorId), dados.calcPorId, paraLojaCalc(restaurante, gastoFixo, c));
+    return {
       // Copo sem ingrediente nenhum não tem preço a sugerir.
-      .filter((r) => r.custoIngredientes > 0);
-  }, [dados, restaurante, gastoFixo]);
+      resultados: dados.fichas.map((f) => calcular(f)(canal)).filter((r) => r.custoIngredientes > 0),
+      porCanal: new Map(dados.fichas.map((f) => [f.id, emCadaCanal(canais, calcular(f))])),
+    };
+  }, [dados, restaurante, gastoFixo, canais, canal]);
 
   const principal = useMemo<ResultadoCopo | null>(() => {
     if (resultados.length === 0) return null;
@@ -130,6 +136,17 @@ export default function DashboardPage() {
   const meta = useMemo(
     () => resumoMeta(comPreco, restaurante?.meta_mensal ?? null, gastoFixo),
     [comPreco, restaurante?.meta_mensal, gastoFixo]
+  );
+  // Para levar embora: cada lugar com preço, o principal primeiro.
+  const paraLevar = useMemo(
+    () =>
+      canais
+        .filter((c) => c.ativo && c.taxa !== null)
+        .map(({ id }) => ({
+          id,
+          resultados: comPreco.flatMap((r) => porCanal.get(r.fichaId)?.find((x) => x.canal.id === id)?.r ?? []),
+        })),
+    [canais, comPreco, porCanal]
   );
   const lucro = useRef<HTMLDivElement>(null);
 
@@ -190,18 +207,18 @@ export default function DashboardPage() {
   if (carregando) {
     return (
       <>
-        <Cabecalho app={app} />
+        <Cabecalho onde={onde} varios={varios} />
         <div className="flex h-32 items-center justify-center text-muted">Carregando…</div>
       </>
     );
   }
 
-  if (!restaurante) return null;
+  if (!restaurante || !canal) return null;
 
   if (resultados.length === 0) {
     return (
       <>
-        <Cabecalho app={app} />
+        <Cabecalho onde={onde} varios={varios} />
         {erro && <Erro msg={erro} />}
         <Vazio>
           Ainda não há copo montado para calcular.{" "}
@@ -218,18 +235,31 @@ export default function DashboardPage() {
 
   return (
     <>
-      <Cabecalho app={app} />
+      <Cabecalho onde={onde} varios={varios} />
       {erro && <Erro msg={erro} />}
 
       <div className="space-y-4">
-        {!restaurante.plataforma && (
+        {canal.id === "ifood" && !restaurante.plataforma && (
           <div className="flex items-start gap-3 rounded-2xl border border-warn/30 bg-warn-soft p-4">
             <TriangleAlert size={18} className="mt-0.5 shrink-0 text-warn" />
             <p className="text-sm text-ink">
-              Você ainda não disse em qual app vende. Este preço usa uma taxa de{" "}
-              <strong>{num(principal?.taxa ?? 0, 1)} %</strong>, que pode não ser a sua.{" "}
+              Você ainda não conferiu onde vende. O preço do iFood usa uma taxa de{" "}
+              <strong>{num(canal.taxa ?? 0, 1)} %</strong>, que pode não ser a sua.{" "}
               <Link href="/custos-fixos" className="font-semibold text-brand underline">
-                Escolher o app e o plano
+                Conferir onde eu vendo
+              </Link>
+            </p>
+          </div>
+        )}
+
+        {canais.some(faltaEntrega) && (
+          <div className="flex items-start gap-3 rounded-2xl border border-warn/30 bg-warn-soft p-4">
+            <TriangleAlert size={18} className="mt-0.5 shrink-0 text-warn" />
+            <p className="text-sm text-ink">
+              <strong>Falta o custo da entrega.</strong> A 99 cobra cada entrega que faz para você, e isso ainda está
+              fora do preço do 99Food.{" "}
+              <Link href="/custos-fixos" className="font-semibold text-brand underline">
+                Dizer quanto é
               </Link>
             </p>
           </div>
@@ -241,7 +271,7 @@ export default function DashboardPage() {
             key={`loja-${restaurante.meta_lucro}`}
             valor={restaurante.meta_lucro}
             exemplo={principal && temPreco(principal) ? principal : null}
-            app={app}
+            canal={canal.id}
             onSalvar={(v) => gravar({ meta_lucro: v }, "salvar o lucro por copo")}
           />
         </div>
@@ -286,10 +316,11 @@ export default function DashboardPage() {
                 {principal.nome}
               </p>
               <p className="mt-1 text-3xl font-extrabold leading-tight sm:text-4xl">
-                Coloque a {brl(principal.precoSugerido)} no {app}.
+                Coloque a {brl(principal.precoSugerido)} {onde}.
               </p>
               <p className="mt-3 text-sm leading-relaxed text-white/85">
-                Depois da taxa do app, do custo do copo
+                Depois {principal.taxa > 0 && <>da taxa {canal.id === "balcao" ? "da maquininha" : "do app"}, </>}
+                {principal.entrega > 0 && <>da entrega, </>}do custo do copo
                 {!semGastoFixo && <> e da sua parte dos gastos fixos</>}, sobram{" "}
                 <strong className="text-accent">{brl(principal.sobra)}</strong> pra você em
                 cada venda.
@@ -305,7 +336,22 @@ export default function DashboardPage() {
                 </p>
               )}
 
-              <TextoPrecoAtual r={principal} className="mt-3" />
+              {varios && <PrecoPorCanal precos={porCanal.get(principal.fichaId) ?? []} escuro className="mt-4" />}
+
+              {porCanal.get(principal.fichaId)?.map(
+                ({ canal: c, r }) =>
+                  r !== null &&
+                  r.entrega > 0 && (
+                    <p key={c.id} className="mt-2 text-xs text-white/70">
+                      O preço do 99Food inclui {brl(r.entrega)} de entrega em cada item.{" "}
+                      <Link href="/custos-fixos" className="underline">
+                        Ajustar
+                      </Link>
+                    </p>
+                  )
+              )}
+
+              <TextoPrecoAtual r={principal} canal={canal.id} className="mt-3" />
 
               <button
                 onClick={() => setAbrirConta((v) => !v)}
@@ -338,9 +384,11 @@ export default function DashboardPage() {
                     onClick={() =>
                       gravar({ copo_principal: r.fichaId }, "trocar o copo em destaque")
                     }
-                    className="flex min-w-0 flex-1 items-center justify-between gap-3 rounded-lg px-1 py-2 text-left hover:bg-line/30"
+                    className={`flex min-w-0 flex-1 justify-between gap-x-3 rounded-lg px-1 py-2 text-left hover:bg-line/30 ${
+                      varios && temPreco(r) ? "flex-col gap-y-2" : "items-center"
+                    }`}
                   >
-                    <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink">
+                    <span className="min-w-0 max-w-full flex-1 truncate text-sm font-medium text-ink">
                       {r.nome}
                       {r.metaPropria && (
                         <span className="ml-2 text-[10px] font-semibold uppercase text-muted">
@@ -356,6 +404,8 @@ export default function DashboardPage() {
                       <span className="shrink-0 rounded-full bg-warn-soft px-2 py-0.5 text-[11px] font-bold text-warn">
                         confira o lucro
                       </span>
+                    ) : varios ? (
+                      <PrecoPorCanal precos={porCanal.get(r.fichaId) ?? []} className="w-full" />
                     ) : (
                       <span className="shrink-0 text-right">
                         <span className="block text-sm font-bold text-brand-deep">
@@ -426,6 +476,7 @@ export default function DashboardPage() {
                 </strong>{" "}
                 — uns <strong className="text-brand-deep">{meta.coposPorDia} por dia</strong>.
                 {gastoFixo > 0 && <> Já com os {brl(gastoFixo)} de gastos do mês pagos.</>}
+                {varios && <> Conta feita como se todos saíssem {onde}.</>}
               </p>
             )}
           </div>
@@ -434,7 +485,7 @@ export default function DashboardPage() {
         {/* ============ 5. Simulador de desconto ============ */}
         {principal && temPreco(principal) && (
           <Card>
-            <h2 className="text-sm font-bold text-ink">E se eu der desconto no {app}?</h2>
+            <h2 className="text-sm font-bold text-ink">E se eu der desconto {onde}?</h2>
             <SimuladorDesconto
               r={principal}
               desconto={desconto}
@@ -445,22 +496,20 @@ export default function DashboardPage() {
 
         {/* ============ 6. Levar os preços ============ */}
         <LevarOsPrecos
-          resultados={comPreco}
+          canais={paraLevar}
           nomeLoja={restaurante.nome_loja || restaurante.nome}
-          taxa={principal?.taxa ?? 0}
-          app={app}
         />
       </div>
     </>
   );
 }
 
-function Cabecalho({ app = "iFood" }: { app?: string }) {
+function Cabecalho({ onde, varios }: { onde: string; varios: boolean }) {
   return (
     <PageTitulo
       etapa="Etapa 4 de 4"
-      titulo={`Seu preço no ${app}`}
-      subtitulo="O número para digitar no cardápio, já descontada a taxa do app."
+      titulo={varios ? "Seus preços" : `Seu preço ${onde}`}
+      subtitulo="O número para digitar no cardápio, já descontada a taxa de cada lugar."
     />
   );
 }
@@ -487,7 +536,10 @@ function ContaAberta({ r }: { r: ResultadoCopo }) {
           valor={r.fixoPorCopo > 0 ? brl(r.fixoPorCopo) : "não informado"}
         />
         <Linha rotulo="Custo total" valor={brl(r.custoTotal)} forte />
-        <Linha rotulo={`Taxa do app (${num(r.taxa, 1)} %)`} valor={brl(r.precoSugerido - r.precoSugerido * r.fator)} />
+        {r.taxa > 0 && (
+          <Linha rotulo={`Taxa (${num(r.taxa, 1)} %)`} valor={brl(r.precoSugerido - r.precoSugerido * r.fator)} />
+        )}
+        {r.entrega > 0 && <Linha rotulo="Entrega, por item" valor={brl(r.entrega)} />}
         <Linha rotulo="Custo do copo sobre o preço" valor={pct(r.cmvPct)} />
         <Linha rotulo="Quanto sobra do preço" valor={pct(r.margemPct)} />
       </dl>
@@ -549,7 +601,7 @@ function SimuladorDesconto({
           step={5}
           value={desconto}
           onChange={(e) => onDesconto(Number(e.target.value))}
-          aria-label="Desconto no app, em porcentagem"
+          aria-label="Desconto, em porcentagem"
           className="h-2 flex-1 cursor-pointer appearance-none rounded-full bg-line accent-brand"
         />
         <span className="w-12 shrink-0 text-right text-sm font-bold text-brand-deep">

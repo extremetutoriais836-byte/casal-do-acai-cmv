@@ -41,7 +41,6 @@ import { CopiarItem, type ItemCopiado } from "@/components/CopiarItem";
 import { FormIngrediente } from "@/components/FormIngrediente";
 import { PrecoDeHoje } from "@/components/PrecoDeHoje";
 import { perguntarLucro } from "@/lib/lucro";
-import { nomePlataforma } from "@/lib/plataformas";
 import { QuadroCardapio } from "@/components/QuadroCardapio";
 import { carregarPlanejados } from "@/lib/planejados";
 import { calcularProgresso, copoDoPlanejado, limitarItens, type ItemPlanejado } from "@/lib/progresso";
@@ -71,7 +70,7 @@ export default function FichasPage() {
 
 function Fichas() {
   const copoDoLink = useSearchParams().get("copo");
-  const { restaurante, recarregarContadores, recarregarRestaurante, definirItensCardapio } = useApp();
+  const { restaurante, principal, recarregarContadores, recarregarRestaurante, definirItensCardapio } = useApp();
   const declarado = restaurante?.itens_cardapio ?? null;
 
   const [dados, setDados] = useState<DadosCardapio | null>(null);
@@ -122,13 +121,13 @@ function Fichas() {
   }, [dados, selecionadaId]);
 
   const resultado = useMemo<ResultadoCopo | null>(() => {
-    if (!dados || !selecionada || !restaurante) return null;
+    if (!dados || !selecionada || !restaurante || !principal) return null;
     return calcularCopo(
       paraFichaCalc(selecionada, dados.insumoPorId),
       dados.calcPorId,
-      paraLojaCalc(restaurante, gastoFixo)
+      paraLojaCalc(restaurante, gastoFixo, principal)
     );
-  }, [dados, selecionada, restaurante, gastoFixo]);
+  }, [dados, selecionada, restaurante, gastoFixo, principal]);
 
   const progresso = useMemo(
     () =>
@@ -139,12 +138,12 @@ function Fichas() {
   );
 
   const custos = useMemo(() => {
-    if (!progresso || !dados || !restaurante) return new Map<string, number>();
-    const loja = paraLojaCalc(restaurante, gastoFixo);
+    if (!progresso || !dados || !restaurante || !principal) return new Map<string, number>();
+    const loja = paraLojaCalc(restaurante, gastoFixo, principal);
     return new Map(
       dados.fichas.map((f) => [f.id, calcularCopo(paraFichaCalc(f, dados.insumoPorId), dados.calcPorId, loja).custoCopo])
     );
-  }, [progresso, dados, restaurante, gastoFixo]);
+  }, [progresso, dados, restaurante, gastoFixo, principal]);
 
   /* ---------------------------- ações ------------------------------- */
 
@@ -598,7 +597,7 @@ function Fichas() {
                   <PrecoDeHoje
                     key={`preco-${selecionada.id}-${selecionada.preco_venda}`}
                     r={resultado}
-                    app={nomePlataforma(restaurante?.plataforma)}
+                    canal={principal?.id ?? "ifood"}
                     semSugestao={perguntarLucro(resultado, selecionada.alertas_confirmados)}
                     onSalvar={(v) =>
                       comErro("salvar o preço", () =>

@@ -24,14 +24,15 @@ grant usage on schema auth, public to anon, authenticated, service_role;
 alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
 alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;
 SQL
-for f in schema.sql schema_rls.sql schema_mapeamentos.sql schema_pedidos.sql schema_multitenant.sql schema_config.sql; do
+for f in schema.sql schema_rls.sql schema_mapeamentos.sql schema_pedidos.sql schema_multitenant.sql schema_config.sql schema_entrega.sql schema_plataformas.sql; do
   "${SQL[@]}" -f "$RAIZ/$f" 2>&1 | grep -v NOTICE || true
 done
 "${SQL[@]}" -f "$RAIZ/testes/insumos_compra_antes.sql"
 # Cada migração roda duas vezes: tem de ser idempotente.
-for m in insumos_compra itens_cardapio etapas_em_ordem revisao; do
+for m in insumos_compra itens_cardapio etapas_em_ordem revisao canais; do
+  [ -f "$RAIZ/testes/${m}_antes.sql" ] && [ "$m" != insumos_compra ] && "${SQL[@]}" -f "$RAIZ/testes/${m}_antes.sql"
   "${SQL[@]}" -f "$RAIZ/schema_$m.sql" 2>&1 | grep -v NOTICE || true
   "${SQL[@]}" -f "$RAIZ/schema_$m.sql" >/dev/null 2>&1
-  { cat "$RAIZ/testes/ajuda.sql" "$RAIZ/testes/${m}_depois.sql"; } | "${SQL[@]}" -f -
+  { cat "$RAIZ/testes/ajuda.sql" "$RAIZ/testes/${m}_depois.sql"; } | "${SQL[@]}" -v migracao="$RAIZ/schema_$m.sql" -f -
 done
 echo "migracoes: ok"

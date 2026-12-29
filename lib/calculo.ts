@@ -12,11 +12,12 @@
  *   custoCopo       = (custoBase + custoAdicionais) × (1 + folgaPct/100)
  *   fixoPorCopo     = coposMes > 0 ? gastoFixoMes / coposMes : 0
  *   custoTotal      = custoCopo + fixoPorCopo
- *   precoIdealBruto = (custoTotal + meta) / fator
+ *   entrega         = custo de entrega por pedido / itens por pedido (só 99Food com entrega da 99)
+ *   precoIdealBruto = (custoTotal + entrega + meta) / fator
  *   precoSugerido   = arredondar90(precoIdealBruto)
- *   sobra(p)        = p × fator − custoTotal
+ *   sobra(p)        = p × fator − custoTotal − entrega
  *   cmvPct(p)       = custoCopo / p × 100
- *   piso            = custoTotal / fator
+ *   piso            = (custoTotal + entrega) / fator
  *
  * Tudo em ponto flutuante completo. Arredondar SÓ na exibição.
  */
@@ -120,6 +121,8 @@ export interface LojaCalc {
    * %. Quando existe, vale ela; null/ausente = a regra antiga abaixo.
    */
   taxaApp?: number | null;
+  /** Entrega cobrada da loja, já dividida pelos itens do pedido, em R$. */
+  entregaPorItem?: number;
   metaLucro: number;
   folgaPct: number;
   gastoFixoMes: number;
@@ -173,6 +176,8 @@ export interface ResultadoCopo {
 
   taxa: number;
   fator: number;
+  /** Parte deste copo na entrega que o app cobra da loja, em R$. */
+  entrega: number;
 
   /** Σ dos itens que sempre vão no copo. */
   custoBase: number;
@@ -313,11 +318,12 @@ export function calcularCopo(
   const metaPropria = ficha.metaLucro !== null && ficha.metaLucro !== undefined;
   const metaLucro = metaPropria ? (ficha.metaLucro as number) : loja.metaLucro;
 
-  const precoIdealBruto = fator > 0 ? (custoTotal + metaLucro) / fator : NaN;
+  const entrega = Math.max(0, loja.entregaPorItem ?? 0);
+  const precoIdealBruto = fator > 0 ? (custoTotal + entrega + metaLucro) / fator : NaN;
   const precoSugerido = arredondar90(precoIdealBruto);
-  const piso = fator > 0 ? custoTotal / fator : NaN;
+  const piso = fator > 0 ? (custoTotal + entrega) / fator : NaN;
 
-  const sobra = precoSugerido * fator - custoTotal;
+  const sobra = precoSugerido * fator - custoTotal - entrega;
   const margemPct = precoSugerido > 0 ? (sobra / precoSugerido) * 100 : 0;
   const cmvPct = precoSugerido > 0 ? (custoCopo / precoSugerido) * 100 : 0;
 
@@ -332,6 +338,7 @@ export function calcularCopo(
     tamanhoMl: ficha.tamanhoMl ?? null,
     taxa,
     fator,
+    entrega,
     custoBase,
     custoAdicionais,
     custoIngredientes,
@@ -350,7 +357,7 @@ export function calcularCopo(
     piso,
     precoVenda,
     diferencaDoSugerido: precoVenda === null ? null : precoVenda - precoSugerido,
-    sobraAtual: precoVenda === null ? null : precoVenda * fator - custoTotal,
+    sobraAtual: precoVenda === null ? null : precoVenda * fator - custoTotal - entrega,
     itensBase,
     adicionais,
     adicionaisContados,
@@ -379,12 +386,12 @@ export function situacaoDoPreco(r: ResultadoCopo): SituacaoPreco {
 
 /** Para onde vai cada real do preço sugerido. As quatro partes somam o preço. */
 export function divisaoDoPreco(r: ResultadoCopo): { copo: number; loja: number; app: number; voce: number } {
-  return { copo: r.custoCopo, loja: r.fixoPorCopo, app: r.precoSugerido * (1 - r.fator), voce: r.sobra };
+  return { copo: r.custoCopo, loja: r.fixoPorCopo, app: r.precoSugerido * (1 - r.fator) + r.entrega, voce: r.sobra };
 }
 
 /** Quanto sobra num preço qualquer, para o mesmo copo já calculado. */
 export function sobraNoPreco(r: ResultadoCopo, preco: number): number {
-  return preco * r.fator - r.custoTotal;
+  return preco * r.fator - r.custoTotal - r.entrega;
 }
 
 /** CMV % num preço qualquer. */

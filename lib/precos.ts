@@ -1,3 +1,4 @@
+import { noCanal, tituloCanal, type CanalId } from "./canais";
 import { brl, num } from "./format";
 import type { ResultadoCopo } from "./calculo";
 
@@ -32,23 +33,41 @@ function csvNum(n: number, casas = 2): string {
   return n.toFixed(casas).replace(".", ",");
 }
 
-export function textoDaLista(
-  resultados: ResultadoCopo[],
-  nomeLoja: string,
-  taxa: number,
-  app = "iFood"
-): string {
+/** Os preços de todos os copos num lugar de venda. O primeiro é o principal. */
+export interface PrecosDoCanal {
+  id: CanalId;
+  resultados: ResultadoCopo[];
+}
+
+export function textoDaLista(canais: PrecosDoCanal[], nomeLoja: string): string {
   // A sobra REAL de cada copo: o preço sobe até terminar em ,90, então sobra
   // um pouco mais do que o lucro pedido.
-  const linhas = resultados.map((r) => `${r.nome}: ${brl(r.precoSugerido)} (sobram ${brl(r.sobra)})`);
+  const linhas = (c: PrecosDoCanal) =>
+    c.resultados.map((r) => `${r.nome}: ${brl(r.precoSugerido)} (sobram ${brl(r.sobra)})`);
+  if (canais.length !== 1) {
+    return [
+      `Preços — ${nomeLoja}`,
+      ...canais.flatMap((c) => ["", tituloCanal(c.id), ...linhas(c)]),
+      "",
+      "O que sobra já está sem a taxa de cada lugar e sem o custo de cada copo.",
+    ].join("\n");
+  }
+  const [c] = canais;
+  const taxa = c.resultados[0]?.taxa ?? 0;
   return [
-    `Preços para o ${app} — ${nomeLoja}`,
-    ...linhas,
-    `O que sobra já está sem a taxa de ${num(taxa, 1)} % e sem o custo de cada copo.`,
+    `Preços para ${noCanal(c.id).slice(1)} — ${nomeLoja}`,
+    ...linhas(c),
+    `O que sobra já está ${taxa > 0 ? `sem a taxa de ${num(taxa, 1)} % e ` : ""}sem o custo de cada copo.`,
   ].join("\n");
 }
 
-export function csvDosPrecos(resultados: ResultadoCopo[]): string {
+/**
+ * Uma linha por copo, com a conta do lugar principal. Vendendo em mais de um
+ * (ou pagando entrega por pedido), cada lugar ganha as suas colunas no fim.
+ */
+export function csvDosPrecos(canais: PrecosDoCanal[]): string {
+  const resultados = canais[0]?.resultados ?? [];
+  const varios = canais.length > 1 || resultados.some((r) => r.entrega > 0) ? canais : [];
   const cabecalho = [
     "copo",
     "custo_ingredientes",
@@ -62,9 +81,10 @@ export function csvDosPrecos(resultados: ResultadoCopo[]): string {
     "sobra",
     "cmv_pct",
     "piso",
+    ...varios.flatMap(({ id }) => [`taxa_${id}`, `entrega_${id}`, `preco_${id}`, `sobra_${id}`]),
   ].join(";");
 
-  const linhas = resultados.map((r) =>
+  const linhas = resultados.map((r, k) =>
     [
       r.nome.replace(/;/g, ","),
       csvNum(r.custoIngredientes),
@@ -78,6 +98,12 @@ export function csvDosPrecos(resultados: ResultadoCopo[]): string {
       csvNum(r.sobra),
       csvNum(r.cmvPct, 1),
       csvNum(r.piso),
+      ...varios.flatMap(({ resultados: x }) => [
+        csvNum(x[k].taxa, 1),
+        csvNum(x[k].entrega),
+        csvNum(x[k].precoSugerido),
+        csvNum(x[k].sobra),
+      ]),
     ].join(";")
   );
 

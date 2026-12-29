@@ -50,7 +50,7 @@ export function Sidebar({
   const feitas = NAV_ITENS.filter(
     (i) => i.requer && etapaConcluida(i, contadores, restaurante, fechadas)
   ).length;
-  // Só as etapas que o lojista preenche. "Seu preço no app" é o resultado:
+  // Só as etapas que o lojista preenche. "Seus preços" é o resultado:
   // contar junto fazia o progresso pular de 2 para 4.
   const totalComEtapa = NAV_ITENS.filter((i) => i.requer).length;
 

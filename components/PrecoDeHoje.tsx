@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { AvisoNumero } from "@/components/AvisoNumero";
 import { Card, Input } from "@/components/ui";
+import { noCanal, type CanalId } from "@/lib/canais";
 import { situacaoDoPreco, type ResultadoCopo } from "@/lib/calculo";
 import { brl } from "@/lib/format";
 import { lerNumeroBR, numeroParaCampo, type LeituraNumero } from "@/lib/numero";
@@ -10,12 +11,12 @@ import { lerNumeroBR, numeroParaCampo, type LeituraNumero } from "@/lib/numero";
 /** "Quanto você cobra hoje?" e o que sobra nesse preço. */
 export function PrecoDeHoje({
   r,
-  app,
+  canal,
   semSugestao,
   onSalvar,
 }: {
   r: ResultadoCopo;
-  app: string;
+  canal: CanalId;
   /** Lucro pedido ainda sem confirmação: mostra o que sobra, sem sugerir preço. */
   semSugestao: boolean;
   onSalvar: (v: number) => Promise<boolean>;
@@ -44,7 +45,7 @@ export function PrecoDeHoje({
       <label className="flex flex-wrap items-center justify-between gap-3">
         <span>
           <span className="block text-sm font-semibold text-ink">Quanto você cobra hoje?</span>
-          <span className="block text-xs text-muted">O preço deste copo no {app}. Se ainda não vende, deixe em branco.</span>
+          <span className="block text-xs text-muted">O preço deste copo {noCanal(canal)}. Se ainda não vende, deixe em branco.</span>
         </span>
         <span className="flex items-center gap-1">
           <span className="text-sm font-semibold text-muted">R$</span>
@@ -72,18 +73,20 @@ export function PrecoDeHoje({
           void gravar(v);
         }}
       />
-      <TextoPrecoAtual r={r} semSugestao={semSugestao} className="mt-3" />
+      <TextoPrecoAtual r={r} canal={canal} semSugestao={semSugestao} className="mt-3" />
     </Card>
   );
 }
 
-/** A mesma frase em "O que vai em cada copo" e em "Seu preço no app". */
+/** A mesma frase em "O que vai em cada copo" e em "Seus preços". */
 export function TextoPrecoAtual({
   r,
+  canal,
   semSugestao = false,
   className = "",
 }: {
   r: ResultadoCopo;
+  canal: CanalId;
   semSugestao?: boolean;
   className?: string;
 }) {
@@ -94,17 +97,17 @@ export function TextoPrecoAtual({
     <p className={`rounded-lg px-3 py-2 text-sm text-ink ${cor} ${className}`}>
       {s === "cobre" ? (
         <>
-          Seu preço atual, {brl(r.precoVenda)}, já deixa <strong>{brl(r.sobraAtual)}</strong> em cada copo. Não precisa
+          Seu preço atual {noCanal(canal)}, {brl(r.precoVenda)}, já deixa <strong>{brl(r.sobraAtual)}</strong> em cada copo. Não precisa
           baixar.
         </>
       ) : s === "prejuizo" ? (
         <>
-          A {brl(r.precoVenda)}, você <strong>perde {brl(-r.sobraAtual)}</strong> em cada copo vendido.
+          A {brl(r.precoVenda)} {noCanal(canal)}, você <strong>perde {brl(-r.sobraAtual)}</strong> em cada copo vendido.
           {!semSugestao && <> Para sobrar {brl(r.metaLucro)}, cobre {brl(r.precoSugerido)}.</>}
         </>
       ) : (
         <>
-          A {brl(r.precoVenda)}, sobram <strong>{brl(r.sobraAtual)}</strong> em cada copo.
+          A {brl(r.precoVenda)} {noCanal(canal)}, sobram <strong>{brl(r.sobraAtual)}</strong> em cada copo.
           {!semSugestao && <> Para sobrar {brl(r.metaLucro)}, cobre {brl(r.precoSugerido)}.</>}
         </>
       )}
