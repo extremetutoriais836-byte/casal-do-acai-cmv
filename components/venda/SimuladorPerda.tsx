@@ -6,7 +6,7 @@ import { COPO_EXEMPLO, PERDA_POR_COPO, PRECO_NO_CHUTE } from "@/lib/exemploVenda
 
 /**
  * "Quanto fica na mesa": quem vende o copo no chute (R$ 18,00) quando o
- * preço certo seria R$ 20,90 deixa R$ 2,03 por copo, já descontada a taxa.
+ * preço certo seria R$ 19,90 deixa R$ 1,40 por copo, já descontada a taxa.
  * O lojista mexe no volume e vê o tamanho disso no mês — e com quantos
  * copos a assinatura se paga.
  */

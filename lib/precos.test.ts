@@ -50,7 +50,7 @@ const RESULTADOS = [
 ];
 
 describe("texto para colar no WhatsApp", () => {
-  const txt = textoDaLista(RESULTADOS, "Açaí do Centro", 5, 30);
+  const txt = textoDaLista(RESULTADOS, "Açaí do Centro", 30);
 
   it("abre com o nome da loja", () => {
     expect(semNbsp(txt.split("\n")[0])).toBe("Preços para o iFood — Açaí do Centro");
@@ -58,14 +58,20 @@ describe("texto para colar no WhatsApp", () => {
 
   it("traz uma linha por copo, com o preço em reais", () => {
     const linhas = txt.split("\n").map(semNbsp);
-    expect(linhas[1]).toMatch(/^Copo de 300 ml: R\$ \d+,\d{2}$/);
-    expect(linhas[2]).toMatch(/^Copo de 500 ml: R\$ \d+,\d{2}$/);
+    expect(linhas[1]).toMatch(/^Copo de 300 ml: R\$ \d+,\d{2} \(sobram R\$ \d+,\d{2}\)$/);
+    expect(linhas[2]).toMatch(/^Copo de 500 ml: R\$ \d+,\d{2} \(sobram R\$ \d+,\d{2}\)$/);
   });
 
   it("fecha explicando que a taxa já saiu", () => {
     expect(semNbsp(txt.split("\n").at(-1)!)).toBe(
-      "(lucro de R$ 5,00 por copo já descontada a taxa de 30,0 %)"
+      "O que sobra já está sem a taxa de 30,0 % e sem o custo de cada copo."
     );
+  });
+
+  it("informa a sobra real, e não o lucro pedido", () => {
+    const r = RESULTADOS[0];
+    expect(r.sobra).toBeGreaterThan(LOJA.metaLucro);
+    expect(semNbsp(txt)).toContain(`(sobram R$ ${r.sobra.toFixed(2).replace(".", ",")})`);
   });
 
   it("não usa ponto como separador decimal em lugar nenhum", () => {

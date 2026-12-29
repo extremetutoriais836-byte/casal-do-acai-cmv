@@ -257,7 +257,9 @@ export default function CustosFixosPage() {
           <div className="mt-4 rounded-xl bg-surface px-4 py-3 ring-1 ring-line">
             {fixoPorCopo === null ? (
               <p className="text-sm text-muted">
-                Preencha os dois pra ver quanto pesa em cada copo.
+                {gastoTotal > 0
+                  ? `Seus ${brl(gastoTotal)} de gastos ainda estão fora do preço. Diga quantos copos vende para eles entrarem.`
+                  : "Preencha os dois pra ver quanto pesa em cada copo."}
               </p>
             ) : (
               <p className="text-sm text-ink">

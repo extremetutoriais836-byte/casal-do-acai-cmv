@@ -21,13 +21,11 @@ import { csvDosPrecos, nomeDoArquivo, textoDaLista } from "@/lib/precos";
 export function LevarOsPrecos({
   resultados,
   nomeLoja,
-  metaLucro,
   taxa,
   app = "iFood",
 }: {
   resultados: ResultadoCopo[];
   nomeLoja: string;
-  metaLucro: number;
   taxa: number;
   /** Nome do app de delivery escolhido em Minha loja. */
   app?: string;
@@ -35,7 +33,7 @@ export function LevarOsPrecos({
   const [copiado, setCopiado] = useState(false);
   const [erroCopia, setErroCopia] = useState(false);
 
-  const texto = textoDaLista(resultados, nomeLoja, metaLucro, taxa, app);
+  const texto = textoDaLista(resultados, nomeLoja, taxa, app);
 
   async function copiar() {
     setErroCopia(false);

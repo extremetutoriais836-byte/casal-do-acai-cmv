@@ -219,7 +219,11 @@ export interface ResultadoCopo {
    * produto não tem preço sugerido: as telas mostram "conta incompleta".
    */
   incompleto: boolean;
+  /** O lucro desejado passa de LUCRO_ALTO_VEZES o custo total (lib/lucro.ts pergunta). */
+  lucroAlto: boolean;
 }
+
+export const LUCRO_ALTO_VEZES = 2;
 
 /* ------------------------------------------------------------------ *
  *  Cálculo de um copo
@@ -352,7 +356,30 @@ export function calcularCopo(
     adicionaisContados,
     adicionaisGratisMax: max,
     incompleto: [...itensBase, ...adicionais].some((l) => l.orfao),
+    lucroAlto: custoTotal > 0 && metaLucro > custoTotal * LUCRO_ALTO_VEZES,
   };
+}
+
+/* ------------------------------------------------------------------ *
+ *  O preço cobrado hoje
+ * ------------------------------------------------------------------ */
+
+export type SituacaoPreco = "sem_preco" | "prejuizo" | "abaixo" | "cobre";
+
+/**
+ * Compara com o preço ideal BRUTO, e não com o sugerido: quem cobra
+ * R$ 20,50 e precisa de R$ 20,42 já ganha o que quer. Mandar subir para
+ * R$ 20,90 seria pedir por causa do arredondamento.
+ */
+export function situacaoDoPreco(r: ResultadoCopo): SituacaoPreco {
+  if (r.precoVenda === null || r.sobraAtual === null || r.incompleto) return "sem_preco";
+  if (r.precoVenda >= r.precoIdealBruto - 0.005) return "cobre";
+  return r.sobraAtual < -0.005 ? "prejuizo" : "abaixo";
+}
+
+/** Para onde vai cada real do preço sugerido. As quatro partes somam o preço. */
+export function divisaoDoPreco(r: ResultadoCopo): { copo: number; loja: number; app: number; voce: number } {
+  return { copo: r.custoCopo, loja: r.fixoPorCopo, app: r.precoSugerido * (1 - r.fator), voce: r.sobra };
 }
 
 /** Quanto sobra num preço qualquer, para o mesmo copo já calculado. */
@@ -372,31 +399,43 @@ export function cmvNoPreco(r: ResultadoCopo, preco: number): number {
 export interface ResumoMeta {
   /** Média simples das sobras dos copos cadastrados, no preço sugerido. */
   sobraMedia: number;
+  /** Sobra + a parte dos gastos fixos: o que cada copo põe no caixa do mês. */
+  contribuicaoMedia: number;
   coposNecessarios: number | null;
   coposPorDia: number | null;
   /** Sem meta, ou com sobra média <= 0, não há conta possível. */
   possivel: boolean;
 }
 
+/**
+ * Quantos copos no mês para tirar `metaMensal` E pagar os gastos fixos.
+ *
+ * O rateio (`fixoPorCopo`) supõe a estimativa de copos do lojista. Dividir a
+ * meta só pela sobra cobrava o aluguel de novo a cada copo ALÉM da
+ * estimativa, e pedia copos demais (562 no exemplo de referência; o certo é
+ * 518). Aqui o gasto entra uma vez, inteiro, e cada copo contribui com a
+ * sobra mais a parte dele.
+ */
 export function resumoMeta(
   resultados: ResultadoCopo[],
-  metaMensal: number | null
+  metaMensal: number | null,
+  gastoFixoMes: number
 ): ResumoMeta {
   // Produto com conta incompleta não tem preço confiável: fica de fora.
-  const sobras = resultados
-    .filter((r) => !r.incompleto)
-    .map((r) => r.sobra)
-    .filter((s) => Number.isFinite(s));
-  const sobraMedia =
-    sobras.length > 0 ? sobras.reduce((a, b) => a + b, 0) / sobras.length : 0;
+  const validos = resultados.filter((r) => !r.incompleto && Number.isFinite(r.sobra));
+  const media = (f: (r: ResultadoCopo) => number) =>
+    validos.length > 0 ? validos.reduce((a, r) => a + f(r), 0) / validos.length : 0;
+  const sobraMedia = media((r) => r.sobra);
+  const contribuicaoMedia = media((r) => r.sobra + r.fixoPorCopo);
 
-  if (metaMensal === null || metaMensal === undefined || metaMensal <= 0 || sobraMedia <= 0) {
-    return { sobraMedia, coposNecessarios: null, coposPorDia: null, possivel: false };
+  if (metaMensal === null || metaMensal === undefined || metaMensal <= 0 || contribuicaoMedia <= 0) {
+    return { sobraMedia, contribuicaoMedia, coposNecessarios: null, coposPorDia: null, possivel: false };
   }
 
-  const coposNecessarios = Math.ceil(metaMensal / sobraMedia);
+  const coposNecessarios = Math.ceil((metaMensal + Math.max(0, gastoFixoMes)) / contribuicaoMedia);
   return {
     sobraMedia,
+    contribuicaoMedia,
     coposNecessarios,
     coposPorDia: Math.ceil(coposNecessarios / 30),
     possivel: true,

@@ -50,8 +50,9 @@ export function Sidebar({
   const feitas = NAV_ITENS.filter(
     (i) => i.requer && etapaConcluida(i, contadores, restaurante, fechadas)
   ).length;
-  const totalComEtapa = NAV_ITENS.filter((i) => i.requer).length + 1; // +1 = "meu lucro"
-  const progresso = Math.min(feitas + (feitas >= totalComEtapa - 1 ? 1 : 0), totalComEtapa);
+  // Só as etapas que o lojista preenche. "Seu preço no app" é o resultado:
+  // contar junto fazia o progresso pular de 2 para 4.
+  const totalComEtapa = NAV_ITENS.filter((i) => i.requer).length;
 
   async function sair() {
     await supabase.auth.signOut();
@@ -74,13 +75,13 @@ export function Sidebar({
         <div className="flex items-center justify-between text-xs font-medium text-muted">
           <span>Seu progresso</span>
           <span>
-            {progresso} de {totalComEtapa} etapas
+            {feitas} de {totalComEtapa} etapas
           </span>
         </div>
         <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-line">
           <div
             className="h-full rounded-full bg-brand transition-all"
-            style={{ width: `${(progresso / totalComEtapa) * 100}%` }}
+            style={{ width: `${(feitas / totalComEtapa) * 100}%` }}
           />
         </div>
       </div>

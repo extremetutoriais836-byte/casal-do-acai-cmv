@@ -1,4 +1,5 @@
 import { calcularCopo, sobraNoPreco, type InsumoCalc, type LojaCalc } from "./calculo";
+import { TAXAS_PLATAFORMAS_PADRAO } from "./plataformas";
 
 /**
  * O exemplo da página de venda, calculado pelo MESMO motor do app — e não
@@ -21,6 +22,8 @@ const INSUMOS: InsumoCalc[] = [
 const LOJA: LojaCalc = {
   modeloEntrega: "plataforma",
   taxaPlataforma: 30,
+  // iFood, Plano Entrega: a mesma taxa que o app usa para quem escolhe o plano.
+  taxaApp: TAXAS_PLATAFORMAS_PADRAO.ifood.plataforma,
   metaLucro: 5,
   folgaPct: 10,
   gastoFixoMes: 800,

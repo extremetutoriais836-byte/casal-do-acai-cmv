@@ -8,6 +8,7 @@ import { supabase } from "@/lib/supabase";
 import { useApp } from "@/components/AppContext";
 import { brl, num, pct } from "@/lib/format";
 import { calcularCopo, type LinhaItem, type ResultadoCopo } from "@/lib/calculo";
+import { perguntarLucro } from "@/lib/lucro";
 import {
   carregarCardapio,
   carregarGastoFixo,
@@ -175,7 +176,12 @@ function Conteudo() {
                 />
               </button>
 
-              {expandida && <Detalhe r={r} />}
+              {expandida && (
+                <Detalhe
+                  r={r}
+                  semPreco={perguntarLucro(r, dados?.fichas.find((f) => f.id === r.fichaId)?.alertas_confirmados)}
+                />
+              )}
             </Card>
           );
         })}
@@ -193,7 +199,7 @@ function Conteudo() {
  *  Os três blocos da conta
  * ================================================================== */
 
-function Detalhe({ r }: { r: ResultadoCopo }) {
+function Detalhe({ r, semPreco }: { r: ResultadoCopo; semPreco: boolean }) {
   const semItens = r.itensBase.length === 0 && r.adicionais.length === 0;
 
   if (semItens) {
@@ -292,6 +298,14 @@ function Detalhe({ r }: { r: ResultadoCopo }) {
         <strong>Conta incompleta.</strong> Um ingrediente deste copo saiu da sua lista, então
         os valores acima estão faltando um pedaço e não há preço sugerido. Edite o copo para
         corrigir.
+      </div>
+      ) : semPreco ? (
+      <div className="mt-4 rounded-lg bg-warn-soft px-3 py-2.5 text-xs text-ink">
+        O lucro pedido, {brl(r.metaLucro)}, passa de 2 vezes o custo deste copo. Confirme em{" "}
+        <Link href="/dashboard" className="font-semibold text-brand underline">
+          Seu preço no app
+        </Link>{" "}
+        para ver o preço.
       </div>
       ) : (
       <div className="mt-4 rounded-lg bg-card px-3 py-2.5 text-xs text-muted ring-1 ring-line">
