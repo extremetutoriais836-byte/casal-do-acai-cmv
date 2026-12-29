@@ -5,6 +5,8 @@ import Link from "next/link";
 import { ShieldCheck, Search, Ban, RotateCcw, Download, MessageCircle } from "lucide-react";
 import { Logo } from "@/components/Logo";
 import { AdminMateriais } from "@/components/AdminMateriais";
+import { AdminFaixas } from "@/components/AdminFaixas";
+import { FAIXAS_INSUMO_PADRAO, mesclarFaixas, type FaixaInsumo } from "@/lib/sanidade";
 import { Card, Rotulo, Input, Botao, Vazio } from "@/components/ui";
 import type { TutorialVideos } from "@/lib/config";
 import {
@@ -69,6 +71,8 @@ export default function AdminPage() {
   // Taxa de cada app e plano, como texto do campo ("" = não divulgada).
   const [taxasApps, setTaxasApps] = useState<Record<string, string>>(() => paraCampos(TAXAS_PLATAFORMAS_PADRAO));
   const [msg, setMsg] = useState<string | null>(null);
+  const [faixas, setFaixas] = useState<FaixaInsumo[]>(FAIXAS_INSUMO_PADRAO);
+  const [versaoFaixas, setVersaoFaixas] = useState(0);
 
   const [statusCobranca, setStatusCobranca] = useState<StatusCobranca | null>(null);
   const [cobrancaAtiva, setCobrancaAtiva] = useState(false);
@@ -97,6 +101,8 @@ export default function AdminPage() {
       const tv = map.get("tutorial_videos") as TutorialVideos | undefined;
       if (tv) setVideos({ ...tv });
       setTaxasApps(paraCampos(mesclarTaxas(map.get("taxas_plataformas"))));
+      setFaixas(mesclarFaixas(map.get("faixas_insumo")));
+      setVersaoFaixas((v) => v + 1);
       const ml = map.get("meta_lucro_padrao");
       if (ml != null) setMeta(String(ml));
       setCobrancaAtiva(map.get("cobranca_ativa") === true);
@@ -139,6 +145,7 @@ export default function AdminPage() {
       body: JSON.stringify({ chave, valor }),
     });
     setMsg(res.ok ? "Configuração salva." : "Falha ao salvar.");
+    return res.ok;
   }
 
   /**
@@ -466,6 +473,12 @@ export default function AdminPage() {
           </Botao>
           {msg && <span className="text-sm font-medium text-profit">{msg}</span>}
         </div>
+
+        <AdminFaixas
+          key={versaoFaixas}
+          inicial={faixas}
+          onSalvar={(f) => salvarConfig("faixas_insumo", f)}
+        />
       </Card>
 
       {/* Lista */}

@@ -1,0 +1,450 @@
+/**
+ * Conferência do cadastro (Etapa 2B). Regras puras, sem tela e sem banco.
+ *
+ * Três níveis:
+ *  - "bloqueia": não dá para salvar (vazio, zero, negativo, conversão sem peso).
+ *  - "pergunta": salva, mas pergunta "está certo?" (custo fora da faixa,
+ *    texto da compra que contradiz a quantidade, 0,04 g de banana...).
+ *  - "informa": só um selo (peso estimado).
+ *
+ * As faixas de custo são SÓ para alerta de conferência: nunca bloqueiam um
+ * valor. Cada faixa diz a unidade (R$/kg, R$/L ou R$/unidade) e só vale para
+ * ingrediente na mesma unidade. Categoria não reconhecida não tem faixa.
+ *
+ * Confirmação: cada alerta tem uma `chave` montada com o código do alerta e
+ * os valores que importam (preço, quantidade, rendimento, unidade). "Está
+ * certo" grava a chave; ela só deixa de bater — e o alerta volta — quando um
+ * desses valores muda. Bloqueio nunca é confirmável.
+ *
+ * Nada aqui muda cálculo nem cadastro existente.
+ */
+
+import { brl } from "./format";
+import { lerNumeroBR, textoNumero } from "./numero";
+import {
+  categoriaPeloNome,
+  normalizarNome,
+  type Categoria,
+  type Nicho,
+} from "./categorias";
+import {
+  converter,
+  custoPorBase,
+  dimensao,
+  naMenorUnidade,
+  type Base,
+  type UnidadeCompra,
+  type UnidadeMedida,
+} from "./unidades";
+
+/* ------------------------------------------------------------------ */
+/* Faixas                                                              */
+/* ------------------------------------------------------------------ */
+
+export interface FaixaInsumo {
+  categoria: Categoria;
+  /** Só para ingrediente com este nome (ex.: "banana"). Ausente = a categoria toda. */
+  item?: string;
+  /** Unidade da faixa: R$ por kg, por L ou por unidade. */
+  por: Base;
+  min: number;
+  max: number;
+}
+
+/**
+ * Proposta inicial (aprovada), ajustada nos dados da base. A Locus troca em
+ * /admin (config_app.faixas_insumo) sem publicar versão nova.
+ * Cobertura tem faixa em kg e em L: vale a unidade que o lojista escolheu.
+ */
+export const FAIXAS_INSUMO_PADRAO: FaixaInsumo[] = [
+  { categoria: "embalagem", por: "un", min: 0.002, max: 5 },
+  { categoria: "fruta", item: "banana", por: "kg", min: 3, max: 16 },
+  { categoria: "fruta", item: "morango", por: "kg", min: 10, max: 60 },
+  { categoria: "fruta", por: "kg", min: 2, max: 60 },
+  { categoria: "gelado", por: "kg", min: 5, max: 30 },
+  { categoria: "po", por: "kg", min: 12, max: 80 },
+  { categoria: "leite_condensado", por: "kg", min: 7, max: 30 },
+  { categoria: "creme", por: "kg", min: 10, max: 110 },
+  { categoria: "cobertura", por: "kg", min: 8, max: 70 },
+  { categoria: "cobertura", por: "L", min: 8, max: 70 },
+  { categoria: "seco", por: "kg", min: 8, max: 80 },
+  { categoria: "queijo", por: "kg", min: 20, max: 90 },
+  { categoria: "liquido", por: "L", min: 2, max: 40 },
+];
+
+const CATEGORIAS: Categoria[] = [
+  "embalagem", "fruta", "gelado", "po", "leite_condensado",
+  "creme", "cobertura", "seco", "queijo", "liquido",
+];
+
+const TEXTO_POR: Record<Base, string> = { kg: "o quilo", L: "o litro", un: "a unidade" };
+
+/** "R$/kg", "R$/L", "R$/unidade". */
+export function unidadeDaFaixa(por: Base): string {
+  return por === "un" ? "R$/unidade" : `R$/${por}`;
+}
+
+/**
+ * Valida o que veio de config_app.faixas_insumo. Linha inválida é
+ * descartada; lista vazia ou ausente cai no padrão. Nunca quebra a tela.
+ */
+export function mesclarFaixas(valor: unknown): FaixaInsumo[] {
+  if (!Array.isArray(valor)) return FAIXAS_INSUMO_PADRAO;
+  const boas: FaixaInsumo[] = [];
+  for (const v of valor) {
+    if (!v || typeof v !== "object") continue;
+    const f = v as Record<string, unknown>;
+    const categoria = f.categoria as Categoria;
+    const por = f.por as Base;
+    const min = Number(f.min);
+    const max = Number(f.max);
+    if (!CATEGORIAS.includes(categoria)) continue;
+    if (por !== "kg" && por !== "L" && por !== "un") continue;
+    if (!Number.isFinite(min) || !Number.isFinite(max) || min < 0 || max <= min) continue;
+    const item = typeof f.item === "string" && f.item.trim() ? normalizarNome(f.item) : undefined;
+    boas.push({ categoria, por, min, max, ...(item ? { item } : {}) });
+  }
+  return boas.length > 0 ? boas : FAIXAS_INSUMO_PADRAO;
+}
+
+/** Faixa que vale para o ingrediente: a do item pelo nome, senão a da categoria. */
+export function faixaPara(
+  nome: string,
+  categoria: Categoria | null,
+  por: Base,
+  faixas: FaixaInsumo[] = FAIXAS_INSUMO_PADRAO
+): FaixaInsumo | null {
+  if (!categoria) return null;
+  const n = normalizarNome(nome);
+  const daCategoria = faixas.filter((f) => f.categoria === categoria && f.por === por);
+  const doItem = daCategoria.find(
+    (f) => f.item && new RegExp(`(^|[^a-z0-9])${f.item.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(n)
+  );
+  return doItem ?? daCategoria.find((f) => !f.item) ?? null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Alertas e confirmação                                               */
+/* ------------------------------------------------------------------ */
+
+export type Nivel = "bloqueia" | "pergunta" | "informa";
+
+export type CodigoAlerta =
+  | "preco_invalido"
+  | "quantidade_invalida"
+  | "precisa_peso"
+  | "conversao_impossivel"
+  | "rendeu_mais"
+  | "custo_fora_da_faixa"
+  | "compra_contradiz"
+  | "peso_estimado"
+  | "item_invalido"
+  | "item_quase_zero"
+  | "soma_fora_do_tamanho"
+  | "sem_base_gelada";
+
+export interface Alerta {
+  codigo: CodigoAlerta;
+  nivel: Nivel;
+  mensagem: string;
+  /** Identifica o alerta E os valores em que ele foi visto. */
+  chave: string;
+  /** Campo que a tela deve destacar ou abrir. */
+  campo?: "preco" | "quantidade" | "peso" | "unidade" | "item" | "produto";
+  /** Valor provável (ex.: 40 no lugar de 0,04), na unidade do item. */
+  sugestao?: number;
+}
+
+/** Número em forma estável para a chave (0.90 e 0.9 dão o mesmo). */
+function n(v: number | null | undefined): string {
+  return typeof v === "number" && Number.isFinite(v) ? String(Number(v.toPrecision(12))) : "-";
+}
+
+/** Alertas que ainda precisam de resposta (bloqueio sempre conta). */
+export function alertasPendentes(alertas: Alerta[], confirmados: readonly string[]): Alerta[] {
+  const ok = new Set(confirmados);
+  return alertas.filter((a) => a.nivel === "bloqueia" || (a.nivel === "pergunta" && !ok.has(a.chave)));
+}
+
+/**
+ * Grava o "está certo" de um alerta. Devolve a lista nova (sem repetir).
+ * Bloqueio e informação não se confirmam.
+ */
+export function confirmarAlerta(confirmados: readonly string[], alerta: Alerta): string[] {
+  if (alerta.nivel !== "pergunta" || confirmados.includes(alerta.chave)) return [...confirmados];
+  return [...confirmados, alerta.chave];
+}
+
+export function podeSalvar(alertas: Alerta[]): boolean {
+  return !alertas.some((a) => a.nivel === "bloqueia");
+}
+
+/* ------------------------------------------------------------------ */
+/* Ingrediente                                                         */
+/* ------------------------------------------------------------------ */
+
+export interface CadastroInsumo {
+  nome: string;
+  /** undefined = pelo nome; null = o lojista disse que não se encaixa. */
+  categoria?: Categoria | null;
+  preco: number | null;
+  /** O que veio da loja: 12 un, 1 caixa, 10 L, 1 kg... */
+  compra: { quantidade: number | null; unidade: UnidadeCompra };
+  /** Unidade em que o ingrediente é usado e o custo é calculado. */
+  unidadeUso: UnidadeMedida;
+  /** Quanto rendeu ou pesou, já sem casca. Obrigatório quando a compra não vira a unidade de uso sozinha. */
+  rendimento?: { quantidade: number | null; unidade: UnidadeMedida } | null;
+  rendimentoOrigem?: "medido" | "estimado" | null;
+  /** Texto livre "Como você compra" (cadastros antigos). */
+  comoCompra?: string | null;
+}
+
+/** Ingrediente como está gravado hoje: comprado e usado na mesma medida. */
+export function deInsumoSalvo(i: {
+  nome: string;
+  preco_pago: number | null;
+  quantidade_embalagem: number | null;
+  unidade_medida: UnidadeMedida;
+  como_compra?: string | null;
+}): CadastroInsumo {
+  return {
+    nome: i.nome,
+    preco: i.preco_pago,
+    compra: { quantidade: i.quantidade_embalagem, unidade: i.unidade_medida },
+    unidadeUso: i.unidade_medida,
+    comoCompra: i.como_compra ?? null,
+  };
+}
+
+/** Assinatura dos valores que, se mudarem, fazem a pergunta voltar. */
+function impressaoInsumo(c: CadastroInsumo): string {
+  const r = c.rendimento;
+  return [
+    n(c.preco),
+    n(c.compra.quantidade), c.compra.unidade,
+    c.unidadeUso,
+    r ? `${n(r.quantidade)}${r.unidade}` : "-",
+  ].join("|");
+}
+
+/** Quantidade aproveitável, na unidade de uso. */
+export function quantidadeAproveitavel(c: CadastroInsumo) {
+  if (c.rendimento) {
+    return converter(c.rendimento.quantidade, c.rendimento.unidade, c.unidadeUso);
+  }
+  return converter(c.compra.quantidade, c.compra.unidade, c.unidadeUso);
+}
+
+const UNIDADE_NO_TEXTO: Record<string, UnidadeCompra> = {
+  kg: "kg", kilo: "kg", kilos: "kg", quilo: "kg", quilos: "kg",
+  g: "g", gr: "g", grama: "g", gramas: "g",
+  l: "L", lt: "L", litro: "L", litros: "L",
+  ml: "ml",
+  un: "un", und: "un", unid: "un", unidade: "un", unidades: "un",
+};
+
+/** Lê "caixa 10 kg", "fardo 5.000 un", "pote 2,6 kg" -> números possíveis + unidade. */
+export function lerMedidaDoTexto(
+  texto: string | null | undefined
+): { valores: number[]; unidade: UnidadeCompra; original: string } | null {
+  if (!texto) return null;
+  const m = normalizarNome(texto).match(/(\d[\d.,]*)\s*(kg|kilos?|quilos?|gramas?|gr|g|litros?|lt|l|ml|unidades?|unid|und|un)\b/);
+  if (!m) return null;
+  const unidade = UNIDADE_NO_TEXTO[m[2]];
+  if (!unidade) return null;
+  const leitura = lerNumeroBR(m[1]);
+  const valores = leitura.ok ? [leitura.valor] : leitura.motivo === "ambiguo" ? [...leitura.opcoes] : [];
+  if (valores.length === 0) return null;
+  return { valores, unidade, original: `${m[1]} ${m[2]}` };
+}
+
+function proximo(a: number, b: number): boolean {
+  return Math.abs(a - b) <= Math.max(a, b) * 0.02;
+}
+
+export interface OpcoesConferencia {
+  faixas?: FaixaInsumo[];
+  nicho?: Nicho;
+}
+
+/** Confere um ingrediente. Lista vazia = nada a perguntar. */
+export function conferirInsumo(c: CadastroInsumo, opcoes: OpcoesConferencia = {}): Alerta[] {
+  const faixas = opcoes.faixas ?? FAIXAS_INSUMO_PADRAO;
+  const nicho = opcoes.nicho ?? "acaiteria";
+  const imp = impressaoInsumo(c);
+  const alertas: Alerta[] = [];
+  const add = (a: Omit<Alerta, "chave">) => alertas.push({ ...a, chave: `${a.codigo}|${imp}` });
+
+  if (!(typeof c.preco === "number" && Number.isFinite(c.preco) && c.preco > 0)) {
+    add({ codigo: "preco_invalido", nivel: "bloqueia", campo: "preco", mensagem: "Coloque quanto você pagou. Precisa ser maior que zero." });
+  }
+  const qtd = c.compra.quantidade;
+  if (!(typeof qtd === "number" && Number.isFinite(qtd) && qtd > 0)) {
+    add({ codigo: "quantidade_invalida", nivel: "bloqueia", campo: "quantidade", mensagem: "Coloque quanto veio na compra. Precisa ser maior que zero." });
+  }
+  if (c.rendimento && !(typeof c.rendimento.quantidade === "number" && c.rendimento.quantidade > 0)) {
+    add({ codigo: "quantidade_invalida", nivel: "bloqueia", campo: "peso", mensagem: "Coloque quanto rendeu. Precisa ser maior que zero." });
+  }
+  if (alertas.length > 0) return alertas;
+
+  const aproveitavel = quantidadeAproveitavel(c);
+  if (!aproveitavel.ok) {
+    add(
+      aproveitavel.motivo === "precisa_peso"
+        ? { codigo: "precisa_peso", nivel: "bloqueia", campo: "peso", mensagem: aproveitavel.mensagem }
+        : { codigo: "conversao_impossivel", nivel: "bloqueia", campo: "unidade", mensagem: aproveitavel.mensagem }
+    );
+    return alertas;
+  }
+
+  // Rendeu mais do que comprou (só quando as duas são da mesma medida).
+  if (c.rendimento) {
+    const dCompra = dimensao(c.compra.unidade);
+    if (dCompra === dimensao(c.rendimento.unidade) && (dCompra === "massa" || dCompra === "volume")) {
+      const comprado = naMenorUnidade(qtd as number, c.compra.unidade as UnidadeMedida);
+      const rendeu = naMenorUnidade(c.rendimento.quantidade as number, c.rendimento.unidade);
+      if (rendeu > comprado * 1.0001) {
+        add({
+          codigo: "rendeu_mais",
+          nivel: "pergunta",
+          campo: "peso",
+          mensagem: "Rendeu mais do que você comprou. Arroz e massa crescem no preparo; fruta não. Está certo?",
+        });
+      }
+    }
+  }
+
+  // Custo fora da faixa da categoria (só alerta).
+  const custo = custoPorBase(c.preco, aproveitavel.valor, c.unidadeUso);
+  const categoria = c.categoria === undefined ? categoriaPeloNome(c.nome, nicho) : c.categoria;
+  if (custo) {
+    const faixa = faixaPara(c.nome, categoria, custo.por, faixas);
+    if (faixa && (custo.valor < faixa.min || custo.valor > faixa.max)) {
+      const alto = custo.valor > faixa.max;
+      add({
+        codigo: "custo_fora_da_faixa",
+        nivel: "pergunta",
+        campo: "preco",
+        mensagem:
+          `${brl(custo.valor)} ${TEXTO_POR[custo.por]} de ${c.nome.trim()} parece ${alto ? "alto" : "baixo"}. ` +
+          `O comum fica entre ${brl(faixa.min)} e ${brl(faixa.max)} ${TEXTO_POR[custo.por]}. Está certo?`,
+      });
+    }
+  }
+
+  // "Como você compra" diz uma coisa e a quantidade diz outra.
+  const medida = lerMedidaDoTexto(c.comoCompra);
+  if (medida && dimensao(medida.unidade) === dimensao(c.compra.unidade)) {
+    const bate = medida.valores.some((v) => {
+      const conv = converter(v, medida.unidade, c.compra.unidade);
+      return conv.ok && proximo(conv.valor, qtd as number);
+    });
+    if (!bate) {
+      add({
+        codigo: "compra_contradiz",
+        nivel: "pergunta",
+        campo: "quantidade",
+        mensagem: `Em “Como você compra” está ${medida.original}, mas a quantidade é ${textoNumero(qtd as number)} ${c.compra.unidade}. Qual está certo?`,
+      });
+    }
+  }
+
+  if (c.rendimento && c.rendimentoOrigem === "estimado") {
+    add({ codigo: "peso_estimado", nivel: "informa", campo: "peso", mensagem: "Peso estimado. Quando puder, pese e troque." });
+  }
+
+  return alertas;
+}
+
+/* ------------------------------------------------------------------ */
+/* Item do produto e produto                                           */
+/* ------------------------------------------------------------------ */
+
+export interface ItemParaConferir {
+  nomeInsumo: string;
+  categoria?: Categoria | null;
+  /** Unidade do ingrediente (é nela que a quantidade é gravada). */
+  unidadeInsumo: UnidadeMedida;
+  quantidade: number | null;
+  tipo?: "base" | "adicional_gratis";
+}
+
+function categoriaDoItem(i: ItemParaConferir, nicho: Nicho): Categoria | null {
+  return i.categoria === undefined ? categoriaPeloNome(i.nomeInsumo, nicho) : i.categoria;
+}
+
+/** Confere um item do produto: "0,04 g de banana. Você quis dizer 40 g?" */
+export function conferirItem(i: ItemParaConferir, nicho: Nicho = "acaiteria"): Alerta[] {
+  const chave = (codigo: CodigoAlerta) => `${codigo}|${n(i.quantidade)}|${i.unidadeInsumo}`;
+  if (!(typeof i.quantidade === "number" && Number.isFinite(i.quantidade) && i.quantidade > 0)) {
+    return [{ codigo: "item_invalido", nivel: "bloqueia", campo: "item", chave: chave("item_invalido"), mensagem: "Coloque quanto vai deste ingrediente. Precisa ser maior que zero." }];
+  }
+  const d = dimensao(i.unidadeInsumo);
+  if (d !== "massa" && d !== "volume") return [];
+  if (categoriaDoItem(i, nicho) === "embalagem") return [];
+
+  const pequena = naMenorUnidade(i.quantidade, i.unidadeInsumo); // g ou ml
+  if (pequena >= 1) return [];
+  const sigla = d === "massa" ? "g" : "ml";
+  return [
+    {
+      codigo: "item_quase_zero",
+      nivel: "pergunta",
+      campo: "item",
+      chave: chave("item_quase_zero"),
+      sugestao: i.quantidade * 1000,
+      mensagem: `${textoNumero(pequena)} ${sigla} de ${i.nomeInsumo.trim().toLowerCase()}. Você quis dizer ${textoNumero(pequena * 1000)} ${sigla}?`,
+    },
+  ];
+}
+
+export interface ProdutoParaConferir {
+  /** Tamanho do copo em ml (null = não informado). */
+  tamanhoMl: number | null;
+  itens: ItemParaConferir[];
+}
+
+/**
+ * Confere o produto:
+ *  - soma em g + ml do que SEMPRE vai (base) fora de 0,4 a 1,3 vez o tamanho;
+ *  - açaiteria sem açaí, cupuaçu ou sorvete.
+ * Adicionais grátis ficam fora da soma: o cliente escolhe só alguns.
+ */
+export function conferirProduto(p: ProdutoParaConferir, nicho: Nicho = "acaiteria"): Alerta[] {
+  const alertas: Alerta[] = [];
+  const base = p.itens.filter((i) => (i.tipo ?? "base") === "base");
+  const soma = base.reduce((s, i) => {
+    const d = dimensao(i.unidadeInsumo);
+    if ((d !== "massa" && d !== "volume") || !(typeof i.quantidade === "number" && i.quantidade > 0)) return s;
+    return s + naMenorUnidade(i.quantidade, i.unidadeInsumo);
+  }, 0);
+
+  if (p.tamanhoMl && p.tamanhoMl > 0 && soma > 0) {
+    const razao = soma / p.tamanhoMl;
+    if (razao < 0.4 || razao > 1.3) {
+      alertas.push({
+        codigo: "soma_fora_do_tamanho",
+        nivel: "pergunta",
+        campo: "produto",
+        chave: `soma_fora_do_tamanho|${n(p.tamanhoMl)}|${n(soma)}`,
+        mensagem:
+          `O que sempre vai soma ${textoNumero(Math.round(soma))} g/ml num copo de ${textoNumero(p.tamanhoMl)} ml. ` +
+          (razao < 0.4 ? "Parece pouco." : "Parece muito.") + " Está certo?",
+      });
+    }
+  }
+
+  if (nicho === "acaiteria" && p.itens.length > 0) {
+    const temGelado = p.itens.some((i) => categoriaDoItem(i, nicho) === "gelado");
+    if (!temGelado) {
+      alertas.push({
+        codigo: "sem_base_gelada",
+        nivel: "pergunta",
+        campo: "produto",
+        chave: "sem_base_gelada",
+        mensagem: "Este copo não tem açaí, cupuaçu nem sorvete. Está certo?",
+      });
+    }
+  }
+  return alertas;
+}

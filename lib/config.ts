@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { FaixaCmv } from "./calculo";
 import { diasTesteDe } from "./acesso";
 import { mesclarTaxas, TAXAS_PLATAFORMAS_PADRAO, type TaxasPlataformas } from "./plataformas";
+import { FAIXAS_INSUMO_PADRAO, mesclarFaixas, type FaixaInsumo } from "./sanidade";
 
 /** Espelho tipado da tabela config_app (chave-valor). */
 
@@ -35,6 +36,8 @@ export interface ConfigApp {
   diasTeste: number;
   /** Taxa de referência por app de delivery e plano (null = não divulgada). */
   taxasPlataformas: TaxasPlataformas;
+  /** Faixas de conferência do custo dos ingredientes (só alerta, nunca bloqueia). */
+  faixasInsumo: FaixaInsumo[];
 }
 
 export const CONFIG_PADRAO: ConfigApp = {
@@ -60,6 +63,7 @@ export const CONFIG_PADRAO: ConfigApp = {
   precoRenovacao: null,
   diasTeste: 7,
   taxasPlataformas: TAXAS_PLATAFORMAS_PADRAO,
+  faixasInsumo: FAIXAS_INSUMO_PADRAO,
 };
 
 /**
@@ -89,6 +93,7 @@ export async function getConfigApp(client: SupabaseClient): Promise<ConfigApp> {
       precoRenovacao: parseNumeroJsonb(map.get("preco_renovacao")),
       diasTeste: diasTesteDe(map.get("dias_teste")),
       taxasPlataformas: mesclarTaxas(map.get("taxas_plataformas")),
+      faixasInsumo: mesclarFaixas(map.get("faixas_insumo")),
     };
   } catch {
     return CONFIG_PADRAO;
