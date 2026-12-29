@@ -22,6 +22,7 @@ import {
   type FichaRow,
   type InsumoRow,
 } from "@/lib/cardapio";
+import { faltaNoCadastro } from "@/lib/cardapioVisual";
 import { paraLojaCalc } from "@/lib/restaurante";
 import {
   PageTitulo,
@@ -599,6 +600,7 @@ function Fichas() {
                     r={resultado}
                     canal={principal?.id ?? "ifood"}
                     semSugestao={perguntarLucro(resultado, selecionada.alertas_confirmados)}
+                    incompleto={faltaNoCadastro(selecionada, dados.insumoPorId) !== null}
                     onSalvar={(v) =>
                       comErro("salvar o preço", () =>
                         supabase.from("fichas_tecnicas").update({ preco_venda: v }).eq("id", selecionada.id)
@@ -617,7 +619,7 @@ function Fichas() {
                       <p className="text-3xl font-extrabold">{brl(resultado.custoCopo)}</p>
                     </div>
                     <Link
-                      href={`/ficha-tecnica?copo=${selecionada.id}`}
+                      href={`/dashboard?copo=${selecionada.id}#cardapio`}
                       className="flex items-center gap-1 rounded-lg bg-white/15 px-3 py-2 text-xs font-semibold text-white hover:bg-white/25"
                     >
                       <ClipboardList size={14} /> Ver a conta

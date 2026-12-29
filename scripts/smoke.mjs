@@ -212,22 +212,23 @@ await passo('a conta completa abre', async () => {
 
 await passo('lista de preços e aviso de preço de exemplo', async () => {
   const txt = await pg.locator('main').innerText();
-  if (!/Preços (para o iFood )?— /.test(txt)) throw new Error('lista para copiar ausente');
+  if (!/Seu cardápio/.test(txt) || !/Imprimir tabela/.test(txt)) throw new Error('cardápio ausente');
   if (!/ainda são de exemplo/.test(txt)) throw new Error('aviso de preço de exemplo ausente');
   console.log('       lista presente e aviso presente');
   await tiro('12-levar-precos');
 });
 
 // ---------- 7. Conta completa (tela) ----------
-await passo('/ficha-tecnica mostra os três blocos', async () => {
+await passo('/ficha-tecnica leva ao cardápio, com a ficha técnica no cartão', async () => {
   await pg.goto(`${BASE}/ficha-tecnica`, { waitUntil: 'networkidle' });
   await pg.waitForTimeout(2500);
+  if (!pg.url().includes('/dashboard')) throw new Error('não levou ao cardápio');
+  await pg.getByRole('button', { name: 'Ver ficha técnica' }).first().click();
   const txt = await pg.locator('main').innerText();
-  for (const b of ['O QUE SEMPRE VAI', 'ADICIONAIS GRÁTIS', 'Custo total']) {
+  for (const b of ['O QUE VAI NO COPO', 'Adicionais grátis', 'PARA ONDE VAI CADA VENDA']) {
     if (!new RegExp(b, 'i').test(txt)) throw new Error(`bloco "${b}" ausente`);
   }
-  if (!/mais pesa/.test(txt)) throw new Error('frase final ausente');
-  await tiro('13-conta-completa');
+  await tiro('13-ficha-tecnica');
 });
 
 // ---------- 8. Segundo clique não duplica ----------

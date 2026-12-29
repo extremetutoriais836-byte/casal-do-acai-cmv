@@ -386,7 +386,45 @@ export function situacaoDoPreco(r: ResultadoCopo): SituacaoPreco {
 
 /** Para onde vai cada real do preço sugerido. As quatro partes somam o preço. */
 export function divisaoDoPreco(r: ResultadoCopo): { copo: number; loja: number; app: number; voce: number } {
-  return { copo: r.custoCopo, loja: r.fixoPorCopo, app: r.precoSugerido * (1 - r.fator) + r.entrega, voce: r.sobra };
+  const v = Object.fromEntries(contaDaVenda(r).map((p) => [p.chave, p.valor]));
+  return { copo: v.copo ?? 0, loja: v.loja ?? 0, app: (v.taxa ?? 0) + (v.entrega ?? 0), voce: v.sobra };
+}
+
+/**
+ * Partes em centavos que SOMAM o total mostrado. Arredondar cada uma por si
+ * pode faltar ou passar 1 centavo; a diferença vai para a parte `ajuste`.
+ */
+export function fecharCentavos(partes: number[], total: number, ajuste: number): number[] {
+  const c = partes.map((v) => Math.round(emCentavos(v) * 100));
+  c[ajuste] += Math.round(emCentavos(total) * 100) - c.reduce((a, v) => a + v, 0);
+  return c.map((v) => v / 100);
+}
+
+export interface ParteDoPreco {
+  chave: "copo" | "loja" | "taxa" | "entrega" | "sobra";
+  valor: number;
+}
+
+/** Para onde vai cada venda no preço sugerido. As partes somam o preço exato. */
+export function contaDaVenda(r: ResultadoCopo): ParteDoPreco[] {
+  const taxa = r.precoSugerido * (1 - r.fator);
+  // Custo e sobra aparecem em outros lugares da tela: quem absorve o centavo é a taxa.
+  const v = fecharCentavos(
+    [r.custoCopo, r.fixoPorCopo, taxa, r.entrega, r.sobra],
+    r.precoSugerido,
+    taxa > 0 ? 2 : r.fixoPorCopo > 0 ? 1 : 4
+  );
+  const chaves: ParteDoPreco["chave"][] = ["copo", "loja", "taxa", "entrega", "sobra"];
+  return chaves.map((chave, k) => ({ chave, valor: v[k] })).filter((p) => p.valor !== 0 || p.chave === "sobra");
+}
+
+/** O custo do copo, linha a linha. Base + adicionais + folga somam o custo exato. */
+export function contaDoCusto(r: ResultadoCopo): { base: number[]; adicionais: number; folga: number } {
+  const partes = [...r.itensBase.map((l) => l.custo), r.custoAdicionais, r.folga];
+  const n = partes.length;
+  const maior = partes.indexOf(Math.max(...partes));
+  const v = fecharCentavos(partes, r.custoCopo, r.folga > 0 ? n - 1 : maior);
+  return { base: v.slice(0, n - 2), adicionais: v[n - 2], folga: v[n - 1] };
 }
 
 /** Quanto sobra num preço qualquer, para o mesmo copo já calculado. */

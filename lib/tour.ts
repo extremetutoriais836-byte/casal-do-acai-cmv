@@ -94,11 +94,11 @@ export const PASSOS_TOUR: PassoTour[] = [
     rota: null,
     alvos: [
       { id: "menu-consultar" },
-      { id: "menu-mobile", texto: "Toque aqui para abrir o menu: os 4 passos, a conta completa de cada copo, seus bônus e sua assinatura." },
+      { id: "menu-mobile", texto: "Toque aqui para abrir o menu: os 4 passos, seu cardápio com a ficha técnica, seus bônus e sua assinatura." },
     ],
     etiqueta: "Pronto",
     titulo: "Tudo sempre à mão",
-    texto: "No menu: a conta completa de cada copo, seus bônus para baixar e sua assinatura. Para rever, “Ver o tour guiado”.",
+    texto: "No menu: seu cardápio com a ficha técnica de cada item, seus bônus para baixar e sua assinatura. Para rever, “Ver o tour guiado”.",
     video: "bonus",
   },
 ];

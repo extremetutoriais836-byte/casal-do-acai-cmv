@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { ChevronDown, Pencil, TriangleAlert } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { ChevronDown, TriangleAlert } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useApp } from "@/components/AppContext";
 import { traduzErroBanco } from "@/lib/erros";
@@ -12,12 +12,22 @@ import { lerNumeroBR, numeroParaCampo, type LeituraNumero } from "@/lib/numero";
 import { AvisoNumero } from "@/components/AvisoNumero";
 import {
   calcularCopo,
+  contaDaVenda,
   resumoMeta,
   simularDesconto,
   type ResultadoCopo,
   type Situacao,
 } from "@/lib/calculo";
-import { emCadaCanal, faltaEntrega, noCanal, type Canal, type PrecoNoCanal } from "@/lib/canais";
+import { emCadaCanal, faltaEntrega, noCanal, type Canal } from "@/lib/canais";
+import {
+  montarCardapioVisual,
+  temPreco,
+  type CardapioVisual as CardapioVisualDados,
+  type ItemCardapio,
+} from "@/lib/cardapioVisual";
+import { carregarPlanejados } from "@/lib/planejados";
+import type { ItemPlanejado } from "@/lib/progresso";
+import { carregarTemplates, precosDeExemplo } from "@/lib/templates";
 import {
   carregarCardapio,
   carregarGastoFixo,
@@ -28,10 +38,11 @@ import {
 import { paraLojaCalc } from "@/lib/restaurante";
 import { PageTitulo, Card, Input, Vazio } from "@/components/ui";
 import { PrecoPorCanal } from "@/components/PrecoPorCanal";
-import { LevarOsPrecos } from "@/components/LevarOsPrecos";
+import { CardapioVisual } from "@/components/CardapioVisual";
+import { MetaDoCopo } from "@/components/MetaDoCopo";
 import { LucroPorCopo, PerguntaLucro } from "@/components/LucroPorCopo";
 import { TextoPrecoAtual } from "@/components/PrecoDeHoje";
-import { chaveLucro, perguntarLucro } from "@/lib/lucro";
+import { chaveLucro } from "@/lib/lucro";
 
 /**
  * Etapa 4 — "Seus preços".
@@ -47,12 +58,24 @@ import { chaveLucro, perguntarLucro } from "@/lib/lucro";
 const DESCONTO_PADRAO = 15;
 
 export default function DashboardPage() {
-  const { restaurante, canais, principal: canal, contadores, carregando: carregandoApp, recarregarRestaurante, tutorialAberto } = useApp();
+  // useSearchParams (/dashboard?copo=...) pede um Suspense em volta.
+  return (
+    <Suspense fallback={null}>
+      <Dashboard />
+    </Suspense>
+  );
+}
+
+function Dashboard() {
+  const copoDoLink = useSearchParams().get("copo");
+  const { restaurante, config, canais, principal: canal, contadores, carregando: carregandoApp, recarregarRestaurante, tutorialAberto } = useApp();
   const onde = noCanal(canal?.id ?? "ifood");
   const varios = canais.filter((c) => c.ativo).length > 1;
   const router = useRouter();
 
   const [dados, setDados] = useState<DadosCardapio | null>(null);
+  const [exemplos, setExemplos] = useState<Map<string, number>>(new Map());
+  const [planejados, setPlanejados] = useState<ItemPlanejado[]>([]);
   const [gastoFixo, setGastoFixo] = useState(0);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
@@ -62,10 +85,19 @@ export default function DashboardPage() {
 
   const carregar = useCallback(async () => {
     if (!restaurante) return;
-    const [d, g] = await Promise.all([
+    // Exemplos e planejados só completam a lista: sem eles, o preço sai igual.
+    const semLista = (e: unknown) => {
+      console.error("[dashboard] lista do cardápio:", e);
+      return [];
+    };
+    const [d, g, t, p] = await Promise.all([
       carregarCardapio(supabase, restaurante.id),
       carregarGastoFixo(supabase, restaurante.id),
+      carregarTemplates(supabase).catch(semLista),
+      restaurante.itens_cardapio === null ? [] : carregarPlanejados(supabase, restaurante.id).catch(semLista),
     ]);
+    setExemplos(precosDeExemplo(t));
+    setPlanejados(p);
     setDados(d);
     setGastoFixo(g);
     setCarregando(false);
@@ -95,46 +127,35 @@ export default function DashboardPage() {
 
   /* ------------------------- o cálculo ------------------------------ */
 
-  const { resultados, porCanal } = useMemo(() => {
-    const vazio = { resultados: [] as ResultadoCopo[], porCanal: new Map<string, PrecoNoCanal[]>() };
-    if (!dados || !restaurante || !canal) return vazio;
+  const cardapio = useMemo<CardapioVisualDados | null>(() => {
+    if (!dados || !restaurante || !canal) return null;
     const calcular = (f: FichaRow) => (c: Canal) =>
       calcularCopo(paraFichaCalc(f, dados.insumoPorId), dados.calcPorId, paraLojaCalc(restaurante, gastoFixo, c));
-    return {
-      // Copo sem ingrediente nenhum não tem preço a sugerir.
-      resultados: dados.fichas.map((f) => calcular(f)(canal)).filter((r) => r.custoIngredientes > 0),
-      porCanal: new Map(dados.fichas.map((f) => [f.id, emCadaCanal(canais, calcular(f))])),
-    };
-  }, [dados, restaurante, gastoFixo, canais, canal]);
+    return montarCardapioVisual({
+      fichas: dados.fichas,
+      insumos: dados.insumos,
+      insumoPorId: dados.insumoPorId,
+      calcular: (f) => ({ r: calcular(f)(canal), precos: emCadaCanal(canais, calcular(f)) }),
+      declarado: restaurante.itens_cardapio,
+      planejados,
+      exemplos,
+      faixas: config.faixasInsumo,
+    });
+  }, [dados, restaurante, gastoFixo, canais, canal, planejados, exemplos, config.faixasInsumo]);
 
-  const principal = useMemo<ResultadoCopo | null>(() => {
-    if (resultados.length === 0) return null;
-    return (
-      resultados.find((r) => r.fichaId === restaurante?.copo_principal) ?? resultados[0]
-    );
-  }, [resultados, restaurante?.copo_principal]);
-
-  const outros = useMemo(
-    () => resultados.filter((r) => r.fichaId !== principal?.fichaId),
-    [resultados, principal]
-  );
-
-  // Lucro acima de 2× o custo, sem o "sim" do lojista: pergunta no lugar do preço.
-  const confirmados = useMemo(
-    () => new Map((dados?.fichas ?? []).map((f) => [f.id, f.alertas_confirmados ?? []])),
-    [dados]
-  );
-  const perguntar = useCallback(
-    (r: ResultadoCopo) => perguntarLucro(r, confirmados.get(r.fichaId)),
-    [confirmados]
-  );
-  const temPreco = useCallback((r: ResultadoCopo) => !r.incompleto && !perguntar(r), [perguntar]);
-
+  // Só o que tem ingrediente entra na conta desta tela.
+  const itens = useMemo(() => (cardapio?.itens ?? []).filter((i) => i.r.custoIngredientes > 0), [cardapio]);
   // Conta incompleta ou lucro sem confirmação não têm preço confiável: ficam fora da lista e da meta.
-  const comPreco = useMemo(() => resultados.filter(temPreco), [resultados, temPreco]);
+  const comPreco = useMemo(() => itens.filter(temPreco), [itens]);
+
+  const destaque = useMemo<ItemCardapio | null>(
+    () => itens.find((i) => i.ficha.id === restaurante?.copo_principal) ?? comPreco[0] ?? itens[0] ?? null,
+    [itens, comPreco, restaurante?.copo_principal]
+  );
+  const principal = destaque?.r ?? null;
 
   const meta = useMemo(
-    () => resumoMeta(comPreco, restaurante?.meta_mensal ?? null, gastoFixo),
+    () => resumoMeta(comPreco.map((i) => i.r), restaurante?.meta_mensal ?? null, gastoFixo),
     [comPreco, restaurante?.meta_mensal, gastoFixo]
   );
   // Para levar embora: cada lugar com preço, o principal primeiro.
@@ -144,9 +165,9 @@ export default function DashboardPage() {
         .filter((c) => c.ativo && c.taxa !== null)
         .map(({ id }) => ({
           id,
-          resultados: comPreco.flatMap((r) => porCanal.get(r.fichaId)?.find((x) => x.canal.id === id)?.r ?? []),
+          resultados: comPreco.flatMap((i) => i.precos.find((x) => x.canal.id === id)?.r ?? []),
         })),
-    [canais, comPreco, porCanal]
+    [canais, comPreco]
   );
   const lucro = useRef<HTMLDivElement>(null);
 
@@ -185,13 +206,13 @@ export default function DashboardPage() {
   /** "Sim, quero R$ 50": vale para todos os copos com esse mesmo lucro. */
   async function confirmarLucro(r: ResultadoCopo) {
     setErro(null);
-    const alvos = resultados.filter((x) => perguntar(x) && chaveLucro(x.metaLucro) === chaveLucro(r.metaLucro));
+    const alvos = itens.filter((x) => x.estado === "lucro" && chaveLucro(x.r.metaLucro) === chaveLucro(r.metaLucro));
     const respostas = await Promise.all(
       alvos.map((x) =>
         supabase
           .from("fichas_tecnicas")
-          .update({ alertas_confirmados: [...(confirmados.get(x.fichaId) ?? []), chaveLucro(x.metaLucro)] })
-          .eq("id", x.fichaId)
+          .update({ alertas_confirmados: [...(x.ficha.alertas_confirmados ?? []), chaveLucro(x.r.metaLucro)] })
+          .eq("id", x.ficha.id)
       )
     );
     const falhou = respostas.find((x) => x.error);
@@ -215,7 +236,7 @@ export default function DashboardPage() {
 
   if (!restaurante || !canal) return null;
 
-  if (resultados.length === 0) {
+  if (!cardapio || itens.length === 0) {
     return (
       <>
         <Cabecalho onde={onde} varios={varios} />
@@ -270,7 +291,7 @@ export default function DashboardPage() {
           <LucroPorCopo
             key={`loja-${restaurante.meta_lucro}`}
             valor={restaurante.meta_lucro}
-            exemplo={principal && temPreco(principal) ? principal : null}
+            exemplo={destaque && temPreco(destaque) ? principal : null}
             canal={canal.id}
             onSalvar={(v) => gravar({ meta_lucro: v }, "salvar o lucro por copo")}
           />
@@ -285,9 +306,9 @@ export default function DashboardPage() {
         )}
 
         {/* ============ 2. Cartão principal ============ */}
-        {principal?.incompleto && <AvisoIncompleto nome={principal.nome} />}
+        {destaque?.estado === "incompleto" && <AvisoIncompleto item={destaque} />}
 
-        {principal && perguntar(principal) && (
+        {principal && destaque?.estado === "lucro" && (
           <>
             <PerguntaLucro
               r={principal}
@@ -309,7 +330,7 @@ export default function DashboardPage() {
           </>
         )}
 
-        {principal && temPreco(principal) && (
+        {principal && destaque && temPreco(destaque) && (
           <div data-tour="preco-ifood" className="overflow-hidden rounded-2xl bg-brand-deep text-white">
             <div className="p-5">
               <p className="text-xs uppercase tracking-wide text-white/70">
@@ -336,9 +357,9 @@ export default function DashboardPage() {
                 </p>
               )}
 
-              {varios && <PrecoPorCanal precos={porCanal.get(principal.fichaId) ?? []} escuro className="mt-4" />}
+              {varios && <PrecoPorCanal precos={destaque.precos} escuro className="mt-4" />}
 
-              {porCanal.get(principal.fichaId)?.map(
+              {destaque.precos.map(
                 ({ canal: c, r }) =>
                   r !== null &&
                   r.entrega > 0 && (
@@ -370,77 +391,22 @@ export default function DashboardPage() {
           </div>
         )}
 
-        {/* ============ 3. Os outros copos ============ */}
-        {outros.length > 0 && (
-          <Card>
-            <h2 className="mb-1 text-sm font-bold text-ink">Seus outros copos</h2>
-            <p className="mb-3 text-xs text-muted">
-              Toque em um para ele virar o destaque desta tela.
-            </p>
-            <ul className="divide-y divide-line">
-              {outros.map((r) => (
-                <li key={r.fichaId} className="flex items-center gap-2 py-1">
-                  <button
-                    onClick={() =>
-                      gravar({ copo_principal: r.fichaId }, "trocar o copo em destaque")
-                    }
-                    className={`flex min-w-0 flex-1 justify-between gap-x-3 rounded-lg px-1 py-2 text-left hover:bg-line/30 ${
-                      varios && temPreco(r) ? "flex-col gap-y-2" : "items-center"
-                    }`}
-                  >
-                    <span className="min-w-0 max-w-full flex-1 truncate text-sm font-medium text-ink">
-                      {r.nome}
-                      {r.metaPropria && (
-                        <span className="ml-2 text-[10px] font-semibold uppercase text-muted">
-                          sobra {brl(r.metaLucro)}
-                        </span>
-                      )}
-                    </span>
-                    {r.incompleto ? (
-                      <span className="shrink-0 rounded-full bg-warn-soft px-2 py-0.5 text-[11px] font-bold text-warn">
-                        conta incompleta
-                      </span>
-                    ) : perguntar(r) ? (
-                      <span className="shrink-0 rounded-full bg-warn-soft px-2 py-0.5 text-[11px] font-bold text-warn">
-                        confira o lucro
-                      </span>
-                    ) : varios ? (
-                      <PrecoPorCanal precos={porCanal.get(r.fichaId) ?? []} className="w-full" />
-                    ) : (
-                      <span className="shrink-0 text-right">
-                        <span className="block text-sm font-bold text-brand-deep">
-                          {brl(r.precoSugerido)}
-                        </span>
-                        <span className="block text-[11px] text-profit">
-                          sobra {brl(r.sobra)}
-                        </span>
-                      </span>
-                    )}
-                  </button>
-                  <button
-                    onClick={() =>
-                      setEditandoMeta(editandoMeta === r.fichaId ? null : r.fichaId)
-                    }
-                    aria-label={`Mudar quanto sobra só no ${r.nome}`}
-                    className="shrink-0 rounded-lg p-2 text-muted hover:bg-line/60 hover:text-brand"
-                  >
-                    <Pencil size={14} />
-                  </button>
-                </li>
-              ))}
-            </ul>
-
-            {editandoMeta && editandoMeta !== principal?.fichaId && (
-              <MetaDoCopo
-                key={editandoMeta}
-                r={resultados.find((x) => x.fichaId === editandoMeta)!}
-                metaDaLoja={restaurante.meta_lucro}
-                onSalvar={(v) => gravarMetaDaFicha(editandoMeta, v)}
-                onCancelar={() => setEditandoMeta(null)}
-              />
-            )}
-          </Card>
-        )}
+        {/* ============ 3. O cardápio inteiro ============ */}
+        <CardapioVisual
+          key={copoDoLink ?? "cardapio"}
+          dados={cardapio}
+          canais={canais.filter((c) => c.ativo)}
+          paraLevar={paraLevar}
+          nomeLoja={restaurante.nome_loja || restaurante.nome}
+          destaqueId={principal?.fichaId ?? null}
+          metaDaLoja={restaurante.meta_lucro}
+          abrirId={copoDoLink}
+          onDestacar={(id) => {
+            void gravar({ copo_principal: id }, "trocar o copo em destaque");
+            lucro.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+          }}
+          onMeta={gravarMetaDaFicha}
+        />
 
         {/* ============ 4. Meta mensal ============ */}
         <Card>
@@ -464,7 +430,9 @@ export default function DashboardPage() {
               <p className="text-sm text-muted">
                 {restaurante.meta_mensal
                   ? comPreco.length === 0
-                    ? "Responda à pergunta do lucro, ali em cima, para a gente fazer esta conta."
+                    ? itens.some((i) => i.estado === "lucro")
+                      ? "Responda à pergunta do lucro para a gente fazer esta conta."
+                      : "Confira o cadastro dos itens para a gente fazer esta conta."
                     : "Com os preços de agora nenhum copo sobra dinheiro, então não há conta a fazer. Revise os custos."
                   : "Diga quanto quer tirar por mês e a gente calcula quantos copos."}
               </p>
@@ -483,7 +451,7 @@ export default function DashboardPage() {
         </Card>
 
         {/* ============ 5. Simulador de desconto ============ */}
-        {principal && temPreco(principal) && (
+        {principal && destaque && temPreco(destaque) && (
           <Card>
             <h2 className="text-sm font-bold text-ink">E se eu der desconto {onde}?</h2>
             <SimuladorDesconto
@@ -493,12 +461,6 @@ export default function DashboardPage() {
             />
           </Card>
         )}
-
-        {/* ============ 6. Levar os preços ============ */}
-        <LevarOsPrecos
-          canais={paraLevar}
-          nomeLoja={restaurante.nome_loja || restaurante.nome}
-        />
       </div>
     </>
   );
@@ -537,7 +499,7 @@ function ContaAberta({ r }: { r: ResultadoCopo }) {
         />
         <Linha rotulo="Custo total" valor={brl(r.custoTotal)} forte />
         {r.taxa > 0 && (
-          <Linha rotulo={`Taxa (${num(r.taxa, 1)} %)`} valor={brl(r.precoSugerido - r.precoSugerido * r.fator)} />
+          <Linha rotulo={`Taxa (${num(r.taxa, 1)} %)`} valor={brl(contaDaVenda(r).find((p) => p.chave === "taxa")?.valor ?? 0)} />
         )}
         {r.entrega > 0 && <Linha rotulo="Entrega, por item" valor={brl(r.entrega)} />}
         <Linha rotulo="Custo do copo sobre o preço" valor={pct(r.cmvPct)} />
@@ -713,81 +675,6 @@ function CampoMeta({
   );
 }
 
-function MetaDoCopo({
-  r,
-  metaDaLoja,
-  onSalvar,
-  onCancelar,
-}: {
-  r: ResultadoCopo;
-  metaDaLoja: number;
-  onSalvar: (valor: number | null) => Promise<void>;
-  onCancelar: () => void;
-}) {
-  const [valor, setValor] = useState(() => String(r.metaLucro).replace(".", ","));
-  const [falha, setFalha] = useState<Extract<LeituraNumero, { ok: false }> | null>(null);
-
-  return (
-    <div className="mt-3 rounded-xl border border-brand/30 bg-surface p-3">
-      <p className="text-xs font-semibold text-ink">Quanto você quer que sobre só no {r.nome}?</p>
-      <p className="mt-0.5 text-xs text-muted">
-        R$ {String(metaDaLoja).replace(".", ",")} no copo pequeno não é o mesmo que no de
-        1 litro.
-      </p>
-      <div className="mt-2 flex flex-wrap items-center gap-2">
-        <span className="text-sm font-semibold text-muted">R$</span>
-        <Input
-          inputMode="decimal"
-          className="w-24"
-          value={valor}
-          onChange={(e) => {
-            setValor(e.target.value);
-            setFalha(null);
-          }}
-          aria-label={`Quanto sobra no ${r.nome}`}
-        />
-        <button
-          onClick={() => {
-            const l = lerNumeroBR(valor);
-            if (!l.ok) {
-              setFalha(l);
-              return;
-            }
-            void onSalvar(l.valor);
-          }}
-          className="rounded-lg bg-brand px-3 py-2 text-sm font-semibold text-white hover:bg-brand-vivid"
-        >
-          Salvar
-        </button>
-        {r.metaPropria && (
-          <button
-            onClick={() => void onSalvar(null)}
-            className="text-xs font-medium text-muted underline hover:text-ink"
-          >
-            usar o mesmo da loja
-          </button>
-        )}
-        <button
-          onClick={onCancelar}
-          className="text-xs font-medium text-muted underline hover:text-ink"
-        >
-          cancelar
-        </button>
-      </div>
-      <div>
-        <AvisoNumero
-          falha={falha}
-          onEscolher={(v) => {
-            setValor(numeroParaCampo(v));
-            setFalha(null);
-            void onSalvar(v);
-          }}
-        />
-      </div>
-    </div>
-  );
-}
-
 function CoposPorMes({ gasto, onSalvar }: { gasto: number; onSalvar: (v: number) => Promise<void> }) {
   return (
     <div className="rounded-2xl border border-warn/30 bg-warn-soft p-4">
@@ -808,23 +695,29 @@ function CoposPorMes({ gasto, onSalvar }: { gasto: number; onSalvar: (v: number)
   );
 }
 
-/** Cartão no lugar do preço quando um item do copo não existe mais no estoque. */
-function AvisoIncompleto({ nome }: { nome: string }) {
+/** Cartão no lugar do preço quando o cadastro do copo está pela metade. */
+function AvisoIncompleto({ item }: { item: ItemCardapio }) {
+  const texto: Record<NonNullable<ItemCardapio["motivo"]>, string> = {
+    vazio: "Este copo ainda não tem nada dentro.",
+    ingrediente_sumiu: "Um ingrediente deste copo saiu da sua lista. Abra o copo e troque ou tire esse item.",
+    bloqueio: "Um ingrediente deste copo está sem preço ou sem quantidade.",
+    sem_comida: "Este copo só tem embalagem. Falta colocar a comida.",
+    sem_embalagem: "Este copo está sem embalagem. Coloque o copo, a tampa e a colher.",
+  };
   return (
     <div className="flex items-start gap-3 rounded-2xl border border-warn/30 bg-warn-soft p-5">
       <TriangleAlert size={20} className="mt-0.5 shrink-0 text-warn" />
       <div>
-        <p className="text-xs uppercase tracking-wide text-muted">{nome}</p>
-        <p className="mt-1 text-lg font-extrabold text-ink">Conta incompleta</p>
+        <p className="text-xs uppercase tracking-wide text-muted">{item.ficha.nome_prato}</p>
+        <p className="mt-1 text-lg font-extrabold text-ink">Confira o cadastro</p>
         <p className="mt-1 text-sm text-ink">
-          Um ingrediente deste copo saiu da sua lista. Sem ele, o preço sairia errado, então
-          a gente não sugere nenhum. Abra o copo e troque ou tire esse item.
+          {item.motivo && texto[item.motivo]} Do jeito que está, o preço sairia errado, então a gente não sugere nenhum.
         </p>
         <Link
-          href="/fichas"
+          href={item.motivo === "bloqueio" ? "/insumos" : `/fichas?copo=${item.ficha.id}`}
           className="mt-3 inline-block text-sm font-semibold text-brand underline"
         >
-          Abrir Meus copos
+          {item.motivo === "bloqueio" ? "Abrir os ingredientes" : "Abrir este copo"}
         </Link>
       </div>
     </div>
