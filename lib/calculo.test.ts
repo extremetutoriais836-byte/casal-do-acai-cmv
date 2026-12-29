@@ -5,14 +5,17 @@ import {
   calcularCopo,
   cmvNoPreco,
   custoPor100,
+  divisaoDoPreco,
   resumoMeta,
   simularDesconto,
+  situacaoDoPreco,
   sobraNoPreco,
   taxaEntrega,
   type FichaCalc,
   type InsumoCalc,
   type LojaCalc,
 } from "./calculo";
+import { chaveLucro, perguntarLucro } from "./lucro";
 
 /**
  * O exemplo de referência da spec (§3.4) virou teste. Se algum número
@@ -190,11 +193,20 @@ describe("exemplo de referência da spec §3.4", () => {
     expect(soma).toBeCloseTo(100, 9);
   });
 
-  it("meta mensal: 562 copos, 19 por dia", () => {
-    const m = resumoMeta([r], LOJA.metaMensal);
+  it("meta mensal: 518 copos, 18 por dia (o aluguel entra uma vez só)", () => {
+    const m = resumoMeta([r], LOJA.metaMensal, LOJA.gastoFixoMes);
     expect(m.possivel).toBe(true);
-    expect(m.coposNecessarios).toBe(562);
-    expect(m.coposPorDia).toBe(19);
+    expect(m.coposNecessarios).toBe(518);
+    expect(m.coposPorDia).toBe(18);
+    // Prova: vendendo 518, o caixa paga os R$ 800 e deixa os R$ 3.000. Com 517, não.
+    const noBolso = (n: number) => n * (r.precoSugerido * r.fator - r.custoCopo) - LOJA.gastoFixoMes;
+    expect(noBolso(518)).toBeGreaterThanOrEqual(3000);
+    expect(noBolso(517)).toBeLessThan(3000);
+  });
+
+  it("para onde vai cada real: as quatro partes somam o preço", () => {
+    const d = divisaoDoPreco(r);
+    expect(d.copo + d.loja + d.app + d.voce).toBeCloseTo(r.precoSugerido, 9);
   });
 
   // Comparação EXATA do que aparece na tela, não com tolerância: com
@@ -382,7 +394,7 @@ describe("casos de borda", () => {
       INSUMOS,
       LOJA
     );
-    expect(resumoMeta([bom, ruim], 3000).sobraMedia).toBe(resumoMeta([bom], 3000).sobraMedia);
+    expect(resumoMeta([bom, ruim], 3000, 0).sobraMedia).toBe(resumoMeta([bom], 3000, 0).sobraMedia);
   });
 
   it("preço de venda atual gera a diferença do sugerido", () => {
@@ -407,27 +419,27 @@ describe("resumoMeta", () => {
   const r = calcularCopo(copo300(), INSUMOS, LOJA);
 
   it("sem meta mensal não calcula", () => {
-    const m = resumoMeta([r], null);
+    const m = resumoMeta([r], null, 800);
     expect(m.possivel).toBe(false);
     expect(m.coposNecessarios).toBeNull();
     expect(m.coposPorDia).toBeNull();
   });
 
   it("meta zero não calcula", () => {
-    expect(resumoMeta([r], 0).possivel).toBe(false);
+    expect(resumoMeta([r], 0, 800).possivel).toBe(false);
   });
 
   it("sem copos cadastrados não calcula", () => {
-    const m = resumoMeta([], 3000);
+    const m = resumoMeta([], 3000, 800);
     expect(m.sobraMedia).toBe(0);
     expect(m.possivel).toBe(false);
   });
 
   it("usa a média simples das sobras", () => {
     const caro = calcularCopo(copo300({ id: "f2", metaLucro: 10 }), INSUMOS, LOJA);
-    const m = resumoMeta([r, caro], 3000);
+    const m = resumoMeta([r, caro], 3000, 800);
     expect(m.sobraMedia).toBeCloseTo((r.sobra + caro.sobra) / 2, 6);
-    expect(m.coposNecessarios).toBe(Math.ceil(3000 / m.sobraMedia));
+    expect(m.coposNecessarios).toBe(Math.ceil(3800 / (m.sobraMedia + r.fixoPorCopo)));
   });
 
   it("copo que dá prejuízo torna a meta impossível", () => {
@@ -437,9 +449,46 @@ describe("resumoMeta", () => {
       gastoFixoMes: 100_000,
       coposMes: 1,
     });
-    // sobra fica desprezível perto do custo; média <= 0 -> impossível
-    const m = resumoMeta([{ ...prejuizo, sobra: -1 }], 3000);
+    // Nem com a parte do aluguel o copo põe dinheiro no caixa -> impossível
+    const m = resumoMeta([{ ...prejuizo, sobra: -prejuizo.fixoPorCopo - 1 }], 3000, 100_000);
     expect(m.possivel).toBe(false);
+  });
+
+  it("sem copos por mês, o gasto fixo entra inteiro na meta", () => {
+    const semRateio = calcularCopo(copo300(), INSUMOS, { ...LOJA, coposMes: null });
+    expect(resumoMeta([semRateio], 3000, 800).coposNecessarios).toBe(Math.ceil(3800 / semRateio.sobra));
+  });
+});
+
+describe("lucro alto demais (2E)", () => {
+  const com = (metaLucro: number) => calcularCopo(copo300(), INSUMOS, { ...LOJA, metaLucro });
+  it("acima de 2x o custo pergunta; igual ou menos, não", () => {
+    const custo = com(5).custoTotal;
+    expect(com(50).lucroAlto).toBe(true);
+    expect(com(custo * 2).lucroAlto).toBe(false);
+    expect(com(5).lucroAlto).toBe(false);
+  });
+  it("o 'sim' vale para aquele valor; outro valor pergunta de novo", () => {
+    const r = com(50);
+    expect(perguntarLucro(r, [])).toBe(true);
+    expect(perguntarLucro(r, [chaveLucro(50)])).toBe(false);
+    expect(perguntarLucro(com(60), [chaveLucro(50)])).toBe(true);
+    expect(perguntarLucro({ ...r, incompleto: true }, [])).toBe(false);
+  });
+});
+
+describe("preço cobrado hoje (2E)", () => {
+  const a = (precoVenda: number) => calcularCopo(copo300({ precoVenda }), INSUMOS, LOJA);
+  it("compara com o ideal bruto, não com o arredondado", () => {
+    const ideal = a(0).precoIdealBruto; // 20,42 -> sugerido 20,90
+    expect(situacaoDoPreco(a(20.5))).toBe("cobre");
+    expect(20.5).toBeGreaterThan(ideal);
+    expect(20.5).toBeLessThan(a(0).precoSugerido);
+  });
+  it("abaixo, prejuízo e sem preço", () => {
+    expect(situacaoDoPreco(a(18))).toBe("abaixo");
+    expect(situacaoDoPreco(a(12))).toBe("prejuizo");
+    expect(situacaoDoPreco(a(0))).toBe("sem_preco");
   });
 });
 

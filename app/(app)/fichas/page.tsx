@@ -39,6 +39,9 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { ContadorItens } from "@/components/ContadorItens";
 import { CopiarItem, type ItemCopiado } from "@/components/CopiarItem";
 import { FormIngrediente } from "@/components/FormIngrediente";
+import { PrecoDeHoje } from "@/components/PrecoDeHoje";
+import { perguntarLucro } from "@/lib/lucro";
+import { nomePlataforma } from "@/lib/plataformas";
 import { QuadroCardapio } from "@/components/QuadroCardapio";
 import { carregarPlanejados } from "@/lib/planejados";
 import { calcularProgresso, copoDoPlanejado, limitarItens, type ItemPlanejado } from "@/lib/progresso";
@@ -589,6 +592,21 @@ function Fichas() {
                     </p>
                   )}
                 </Card>
+
+                {/* ---------- Quanto cobra hoje ---------- */}
+                {selecionada.itens.length > 0 && (
+                  <PrecoDeHoje
+                    key={`preco-${selecionada.id}-${selecionada.preco_venda}`}
+                    r={resultado}
+                    app={nomePlataforma(restaurante?.plataforma)}
+                    semSugestao={perguntarLucro(resultado, selecionada.alertas_confirmados)}
+                    onSalvar={(v) =>
+                      comErro("salvar o preço", () =>
+                        supabase.from("fichas_tecnicas").update({ preco_venda: v }).eq("id", selecionada.id)
+                      )
+                    }
+                  />
+                )}
 
                 {/* ---------- Rodapé: custo do copo ---------- */}
                 <div className="sticky bottom-3 rounded-2xl border border-brand/20 bg-brand-deep p-5 text-white shadow-lg">

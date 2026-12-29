@@ -271,6 +271,13 @@ public/locus-logo-escuro.svg · locus-logo-claro.svg · locus-simbolo.svg   a ma
   `carregarCardapio()` (lib/cardapio), monta a loja com `paraLojaCalc()` e chama
   `calcularCopo()` / `resumoMeta()` / `simularDesconto()`. Se precisar de um número novo,
   ele nasce no motor, com teste.
+- **Lucro por copo confirmado:** quando o lucro pedido passa de `LUCRO_ALTO_VEZES` (2) vezes o
+  custo do copo, as telas perguntam antes de mostrar preço (`lib/lucro.ts`). O "sim" fica em
+  `fichas_tecnicas.alertas_confirmados`, chave `lucro_alto|<valor>`: outro valor pergunta de novo.
+  Lista de preços e meta do mês só saem com os lucros confirmados.
+- **Meta do mês** = `ceil((meta_mensal + gasto fixo) / média(sobra + gasto fixo por copo))`.
+- **Preço de hoje** (`preco_venda`) se compara com `precoIdealBruto`, nunca com o arredondado:
+  quem já cobre a conta não é mandado mudar. Contas antigas podem ter o preço do kit antigo.
 - **Multi-tenant por `auth.uid()`.** Todo fetch/insert filtra/grava `restaurante_id = user.id`.
   Use `getUsuarioAtual()` no mount; chame `ensureRestauranteDoUsuario(user)` antes de inserts
   que dependem da FK `restaurante_id`.

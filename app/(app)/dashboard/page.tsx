@@ -1,7 +1,7 @@
 "use client";
 
 import { nomePlataforma } from "@/lib/plataformas";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronDown, Pencil, TriangleAlert } from "lucide-react";
@@ -25,8 +25,11 @@ import {
   type DadosCardapio,
 } from "@/lib/cardapio";
 import { paraLojaCalc } from "@/lib/restaurante";
-import { PageTitulo, Card, Input, Vazio, Dica } from "@/components/ui";
+import { PageTitulo, Card, Input, Vazio } from "@/components/ui";
 import { LevarOsPrecos } from "@/components/LevarOsPrecos";
+import { LucroPorCopo, PerguntaLucro } from "@/components/LucroPorCopo";
+import { TextoPrecoAtual } from "@/components/PrecoDeHoje";
+import { chaveLucro, perguntarLucro } from "@/lib/lucro";
 
 /**
  * Etapa 4 — "Seu preço no iFood".
@@ -110,13 +113,25 @@ export default function DashboardPage() {
     [resultados, principal]
   );
 
-  // Copo com item que sumiu do estoque não tem preço confiável: fica fora da lista.
-  const completos = useMemo(() => resultados.filter((r) => !r.incompleto), [resultados]);
+  // Lucro acima de 2× o custo, sem o "sim" do lojista: pergunta no lugar do preço.
+  const confirmados = useMemo(
+    () => new Map((dados?.fichas ?? []).map((f) => [f.id, f.alertas_confirmados ?? []])),
+    [dados]
+  );
+  const perguntar = useCallback(
+    (r: ResultadoCopo) => perguntarLucro(r, confirmados.get(r.fichaId)),
+    [confirmados]
+  );
+  const temPreco = useCallback((r: ResultadoCopo) => !r.incompleto && !perguntar(r), [perguntar]);
+
+  // Conta incompleta ou lucro sem confirmação não têm preço confiável: ficam fora da lista e da meta.
+  const comPreco = useMemo(() => resultados.filter(temPreco), [resultados, temPreco]);
 
   const meta = useMemo(
-    () => resumoMeta(resultados, restaurante?.meta_mensal ?? null),
-    [resultados, restaurante?.meta_mensal]
+    () => resumoMeta(comPreco, restaurante?.meta_mensal ?? null, gastoFixo),
+    [comPreco, restaurante?.meta_mensal, gastoFixo]
   );
+  const lucro = useRef<HTMLDivElement>(null);
 
   /* ------------------------- gravações ------------------------------ */
 
@@ -147,6 +162,26 @@ export default function DashboardPage() {
       return;
     }
     setEditandoMeta(null);
+    await carregar();
+  }
+
+  /** "Sim, quero R$ 50": vale para todos os copos com esse mesmo lucro. */
+  async function confirmarLucro(r: ResultadoCopo) {
+    setErro(null);
+    const alvos = resultados.filter((x) => perguntar(x) && chaveLucro(x.metaLucro) === chaveLucro(r.metaLucro));
+    const respostas = await Promise.all(
+      alvos.map((x) =>
+        supabase
+          .from("fichas_tecnicas")
+          .update({ alertas_confirmados: [...(confirmados.get(x.fichaId) ?? []), chaveLucro(x.metaLucro)] })
+          .eq("id", x.fichaId)
+      )
+    );
+    const falhou = respostas.find((x) => x.error);
+    if (falhou?.error) {
+      console.error("[dashboard] confirmar lucro:", falhou.error);
+      setErro(traduzErroBanco(falhou.error, "salvar sua resposta"));
+    }
     await carregar();
   }
 
@@ -187,31 +222,64 @@ export default function DashboardPage() {
       {erro && <Erro msg={erro} />}
 
       <div className="space-y-4">
+        {!restaurante.plataforma && (
+          <div className="flex items-start gap-3 rounded-2xl border border-warn/30 bg-warn-soft p-4">
+            <TriangleAlert size={18} className="mt-0.5 shrink-0 text-warn" />
+            <p className="text-sm text-ink">
+              Você ainda não disse em qual app vende. Este preço usa uma taxa de{" "}
+              <strong>{num(principal?.taxa ?? 0, 1)} %</strong>, que pode não ser a sua.{" "}
+              <Link href="/custos-fixos" className="font-semibold text-brand underline">
+                Escolher o app e o plano
+              </Link>
+            </p>
+          </div>
+        )}
+
         {/* ============ 1. Meta de lucro por copo ============ */}
-        <Card tour="meta-copo">
-          <label className="flex flex-wrap items-center gap-2">
-            <span className="flex items-center text-sm font-semibold text-ink">
-              Quero ganhar por copo
-              <Dica>
-                Quanto você quer que sobre no seu bolso em cada venda, depois de pagar o
-                copo, a taxa do app e a sua parte do aluguel.
-              </Dica>
-            </span>
-            <span className="flex items-center gap-1">
-              <span className="text-sm font-semibold text-muted">R$</span>
-              <CampoMeta
-                key={`loja-${restaurante.meta_lucro}`}
-                inicial={restaurante.meta_lucro}
-                onSalvar={(v) => gravar({ meta_lucro: v }, "salvar a meta por copo")}
-              />
-            </span>
-          </label>
-        </Card>
+        <div ref={lucro} className="scroll-mt-4">
+          <LucroPorCopo
+            key={`loja-${restaurante.meta_lucro}`}
+            valor={restaurante.meta_lucro}
+            exemplo={principal && temPreco(principal) ? principal : null}
+            app={app}
+            onSalvar={(v) => gravar({ meta_lucro: v }, "salvar o lucro por copo")}
+          />
+        </div>
+
+        {/* Gasto fixo sem divisor: ficou FORA do preço. Pede o número aqui mesmo. */}
+        {semGastoFixo && gastoFixo > 0 && (
+          <CoposPorMes
+            gasto={gastoFixo}
+            onSalvar={(v) => gravar({ copos_mes: v }, "salvar os copos por mês")}
+          />
+        )}
 
         {/* ============ 2. Cartão principal ============ */}
         {principal?.incompleto && <AvisoIncompleto nome={principal.nome} />}
 
-        {principal && !principal.incompleto && (
+        {principal && perguntar(principal) && (
+          <>
+            <PerguntaLucro
+              r={principal}
+              onSim={() => confirmarLucro(principal)}
+              onMudar={() => {
+                if (principal.metaPropria) setEditandoMeta(principal.fichaId);
+                else lucro.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+              }}
+            />
+            {editandoMeta === principal.fichaId && (
+              <MetaDoCopo
+                key={principal.fichaId}
+                r={principal}
+                metaDaLoja={restaurante.meta_lucro}
+                onSalvar={(v) => gravarMetaDaFicha(principal.fichaId, v)}
+                onCancelar={() => setEditandoMeta(null)}
+              />
+            )}
+          </>
+        )}
+
+        {principal && temPreco(principal) && (
           <div data-tour="preco-ifood" className="overflow-hidden rounded-2xl bg-brand-deep text-white">
             <div className="p-5">
               <p className="text-xs uppercase tracking-wide text-white/70">
@@ -227,7 +295,7 @@ export default function DashboardPage() {
                 cada venda.
               </p>
 
-              {semGastoFixo && (
+              {semGastoFixo && gastoFixo === 0 && (
                 <p className="mt-2 text-xs text-white/60">
                   Esta conta está sem os gastos fixos.{" "}
                   <Link href="/custos-fixos" className="underline">
@@ -237,7 +305,7 @@ export default function DashboardPage() {
                 </p>
               )}
 
-              <ComparaPrecoAtual r={principal} />
+              <TextoPrecoAtual r={principal} className="mt-3" />
 
               <button
                 onClick={() => setAbrirConta((v) => !v)}
@@ -276,13 +344,17 @@ export default function DashboardPage() {
                       {r.nome}
                       {r.metaPropria && (
                         <span className="ml-2 text-[10px] font-semibold uppercase text-muted">
-                          meta {brl(r.metaLucro)}
+                          sobra {brl(r.metaLucro)}
                         </span>
                       )}
                     </span>
                     {r.incompleto ? (
                       <span className="shrink-0 rounded-full bg-warn-soft px-2 py-0.5 text-[11px] font-bold text-warn">
                         conta incompleta
+                      </span>
+                    ) : perguntar(r) ? (
+                      <span className="shrink-0 rounded-full bg-warn-soft px-2 py-0.5 text-[11px] font-bold text-warn">
+                        confira o lucro
                       </span>
                     ) : (
                       <span className="shrink-0 text-right">
@@ -299,7 +371,7 @@ export default function DashboardPage() {
                     onClick={() =>
                       setEditandoMeta(editandoMeta === r.fichaId ? null : r.fichaId)
                     }
-                    aria-label={`Definir uma meta só para ${r.nome}`}
+                    aria-label={`Mudar quanto sobra só no ${r.nome}`}
                     className="shrink-0 rounded-lg p-2 text-muted hover:bg-line/60 hover:text-brand"
                   >
                     <Pencil size={14} />
@@ -308,7 +380,7 @@ export default function DashboardPage() {
               ))}
             </ul>
 
-            {editandoMeta && (
+            {editandoMeta && editandoMeta !== principal?.fichaId && (
               <MetaDoCopo
                 key={editandoMeta}
                 r={resultados.find((x) => x.fichaId === editandoMeta)!}
@@ -341,7 +413,9 @@ export default function DashboardPage() {
             {!meta.possivel ? (
               <p className="text-sm text-muted">
                 {restaurante.meta_mensal
-                  ? "Com os preços de agora nenhum copo sobra dinheiro, então não há conta a fazer. Revise os custos."
+                  ? comPreco.length === 0
+                    ? "Responda à pergunta do lucro, ali em cima, para a gente fazer esta conta."
+                    : "Com os preços de agora nenhum copo sobra dinheiro, então não há conta a fazer. Revise os custos."
                   : "Diga quanto quer tirar por mês e a gente calcula quantos copos."}
               </p>
             ) : (
@@ -351,13 +425,14 @@ export default function DashboardPage() {
                   {meta.coposNecessarios} copos no mês
                 </strong>{" "}
                 — uns <strong className="text-brand-deep">{meta.coposPorDia} por dia</strong>.
+                {gastoFixo > 0 && <> Já com os {brl(gastoFixo)} de gastos do mês pagos.</>}
               </p>
             )}
           </div>
         </Card>
 
         {/* ============ 5. Simulador de desconto ============ */}
-        {principal && !principal.incompleto && (
+        {principal && temPreco(principal) && (
           <Card>
             <h2 className="text-sm font-bold text-ink">E se eu der desconto no {app}?</h2>
             <SimuladorDesconto
@@ -370,9 +445,8 @@ export default function DashboardPage() {
 
         {/* ============ 6. Levar os preços ============ */}
         <LevarOsPrecos
-          resultados={completos}
+          resultados={comPreco}
           nomeLoja={restaurante.nome_loja || restaurante.nome}
-          metaLucro={restaurante.meta_lucro}
           taxa={principal?.taxa ?? 0}
           app={app}
         />
@@ -395,33 +469,6 @@ function Erro({ msg }: { msg: string }) {
   return (
     <p className="mb-4 rounded-lg border border-loss/30 bg-loss-soft px-4 py-3 text-sm font-medium text-loss">
       {msg}
-    </p>
-  );
-}
-
-/* ================================================================== *
- *  Comparação com o preço cobrado hoje
- * ================================================================== */
-
-function ComparaPrecoAtual({ r }: { r: ResultadoCopo }) {
-  if (r.precoVenda === null || r.diferencaDoSugerido === null) return null;
-
-  const abaixo = r.diferencaDoSugerido < -0.005;
-
-  return (
-    <p
-      className={`mt-3 inline-block rounded-lg px-3 py-2 text-xs font-semibold ${
-        abaixo ? "bg-warn text-white" : "bg-profit text-white"
-      }`}
-    >
-      {abaixo ? (
-        <>
-          Hoje você vende a {brl(r.precoVenda)} — está{" "}
-          {brl(Math.abs(r.diferencaDoSugerido))} abaixo.
-        </>
-      ) : (
-        <>Seu preço atual já cobre a meta.</>
-      )}
     </p>
   );
 }
@@ -630,7 +677,7 @@ function MetaDoCopo({
 
   return (
     <div className="mt-3 rounded-xl border border-brand/30 bg-surface p-3">
-      <p className="text-xs font-semibold text-ink">Meta só para {r.nome}</p>
+      <p className="text-xs font-semibold text-ink">Quanto você quer que sobre só no {r.nome}?</p>
       <p className="mt-0.5 text-xs text-muted">
         R$ {String(metaDaLoja).replace(".", ",")} no copo pequeno não é o mesmo que no de
         1 litro.
@@ -645,7 +692,7 @@ function MetaDoCopo({
             setValor(e.target.value);
             setFalha(null);
           }}
-          aria-label={`Meta de lucro do ${r.nome}`}
+          aria-label={`Quanto sobra no ${r.nome}`}
         />
         <button
           onClick={() => {
@@ -665,7 +712,7 @@ function MetaDoCopo({
             onClick={() => void onSalvar(null)}
             className="text-xs font-medium text-muted underline hover:text-ink"
           >
-            usar a meta da loja
+            usar o mesmo da loja
           </button>
         )}
         <button
@@ -685,6 +732,26 @@ function MetaDoCopo({
           }}
         />
       </div>
+    </div>
+  );
+}
+
+function CoposPorMes({ gasto, onSalvar }: { gasto: number; onSalvar: (v: number) => Promise<void> }) {
+  return (
+    <div className="rounded-2xl border border-warn/30 bg-warn-soft p-4">
+      <label className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-ink">
+        <span>
+          Seus <strong>{brl(gasto)}</strong> de gastos do mês estão <strong>fora do preço</strong>. Quantos copos você
+          vende por mês?
+        </span>
+        <CampoMeta
+          inicial={null}
+          placeholder="Ex: 400"
+          onSalvar={async (v) => {
+            if (Math.trunc(v) > 0) await onSalvar(Math.trunc(v));
+          }}
+        />
+      </label>
     </div>
   );
 }

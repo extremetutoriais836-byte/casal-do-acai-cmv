@@ -35,15 +35,16 @@ function csvNum(n: number, casas = 2): string {
 export function textoDaLista(
   resultados: ResultadoCopo[],
   nomeLoja: string,
-  metaLucro: number,
   taxa: number,
   app = "iFood"
 ): string {
-  const linhas = resultados.map((r) => `${r.nome}: ${brl(r.precoSugerido)}`);
+  // A sobra REAL de cada copo: o preço sobe até terminar em ,90, então sobra
+  // um pouco mais do que o lucro pedido.
+  const linhas = resultados.map((r) => `${r.nome}: ${brl(r.precoSugerido)} (sobram ${brl(r.sobra)})`);
   return [
     `Preços para o ${app} — ${nomeLoja}`,
     ...linhas,
-    `(lucro de ${brl(metaLucro)} por copo já descontada a taxa de ${num(taxa, 1)} %)`,
+    `O que sobra já está sem a taxa de ${num(taxa, 1)} % e sem o custo de cada copo.`,
   ].join("\n");
 }
 

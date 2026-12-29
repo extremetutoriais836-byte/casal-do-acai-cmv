@@ -359,6 +359,13 @@ describe("preço de exemplo", () => {
     expect(ehPrecoDeExemplo("Açaí (polpa)", 75, exemplos)).toBe(false);
   });
 
+  it("reconhece também os preços do kit da primeira versão", () => {
+    expect(ehPrecoDeExemplo("Polpa de açaí", 20, exemplos)).toBe(true);
+    expect(ehPrecoDeExemplo("Leite condensado", 12.5, exemplos)).toBe(true);
+    expect(ehPrecoDeExemplo("Paçoca", 18, new Map())).toBe(true);
+    expect(ehPrecoDeExemplo("Paçoca", 19, exemplos)).toBe(false);
+  });
+
   it("insumo que o lojista criou nunca é marcado", () => {
     expect(ehPrecoDeExemplo("Granola caseira", 98, exemplos)).toBe(false);
   });

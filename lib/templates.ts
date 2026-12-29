@@ -295,13 +295,27 @@ export function precosDeExemplo(templates: Template[]): Map<string, number> {
   return m;
 }
 
+/**
+ * Preços do kit da primeira versão, que o app criava sozinho no cadastro.
+ * Saiu do código em 01613e1, mas as contas daquela época ainda têm estes
+ * valores — e eles nunca foram o preço de ninguém.
+ */
+const PRECOS_KIT_ANTIGO = new Map<string, number>([
+  ["polpa de açaí", 20],
+  ["creme de avelã", 20],
+  ["leite condensado", 12.5],
+  ["paçoca", 18],
+  ["copo + tampa + colher", 40],
+]);
+
 /** O preço deste insumo ainda é o de exemplo (nunca foi editado)? */
 export function ehPrecoDeExemplo(
   nome: string,
   precoPago: number,
   exemplos: Map<string, number>
 ): boolean {
-  const ref = exemplos.get(chaveNome(nome));
-  if (ref === undefined) return false;
-  return Math.abs(ref - precoPago) < 0.005;
+  const chave = chaveNome(nome);
+  return [exemplos.get(chave), PRECOS_KIT_ANTIGO.get(chave)].some(
+    (ref) => ref !== undefined && Math.abs(ref - precoPago) < 0.005
+  );
 }
