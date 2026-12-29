@@ -267,6 +267,12 @@ export interface ResumoCompra {
   porcao: { quantidade: string; custo: string } | null;
 }
 
+/** "R$ 11,10 o quilo", "R$ 0,90 cada". null quando não dá para calcular. */
+export function custoLegivel(preco: number, quantidade: number, unidade: string): string | null {
+  const c = custoPorBase(Number(preco), Number(quantidade), comoUnidade(unidade));
+  return c ? `${brl(c.valor)} ${CADA[c.por]}` : null;
+}
+
 /** As frases da confirmação, com os valores que vão ser gravados. */
 export function resumoCompra(l: LinhaInsumo, categoria: Categoria | null): ResumoCompra {
   const unidade = comoUnidade(l.unidade_medida);

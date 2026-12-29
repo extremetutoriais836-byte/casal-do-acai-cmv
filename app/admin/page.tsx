@@ -37,6 +37,8 @@ interface RestauranteAdmin {
   /** Dias de calendário desde a última visita (0 = hoje); null = nunca. */
   dias_sem_visita: number | null;
   fichas: number;
+  /** Cartões em "Revisar meu cadastro"; null = não deu para contar. */
+  alertas: number | null;
 }
 interface StatusCobranca {
   chaveAsaas: boolean;
@@ -59,7 +61,7 @@ export default function AdminPage() {
   const [restaurantes, setRestaurantes] = useState<RestauranteAdmin[]>([]);
   const [contadores, setContadores] = useState<Contadores | null>(null);
   const [busca, setBusca] = useState("");
-  const [ordem, setOrdem] = useState<"cadastro" | "visita">("cadastro");
+  const [ordem, setOrdem] = useState<"cadastro" | "visita" | "alertas">("cadastro");
 
   const [videos, setVideos] = useState<TutorialVideos>({
     boas_vindas: "",
@@ -135,6 +137,7 @@ export default function AdminPage() {
             (r.telefone ?? "").includes(q.replace(/\D/g, ""))
         );
     if (ordem === "cadastro") return lista;
+    if (ordem === "alertas") return [...lista].sort((a, b) => (b.alertas ?? 0) - (a.alertas ?? 0));
     // Mais recente primeiro; quem nunca visitou vai para o fim.
     return [...lista].sort(
       (a, b) => (b.ultima_visita ?? "").localeCompare(a.ultima_visita ?? "")
@@ -160,7 +163,7 @@ export default function AdminPage() {
    */
   function exportarCsv() {
     const linhas = [
-      ["nome", "email", "telefone", "whatsapp", "cadastro", "ultima_visita", "fichas", "tutorial", "bloqueado"],
+      ["nome", "email", "telefone", "whatsapp", "cadastro", "ultima_visita", "fichas", "alertas", "tutorial", "bloqueado"],
       ...filtrados.map((r) => [
         r.nome,
         r.email ?? "",
@@ -169,6 +172,7 @@ export default function AdminPage() {
         formatarData(r.created_at),
         r.ultima_visita ? formatarDataHora(r.ultima_visita) : "nunca",
         String(r.fichas),
+        r.alertas === null ? "" : String(r.alertas),
         r.onboarding_ok ? "sim" : "nao",
         r.bloqueado ? "sim" : "nao",
       ]),
@@ -504,12 +508,13 @@ export default function AdminPage() {
         </div>
         <select
           value={ordem}
-          onChange={(e) => setOrdem(e.target.value as "cadastro" | "visita")}
+          onChange={(e) => setOrdem(e.target.value as "cadastro" | "visita" | "alertas")}
           aria-label="Ordenar a lista"
           className="h-11 rounded-xl border border-line bg-card px-3 text-sm text-ink"
         >
           <option value="cadastro">Mais novos</option>
           <option value="visita">Última visita</option>
+          <option value="alertas">Mais alertas</option>
         </select>
         <Botao variante="secundario" onClick={exportarCsv} className="whitespace-nowrap">
           <span className="flex items-center gap-1.5">
@@ -532,6 +537,7 @@ export default function AdminPage() {
                 <th className="px-4 py-3">Última visita</th>
                 <th className="px-4 py-3 text-center">Tutorial</th>
                 <th className="px-4 py-3 text-center">Fichas</th>
+                <th className="px-4 py-3 text-center" title="Itens em “Revisar meu cadastro” desta conta">Alertas</th>
                 <th className="px-4 py-3 text-center">Acesso</th>
                 <th className="px-4 py-3 text-right">Ação</th>
               </tr>
@@ -569,6 +575,9 @@ export default function AdminPage() {
                   </td>
                   <td className="px-4 py-3 text-center">{r.onboarding_ok ? "✓" : "—"}</td>
                   <td className="px-4 py-3 text-center font-semibold text-brand-deep">{r.fichas}</td>
+                  <td className={`px-4 py-3 text-center font-semibold ${r.alertas ? "text-warn" : "text-muted"}`}>
+                    {r.alertas ?? "—"}
+                  </td>
                   <td className="px-4 py-3 text-center">
                     <SeloAcesso r={r} />
                     <div className="mt-1 flex justify-center gap-1">

@@ -183,6 +183,10 @@ Os `.sql` na raiz são migrações idempotentes:
     (tira dos copos do cardápio padrão + esconde, com histórico; recusa se está em copo do lojista). Config
     `etapas_em_ordem_desde`: só conta criada depois tem as etapas 2 a 4 fechadas até conferir os ingredientes
     (`lib/conferencia.ts`). Ingrediente oculto fica fora de listas e seletores, mas continua no banco.
+32. `schema_revisao.sql` — **só aditiva**, rodar ANTES de publicar o app (o cardápio pede a coluna nova).
+    `fichas_tecnicas.alertas_confirmados` e RPC `trocar_insumo` (nos copos da lista, um ingrediente por outro da
+    mesma loja, com histórico). `/revisar` mostra os alertas da conta (`lib/revisao.ts`), grava só no clique e
+    desfaz pelo `antes` do histórico, só se nada mudou depois. O `/admin` mostra a contagem por conta.
 
 > **Dois formatos em `templates_ficha`.** Os 5 modelos da v1 têm `insumos` como
 > **array**; os 4 da v2, como **objeto** com `catalogo` e `itens`. Os antigos ficam

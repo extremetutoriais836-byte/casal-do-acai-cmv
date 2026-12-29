@@ -10,11 +10,13 @@ import {
   type Restaurante,
 } from "@/lib/restaurante";
 import { getConfigApp, CONFIG_PADRAO, type ConfigApp } from "@/lib/config";
-import { carregarCardapio, type InsumoRow } from "@/lib/cardapio";
+import { carregarCardapio } from "@/lib/cardapio";
 import { etapasFechadas, precoPorConferir } from "@/lib/conferencia";
 import { traduzErroBanco } from "@/lib/erros";
 import { carregarPlanejados } from "@/lib/planejados";
 import { calcularProgresso } from "@/lib/progresso";
+import { revisar } from "@/lib/revisao";
+import type { FaixaInsumo } from "@/lib/sanidade";
 import { carregarTemplates, precosDeExemplo } from "@/lib/templates";
 import type { ParteTour } from "@/lib/tour";
 
@@ -32,6 +34,8 @@ export interface Contadores {
   cardapio: { montados: number; total: number } | null;
   /** Preços do cardápio padrão que ninguém trocou nem confirmou. */
   precosDeExemplo: number;
+  /** Quantos cartões há em "Revisar meu cadastro". */
+  paraRevisar: number;
 }
 
 interface AppState {
@@ -65,75 +69,45 @@ export function useApp(): AppState {
   return ctx;
 }
 
-async function carregarProgresso(
+async function carregarContadores(
   restauranteId: string,
-  declarado: number,
-  exemplos: Promise<Map<string, number>>
-): Promise<Contadores["cardapio"]> {
+  declarado: number | null,
+  faixas: FaixaInsumo[]
+): Promise<Contadores> {
+  const custosFixos = supabase
+    .from("custos_fixos")
+    .select("id", { count: "exact", head: true })
+    .eq("restaurante_id", restauranteId)
+    .then((r) => r.count ?? 0);
   try {
-    const [dados, planejados, precos] = await Promise.all([
+    // Uma leitura só do cardápio: menu, faixas e revisão contam a mesma coisa.
+    const [custos, dados, templates, planejados] = await Promise.all([
+      custosFixos,
       carregarCardapio(supabase, restauranteId),
-      carregarPlanejados(supabase, restauranteId),
-      exemplos,
+      carregarTemplates(supabase),
+      declarado === null ? [] : carregarPlanejados(supabase, restauranteId),
     ]);
-    const { montados, total } = calcularProgresso({
-      declarado,
-      fichas: dados.fichas,
-      insumoPorId: dados.insumoPorId,
-      planejados,
-      exemplos: precos,
-    });
-    return { montados, total };
+    const { insumos, fichas, insumoPorId } = dados;
+    const exemplos = precosDeExemplo(templates);
+    let cardapio: Contadores["cardapio"] = null;
+    if (declarado !== null) {
+      const { montados, total } = calcularProgresso({ declarado, fichas, insumoPorId, planejados, exemplos });
+      cardapio = { montados, total };
+    }
+    return {
+      insumos: insumos.length,
+      fichas: fichas.length,
+      fichasMontadas: fichas.filter((f) => f.itens.some((i) => i.tipo === "base")).length,
+      custos,
+      cardapio,
+      precosDeExemplo: insumos.filter((i) => precoPorConferir(i, exemplos)).length,
+      paraRevisar: revisar({ insumos, fichas, faixas, exemplos }).total,
+    };
   } catch (e) {
-    // É só o contador do menu: falhar aqui não pode travar o app.
-    console.error("[progresso] não calculou:", e);
-    return null;
+    // São só os números do menu: falhar aqui não pode travar o app.
+    console.error("[contadores] não carregou:", e);
+    return { insumos: 0, fichas: 0, fichasMontadas: 0, custos: await custosFixos, cardapio: null, precosDeExemplo: 0, paraRevisar: 0 };
   }
-}
-
-async function carregarContadores(restauranteId: string, declarado: number | null): Promise<Contadores> {
-  const conta = async (tabela: string) => {
-    const { count } = await supabase
-      .from(tabela)
-      .select("id", { count: "exact", head: true })
-      .eq("restaurante_id", restauranteId);
-    return count ?? 0;
-  };
-
-  const lendoExemplos = carregarTemplates(supabase).then(precosDeExemplo);
-  const [insRes, exemplos, custos, idsFichas, cardapio] = await Promise.all([
-    supabase
-      .from("insumos")
-      .select("id, nome, preco_pago, conferido_em, oculto")
-      .eq("restaurante_id", restauranteId),
-    lendoExemplos,
-    conta("custos_fixos"),
-    supabase.from("fichas_tecnicas").select("id").eq("restaurante_id", restauranteId),
-    declarado === null ? null : carregarProgresso(restauranteId, declarado, lendoExemplos),
-  ]);
-  const insumos = (insRes.data ?? []) as unknown as InsumoRow[];
-
-  const ids = ((idsFichas.data ?? []) as { id: string }[]).map((f) => f.id);
-  let fichasMontadas = 0;
-  if (ids.length > 0) {
-    const { data } = await supabase
-      .from("ingredientes_ficha")
-      .select("ficha_tecnica_id")
-      .eq("tipo", "base")
-      .in("ficha_tecnica_id", ids);
-    fichasMontadas = new Set(
-      ((data ?? []) as { ficha_tecnica_id: string }[]).map((i) => i.ficha_tecnica_id)
-    ).size;
-  }
-
-  return {
-    insumos: insumos.length,
-    fichas: ids.length,
-    fichasMontadas,
-    custos,
-    cardapio,
-    precosDeExemplo: insumos.filter((i) => precoPorConferir(i, exemplos)).length,
-  };
 }
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
@@ -148,6 +122,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     custos: 0,
     cardapio: null,
     precosDeExemplo: 0,
+    paraRevisar: 0,
   });
   const [carregando, setCarregando] = useState(true);
   const [tutorialAberto, setTutorialAberto] = useState(false);
@@ -156,8 +131,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const recarregarContadores = useCallback(async () => {
     if (!restaurante) return;
-    setContadores(await carregarContadores(restaurante.id, restaurante.itens_cardapio));
-  }, [restaurante]);
+    setContadores(await carregarContadores(restaurante.id, restaurante.itens_cardapio, config.faixasInsumo));
+  }, [restaurante, config.faixasInsumo]);
 
   const gravarRestaurante = useCallback(
     async (campos: Partial<Pick<Restaurante, "itens_cardapio" | "itens_cardapio_adiado_em" | "insumos_concluidos_em">>) => {
@@ -168,11 +143,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return traduzErroBanco(error, "salvar");
       }
       const novo = { ...restaurante, ...campos };
-      setContadores(await carregarContadores(novo.id, novo.itens_cardapio));
+      setContadores(await carregarContadores(novo.id, novo.itens_cardapio, config.faixasInsumo));
       setRestaurante((atual) => (atual ? { ...atual, ...campos } : atual));
       return null;
     },
-    [restaurante]
+    [restaurante, config.faixasInsumo]
   );
 
   const recarregarRestaurante = useCallback(async () => {
@@ -203,7 +178,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       void supabase.rpc("registrar_visita").then(({ error }) => {
         if (error) console.warn("[visita] não registrou:", error.message);
       });
-      setContadores(await carregarContadores(u.id, r.itens_cardapio));
+      setContadores(await carregarContadores(u.id, r.itens_cardapio, cfg.faixasInsumo));
       if (!r.onboarding_ok) setTutorialAberto(true);
       setCarregando(false);
     })();

@@ -5,6 +5,7 @@ import { isAdminEmail } from "@/lib/admin";
 import { STATUS_PAGOS, ambienteDaChave, limparChaveAsaas, normalizarAmbiente } from "@/lib/asaas";
 import { estenderUmMes } from "@/lib/acesso";
 import { diasDesdeVisita } from "@/lib/visita";
+import { alertasPorConta } from "@/lib/alertasPorConta";
 
 /** Confere a sessão e devolve o e-mail se for admin (senão null). */
 async function emailAdmin(): Promise<string | null> {
@@ -29,7 +30,7 @@ export async function GET(request: Request) {
 
   try {
     const admin = getSupabaseAdmin();
-    const [{ data: restaurantes }, { data: fichas }, { data: compras }] = await Promise.all([
+    const [{ data: restaurantes }, { data: fichas }, { data: compras }, alertas] = await Promise.all([
       admin
         .from("restaurantes")
         .select(
@@ -38,6 +39,11 @@ export async function GET(request: Request) {
         .order("created_at", { ascending: false }),
       admin.from("fichas_tecnicas").select("restaurante_id"),
       admin.from("compras").select("restaurante_id, status, valor"),
+      // Só a contagem: a Locus vê quem precisa de ajuda, sem editar por ele.
+      alertasPorConta(admin).catch((e) => {
+        console.error("[admin] alertas do cadastro:", e);
+        return null;
+      }),
     ]);
 
     const fichasPorRest = new Map<string, number>();
@@ -49,6 +55,7 @@ export async function GET(request: Request) {
     const lista = ((restaurantes as AdminRow[]) ?? []).map((r) => ({
       ...r,
       fichas: fichasPorRest.get(r.id) ?? 0,
+      alertas: alertas ? (alertas.get(r.id) ?? 0) : null,
       // Calculado aqui, com o relógio do servidor, e não na tela.
       assinatura_valida: Boolean(r.acesso_ate) && new Date(r.acesso_ate as string).getTime() > agora,
       dias_sem_visita: diasDesdeVisita(r.ultima_visita, new Date(agora)),

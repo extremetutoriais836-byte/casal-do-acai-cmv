@@ -94,7 +94,7 @@ schema_multitenant.sql · schema_gestor.sql
 → schema_v2_precificacao.sql · seed_cardapio_acaiteria.sql
 → schema_acesso.sql · schema_materiais.sql · schema_assinatura_mensal.sql
 → schema_ultima_visita.sql · schema_teste_gratis.sql
-→ schema_insumos_compra.sql · schema_itens_cardapio.sql · schema_etapas_em_ordem.sql (antes de publicar o app)
+→ schema_insumos_compra.sql · schema_itens_cardapio.sql · schema_etapas_em_ordem.sql · schema_revisao.sql (antes de publicar o app)
 ```
 
 As duas últimas são da v2 da precificação: colunas novas (folga, copos/mês, meta
