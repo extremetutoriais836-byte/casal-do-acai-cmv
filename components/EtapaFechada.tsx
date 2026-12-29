@@ -23,6 +23,21 @@ export function EtapaFechada() {
   );
 }
 
+/** Porta de entrada da revisão, para quem está no celular e não vê o menu. */
+export function FaixaRevisar({ quantos }: { quantos: number }) {
+  return (
+    <div className="mb-6 flex items-start gap-3 rounded-2xl border border-warn/30 bg-warn-soft p-4">
+      <TriangleAlert size={18} className="mt-0.5 shrink-0 text-warn" />
+      <p className="text-sm text-ink">
+        {quantos === 1 ? "Uma coisa parece errada" : `${quantos} coisas parecem erradas`} no seu cadastro.{" "}
+        <Link href="/revisar" className="font-semibold text-brand underline">
+          Revisar
+        </Link>
+      </p>
+    </div>
+  );
+}
+
 /** Conta antiga: nada fecha, só avisa quantos preços ainda são de exemplo. */
 export function FaixaExemplos({ quantos }: { quantos: number }) {
   return (

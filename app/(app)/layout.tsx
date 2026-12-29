@@ -11,7 +11,7 @@ import { NavegacaoEtapas } from "@/components/NavegacaoEtapas";
 import { LiberarAcesso } from "@/components/LiberarAcesso";
 import { AvisoVencimento } from "@/components/AvisoVencimento";
 import { FaixaCardapio, PerguntaCardapio } from "@/components/PerguntaCardapio";
-import { EtapaFechada, FaixaExemplos } from "@/components/EtapaFechada";
+import { EtapaFechada, FaixaExemplos, FaixaRevisar } from "@/components/EtapaFechada";
 import { NAV_ITENS } from "@/components/nav";
 import { temAcesso } from "@/lib/acesso";
 import { ROTAS_DEPOIS_DOS_INGREDIENTES } from "@/lib/conferencia";
@@ -41,6 +41,11 @@ function Shell({ children }: { children: React.ReactNode }) {
     !fechadas &&
     contadores.precosDeExemplo > 0 &&
     (pathname === "/dashboard" || (pergunta !== "faixa" && ["/fichas", "/custos-fixos"].includes(pathname)));
+  const avisarRevisao =
+    contadores.paraRevisar > 0 &&
+    (pathname === "/insumos" || (pathname === "/dashboard" && !fechadas)) &&
+    !avisarExemplos &&
+    pergunta !== "faixa";
   const [drawer, setDrawer] = useState(false);
   const [admin, setAdmin] = useState(false);
 
@@ -113,6 +118,7 @@ function Shell({ children }: { children: React.ReactNode }) {
               <AvisoVencimento />
               {pergunta === "faixa" && NAV_ITENS.some((i) => i.href === pathname) && <FaixaCardapio />}
               {avisarExemplos && <FaixaExemplos quantos={contadores.precosDeExemplo} />}
+              {avisarRevisao && <FaixaRevisar quantos={contadores.paraRevisar} />}
               {etapaTrancada ? <EtapaFechada /> : children}
               {!etapaTrancada && <NavegacaoEtapas />}
             </>

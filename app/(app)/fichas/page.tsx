@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { ArrowRight, Check, ClipboardList, Pencil, Plus, Trash2, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useApp } from "@/components/AppContext";
@@ -57,12 +58,22 @@ import { carregarTemplates, precosDeExemplo } from "@/lib/templates";
 const FOLGA_LIGADA = 10;
 
 export default function FichasPage() {
+  // useSearchParams (/fichas?copo=...) pede um Suspense em volta.
+  return (
+    <Suspense fallback={null}>
+      <Fichas />
+    </Suspense>
+  );
+}
+
+function Fichas() {
+  const copoDoLink = useSearchParams().get("copo");
   const { restaurante, recarregarContadores, recarregarRestaurante, definirItensCardapio } = useApp();
   const declarado = restaurante?.itens_cardapio ?? null;
 
   const [dados, setDados] = useState<DadosCardapio | null>(null);
   const [gastoFixo, setGastoFixo] = useState(0);
-  const [selecionadaId, setSelecionadaId] = useState<string | null>(null);
+  const [selecionadaId, setSelecionadaId] = useState<string | null>(copoDoLink);
   const [erro, setErro] = useState<string | null>(null);
   const [excluir, setExcluir] = useState<FichaRow | null>(null);
   const [criandoCopo, setCriandoCopo] = useState(false);

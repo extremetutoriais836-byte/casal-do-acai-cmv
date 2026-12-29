@@ -78,6 +78,8 @@ export function FormIngrediente({
   restauranteId,
   faixas,
   pesos,
+  noCopoSugerido,
+  impacto,
   onSalvo,
   onCancelar,
 }: {
@@ -85,6 +87,10 @@ export function FormIngrediente({
   restauranteId: string;
   faixas: FaixaInsumo[];
   pesos: PesoMedio[];
+  /** Quantidade provável nos copos que parecem errados, em g/ml/un (id do item -> valor). */
+  noCopoSugerido?: Record<string, number>;
+  /** Custo dos copos afetados, hoje e com a mudança. Aparece antes do "Está certo". */
+  impacto?: (linha: LinhaInsumo, itens: { id: string; quantidade?: number }[]) => React.ReactNode;
   /** Recebe o id do ingrediente gravado. */
   onSalvo: (id: string) => Promise<void> | void;
   onCancelar: () => void;
@@ -110,7 +116,9 @@ export function FormIngrediente({
   const [rendimentoDeAntes, setRendimentoDeAntes] = useState(rendimentoInicial !== null);
 
   const [itens, setItens] = useState<ItemUso[] | "carregando" | "falhou">(original ? "carregando" : []);
-  const [noCopo, setNoCopo] = useState<Record<string, string>>({});
+  const [noCopo, setNoCopo] = useState<Record<string, string>>(() =>
+    Object.fromEntries(Object.entries(noCopoSugerido ?? {}).map(([id, v]) => [id, numeroParaCampo(v)]))
+  );
 
   const [falhas, setFalhas] = useState<Record<string, Falha>>({});
   const [erro, setErro] = useState<string | null>(null);
@@ -662,6 +670,7 @@ export function FormIngrediente({
               Nos copos: {conferencia.copos.map((x) => `${x.nome}, ${x.texto}`).join(" · ")}.
             </p>
           )}
+          {impacto?.(conferencia.linha, conferencia.itens)}
           {pendentes.length > 0 && (
             <ul className="mt-3 space-y-1.5">
               {pendentes.map((a, k) => (

@@ -29,7 +29,7 @@ for f in schema.sql schema_rls.sql schema_mapeamentos.sql schema_pedidos.sql sch
 done
 "${SQL[@]}" -f "$RAIZ/testes/insumos_compra_antes.sql"
 # Cada migração roda duas vezes: tem de ser idempotente.
-for m in insumos_compra itens_cardapio etapas_em_ordem; do
+for m in insumos_compra itens_cardapio etapas_em_ordem revisao; do
   "${SQL[@]}" -f "$RAIZ/schema_$m.sql" 2>&1 | grep -v NOTICE || true
   "${SQL[@]}" -f "$RAIZ/schema_$m.sql" >/dev/null 2>&1
   { cat "$RAIZ/testes/ajuda.sql" "$RAIZ/testes/${m}_depois.sql"; } | "${SQL[@]}" -f -
