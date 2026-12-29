@@ -171,13 +171,18 @@ Os `.sql` na raiz são migrações idempotentes:
     `conferido_em`. `quantidade_embalagem`/`unidade_medida` = o que dá para USAR; `compra_*` = o que
     veio da loja (vazio = cadastro antigo, mesma medida). Tabela `historico_cadastro` (só select/insert)
     e RPC `corrigir_insumo` (invoker): edita o ingrediente e TODOS os itens de copo juntos, ou nada.
-    **Editar ingrediente é sempre pela RPC**, nunca `update` direto. Teste local, em Postgres
+    **Preço, quantidade e unidade mudam sempre pela RPC**; `update` direto só para `conferido_em` e `oculto`. Teste local, em Postgres
     descartável: `bash testes/migracoes.sh`. Regras e textos da tela: `lib/compra.ts`.
 30. `schema_itens_cardapio.sql` — **só aditiva**, rodar ANTES de publicar o app (a leitura do restaurante
     pede as colunas). `restaurantes`: `itens_cardapio` (null = não disse), `itens_cardapio_adiado_em`
     ("Agora não"). Tabela `itens_planejados` (sem delete: tirar é `descartado`). Config
     `itens_cardapio_desde`: conta criada depois vê a pergunta de tela cheia; as outras, só uma faixa.
     Item montado = comida + embalagem, sem bloqueio (`lib/progresso.ts`); planejado NÃO é ficha vazia.
+31. `schema_etapas_em_ordem.sql` — **só aditiva**, rodar ANTES de publicar o app. `restaurantes.insumos_concluidos_em`
+    ("Já cadastrei tudo o que uso", não volta a fechar), `insumos.oculto` ("Não uso") e RPC `ocultar_insumo`
+    (tira dos copos do cardápio padrão + esconde, com histórico; recusa se está em copo do lojista). Config
+    `etapas_em_ordem_desde`: só conta criada depois tem as etapas 2 a 4 fechadas até conferir os ingredientes
+    (`lib/conferencia.ts`). Ingrediente oculto fica fora de listas e seletores, mas continua no banco.
 
 > **Dois formatos em `templates_ficha`.** Os 5 modelos da v1 têm `insumos` como
 > **array**; os 4 da v2, como **objeto** com `catalogo` e `itens`. Os antigos ficam

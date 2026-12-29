@@ -103,6 +103,28 @@ export const PASSOS_TOUR: PassoTour[] = [
   },
 ];
 
+/**
+ * Conta que segue as etapas em ordem faz o tour em duas partes: "inicio"
+ * para em "O que você compra" (as outras telas estão fechadas) e "depois"
+ * continua quando elas abrem.
+ */
+export type ParteTour = "completo" | "inicio" | "depois";
+
+export function passosDoTour(parte: ParteTour): PassoTour[] {
+  if (parte === "completo") return PASSOS_TOUR;
+  const k = PASSOS_TOUR.findIndex((p) => p.rota === "/insumos");
+  if (parte === "depois") return PASSOS_TOUR.slice(k + 1);
+  return PASSOS_TOUR.slice(0, k + 1).map((p) =>
+    p.rota === "/insumos"
+      ? {
+          ...p,
+          texto:
+            "Comece aqui: “Usar o cardápio padrão” traz 14 ingredientes com preços de exemplo. Troque ou confirme cada preço. Os copos abrem depois.",
+        }
+      : { ...p, texto: "São 4 passos, sempre nesta ordem. Você começa pelo que compra; os outros abrem em seguida." }
+  );
+}
+
 /* ------------------------------------------------------------------ *
  *  Posição do balão e da seta
  * ------------------------------------------------------------------ */

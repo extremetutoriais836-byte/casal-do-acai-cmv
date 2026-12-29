@@ -133,15 +133,15 @@ export async function importarCardapioPadrao(
 
   const { data: jaTem, error: erroLeitura } = await supabase
     .from("insumos")
-    .select("id, nome, unidade_medida")
+    .select("id, nome, unidade_medida, oculto")
     .eq("restaurante_id", restauranteId);
   if (erroLeitura) throw erroLeitura;
 
   // nome normalizado -> { id, unidade }. A unidade importa: é nela que a
   // quantidade do ingrediente tem de ser gravada.
-  const porNome = new Map<string, { id: string; unidade: string }>();
-  for (const r of (jaTem ?? []) as { id: string; nome: string; unidade_medida: string }[]) {
-    porNome.set(chaveNome(r.nome), { id: r.id, unidade: r.unidade_medida });
+  const porNome = new Map<string, { id: string; unidade: string; oculto?: boolean }>();
+  for (const r of (jaTem ?? []) as { id: string; nome: string; unidade_medida: string; oculto: boolean }[]) {
+    porNome.set(chaveNome(r.nome), { id: r.id, unidade: r.unidade_medida, oculto: r.oculto });
   }
 
   const faltantes = [...catalogo.values()].filter((i) => !porNome.has(chaveNome(i.nome)));
@@ -236,6 +236,8 @@ export async function importarCardapioPadrao(
         console.warn(`[templates] item "${item.nome}" sem insumo correspondente; ignorado`);
         continue;
       }
+      // O lojista disse "não uso": não volta pelo cardápio padrão.
+      if (insumo.oculto) continue;
       linhas.push({
         ficha_tecnica_id: fichaId,
         insumo_id: insumo.id,

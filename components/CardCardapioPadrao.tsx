@@ -16,9 +16,12 @@ import { traduzErroBanco, type ErroBanco } from "@/lib/erros";
  */
 export function CardCardapioPadrao({
   restauranteId,
+  coposDepois = false,
   onPronto,
 }: {
   restauranteId: string;
+  /** Conta que confere os ingredientes antes de ver os copos. */
+  coposDepois?: boolean;
   onPronto: (mensagem: string) => void;
 }) {
   const [importando, setImportando] = useState(false);
@@ -32,6 +35,11 @@ export function CardCardapioPadrao({
 
       if (r.fichasCriadas === 0 && r.insumosCriados === 0) {
         onPronto("Seu cardápio padrão já estava montado. Nada foi duplicado.");
+        return;
+      }
+
+      if (coposDepois) {
+        onPronto("Pronto. Agora confira o preço de cada ingrediente. Os copos aparecem quando você terminar.");
         return;
       }
 

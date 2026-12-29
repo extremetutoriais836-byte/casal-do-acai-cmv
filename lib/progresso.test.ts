@@ -1,9 +1,10 @@
 import { describe, it, expect } from "vitest";
 import {
-  calcularProgresso, comoPerguntar, copoDoPlanejado, lerRascunho, limitarItens, papelDoInsumo, pendenciaDaFicha, tamanhoDoNome, textoMontar,
+  calcularProgresso, comoPerguntar, copoDoPlanejado, lerRascunho, limitarItens, pendenciaDaFicha, tamanhoDoNome, textoMontar,
   type ItemPlanejado,
 } from "./progresso";
 import type { FichaRow, InsumoRow } from "./cardapio";
+import { papelDoInsumo } from "./papel";
 
 const insumo = (id: string, nome: string, unidade = "kg", extra: Partial<InsumoRow> = {}): InsumoRow => ({
   id, nome, unidade_medida: unidade, preco_pago: 20, quantidade_embalagem: 1, custo_por_unidade: 20, como_compra: null, ...extra,

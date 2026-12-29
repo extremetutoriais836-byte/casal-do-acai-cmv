@@ -1,5 +1,6 @@
 -- Contas de teste (dados inventados) ANTES da migração.
 alter table public.ingredientes_ficha add column if not exists tipo text not null default 'base';
+alter table public.fichas_tecnicas add column if not exists origem_template text;
 insert into public.restaurantes (id, nome) values
   ('00000000-0000-0000-0000-00000000000a', 'Loja A'), ('00000000-0000-0000-0000-00000000000b', 'Loja B');
 insert into public.insumos (id, restaurante_id, nome, como_compra, preco_pago, quantidade_embalagem, unidade_medida) values

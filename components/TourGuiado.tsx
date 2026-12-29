@@ -1,11 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { ArrowDown, ArrowUp, PlayCircle, X } from "lucide-react";
 import { useApp } from "@/components/AppContext";
 import { marcarOnboardingOk } from "@/lib/restaurante";
-import { PASSOS_TOUR, posicionar, type Posicao } from "@/lib/tour";
+import { passosDoTour, posicionar, type Posicao } from "@/lib/tour";
 
 /**
  * Tour guiado do primeiro acesso (e do "Ver o tour guiado" do menu).
@@ -30,7 +30,7 @@ interface Medida {
 }
 
 export function TourGuiado() {
-  const { tutorialAberto, fecharTutorial, config, user, restaurante, setRestaurante } = useApp();
+  const { tutorialAberto, parteTour, fecharTutorial, config, user, restaurante, setRestaurante } = useApp();
   const router = useRouter();
   const pathname = usePathname();
   const [passo, setPasso] = useState(0);
@@ -40,8 +40,9 @@ export function TourGuiado() {
   // ficar empurrando de volta.
   const levado = useRef(-1);
 
-  const atual = PASSOS_TOUR[passo];
-  const ultimo = passo === PASSOS_TOUR.length - 1;
+  const passos = useMemo(() => passosDoTour(parteTour), [parteTour]);
+  const atual = passos[Math.min(passo, passos.length - 1)];
+  const ultimo = passo === passos.length - 1;
   const naTelaCerta = !atual.rota || atual.rota === pathname;
 
   const concluir = useCallback(
@@ -57,9 +58,9 @@ export function TourGuiado() {
   );
 
   const avancar = useCallback(() => {
-    if (ultimo) void concluir("/insumos");
+    if (ultimo) void concluir(parteTour === "depois" ? "/fichas" : "/insumos");
     else setPasso((p) => p + 1);
-  }, [ultimo, concluir]);
+  }, [ultimo, concluir, parteTour]);
   const voltar = useCallback(() => setPasso((p) => Math.max(0, p - 1)), []);
 
   // 1. Leva para a tela do passo (uma vez por passo).
@@ -100,8 +101,7 @@ export function TourGuiado() {
 
     const procurar = () => {
       if (!vivo) return;
-      const alvos = PASSOS_TOUR[passo].alvos;
-      const rota = PASSOS_TOUR[passo].rota;
+      const { alvos, rota } = passos[Math.min(passo, passos.length - 1)];
       const chegou = !rota || window.location.pathname === rota;
       // O alvo preferido pode depender de dados que ainda estão chegando
       // (ex.: o cartão do cardápio padrão só aparece depois de carregar os
@@ -144,7 +144,7 @@ export function TourGuiado() {
       window.removeEventListener("resize", medir);
       window.removeEventListener("scroll", medir);
     };
-  }, [tutorialAberto, passo, pathname]);
+  }, [tutorialAberto, passo, passos, pathname]);
 
   // 3. Teclado.
   useEffect(() => {
@@ -232,8 +232,8 @@ export function TourGuiado() {
           )}
 
           <div className="mt-4 flex items-center justify-between gap-3">
-            <div className="flex gap-1.5" aria-label={`Passo ${passo + 1} de ${PASSOS_TOUR.length}`}>
-              {PASSOS_TOUR.map((_, i) => (
+            <div className="flex gap-1.5" aria-label={`Passo ${passo + 1} de ${passos.length}`}>
+              {passos.map((_, i) => (
                 <span
                   key={i}
                   className={`h-1.5 rounded-full transition-all ${i === passo ? "w-5 bg-brand" : "w-1.5 bg-line"}`}
@@ -254,7 +254,7 @@ export function TourGuiado() {
                 autoFocus
                 className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-vivid"
               >
-                {passo === 0 ? "Mostrar onde fica" : ultimo ? "Começar agora" : "Próximo"}
+                {passo === 0 && !atual.rota ? "Mostrar onde fica" : ultimo ? "Começar agora" : "Próximo"}
               </button>
             </div>
           </div>

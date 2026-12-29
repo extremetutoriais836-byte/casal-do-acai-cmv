@@ -10,11 +10,13 @@ import {
   type Restaurante,
 } from "@/lib/restaurante";
 import { getConfigApp, CONFIG_PADRAO, type ConfigApp } from "@/lib/config";
-import { carregarCardapio } from "@/lib/cardapio";
+import { carregarCardapio, type InsumoRow } from "@/lib/cardapio";
+import { etapasFechadas, precoPorConferir } from "@/lib/conferencia";
 import { traduzErroBanco } from "@/lib/erros";
 import { carregarPlanejados } from "@/lib/planejados";
 import { calcularProgresso } from "@/lib/progresso";
 import { carregarTemplates, precosDeExemplo } from "@/lib/templates";
+import type { ParteTour } from "@/lib/tour";
 
 export interface Contadores {
   insumos: number;
@@ -28,6 +30,8 @@ export interface Contadores {
   custos: number;
   /** "4 de 10 itens montados". null = a conta não disse quantos itens tem. */
   cardapio: { montados: number; total: number } | null;
+  /** Preços do cardápio padrão que ninguém trocou nem confirmou. */
+  precosDeExemplo: number;
 }
 
 interface AppState {
@@ -37,6 +41,11 @@ interface AppState {
   contadores: Contadores;
   carregando: boolean;
   tutorialAberto: boolean;
+  /** Etapas 2, 3 e 4 fechadas até terminar os ingredientes (só conta nova). */
+  fechadas: boolean;
+  parteTour: ParteTour;
+  /** "Já cadastrei tudo o que uso": abre as etapas e continua o tour. */
+  concluirIngredientes: () => Promise<string | null>;
   setRestaurante: (r: Restaurante) => void;
   recarregarRestaurante: () => Promise<void>;
   recarregarContadores: () => Promise<void>;
@@ -56,19 +65,23 @@ export function useApp(): AppState {
   return ctx;
 }
 
-async function carregarProgresso(restauranteId: string, declarado: number): Promise<Contadores["cardapio"]> {
+async function carregarProgresso(
+  restauranteId: string,
+  declarado: number,
+  exemplos: Promise<Map<string, number>>
+): Promise<Contadores["cardapio"]> {
   try {
-    const [dados, planejados, templates] = await Promise.all([
+    const [dados, planejados, precos] = await Promise.all([
       carregarCardapio(supabase, restauranteId),
       carregarPlanejados(supabase, restauranteId),
-      carregarTemplates(supabase),
+      exemplos,
     ]);
     const { montados, total } = calcularProgresso({
       declarado,
       fichas: dados.fichas,
       insumoPorId: dados.insumoPorId,
       planejados,
-      exemplos: precosDeExemplo(templates),
+      exemplos: precos,
     });
     return { montados, total };
   } catch (e) {
@@ -87,12 +100,18 @@ async function carregarContadores(restauranteId: string, declarado: number | nul
     return count ?? 0;
   };
 
-  const [insumos, custos, idsFichas, cardapio] = await Promise.all([
-    conta("insumos"),
+  const lendoExemplos = carregarTemplates(supabase).then(precosDeExemplo);
+  const [insRes, exemplos, custos, idsFichas, cardapio] = await Promise.all([
+    supabase
+      .from("insumos")
+      .select("id, nome, preco_pago, conferido_em, oculto")
+      .eq("restaurante_id", restauranteId),
+    lendoExemplos,
     conta("custos_fixos"),
     supabase.from("fichas_tecnicas").select("id").eq("restaurante_id", restauranteId),
-    declarado === null ? null : carregarProgresso(restauranteId, declarado),
+    declarado === null ? null : carregarProgresso(restauranteId, declarado, lendoExemplos),
   ]);
+  const insumos = (insRes.data ?? []) as unknown as InsumoRow[];
 
   const ids = ((idsFichas.data ?? []) as { id: string }[]).map((f) => f.id);
   let fichasMontadas = 0;
@@ -107,7 +126,14 @@ async function carregarContadores(restauranteId: string, declarado: number | nul
     ).size;
   }
 
-  return { insumos, fichas: ids.length, fichasMontadas, custos, cardapio };
+  return {
+    insumos: insumos.length,
+    fichas: ids.length,
+    fichasMontadas,
+    custos,
+    cardapio,
+    precosDeExemplo: insumos.filter((i) => precoPorConferir(i, exemplos)).length,
+  };
 }
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
@@ -121,9 +147,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     fichasMontadas: 0,
     custos: 0,
     cardapio: null,
+    precosDeExemplo: 0,
   });
   const [carregando, setCarregando] = useState(true);
   const [tutorialAberto, setTutorialAberto] = useState(false);
+  // Segunda parte do tour, logo depois de terminar os ingredientes.
+  const [continuandoTour, setContinuandoTour] = useState(false);
 
   const recarregarContadores = useCallback(async () => {
     if (!restaurante) return;
@@ -131,11 +160,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [restaurante]);
 
   const gravarRestaurante = useCallback(
-    async (campos: Partial<Pick<Restaurante, "itens_cardapio" | "itens_cardapio_adiado_em">>) => {
+    async (campos: Partial<Pick<Restaurante, "itens_cardapio" | "itens_cardapio_adiado_em" | "insumos_concluidos_em">>) => {
       if (!restaurante) return "Sua conta ainda está carregando. Tente de novo.";
       const { error } = await supabase.from("restaurantes").update(campos).eq("id", restaurante.id);
       if (error) {
-        console.error("[cardapio] número de itens:", error);
+        console.error("[restaurante] não gravou:", error);
         return traduzErroBanco(error, "salvar");
       }
       const novo = { ...restaurante, ...campos };
@@ -183,6 +212,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, [router]);
 
+  const fechadas = restaurante !== null && etapasFechadas(restaurante, config.etapasEmOrdemDesde);
+
   const value: AppState = {
     user,
     restaurante,
@@ -190,13 +221,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     contadores,
     carregando,
     tutorialAberto,
+    fechadas,
+    parteTour: fechadas ? "inicio" : continuandoTour ? "depois" : "completo",
+    concluirIngredientes: async () => {
+      const falha = await gravarRestaurante({ insumos_concluidos_em: new Date().toISOString() });
+      if (!falha) {
+        setContinuandoTour(true);
+        setTutorialAberto(true);
+      }
+      return falha;
+    },
     setRestaurante,
     recarregarRestaurante,
     recarregarContadores,
     definirItensCardapio: (n) => gravarRestaurante({ itens_cardapio: n }),
     adiarItensCardapio: () => gravarRestaurante({ itens_cardapio_adiado_em: new Date().toISOString() }),
     abrirTutorial: () => setTutorialAberto(true),
-    fecharTutorial: () => setTutorialAberto(false),
+    fecharTutorial: () => {
+      setTutorialAberto(false);
+      setContinuandoTour(false);
+    },
   };
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

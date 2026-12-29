@@ -2,17 +2,19 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { CalendarCheck2, Check, ClipboardList, Gift, LogOut, PlayCircle, ShieldCheck } from "lucide-react";
+import { CalendarCheck2, Check, ClipboardList, Gift, Lock, LogOut, PlayCircle, ShieldCheck } from "lucide-react";
 import { dataBR } from "@/lib/format";
 import { supabase } from "@/lib/supabase";
 import { Logo } from "./Logo";
 import { NAV_ITENS, type NavItem } from "./nav";
+import { ROTAS_DEPOIS_DOS_INGREDIENTES } from "@/lib/conferencia";
 import { useApp, type Contadores } from "./AppContext";
 import type { Restaurante } from "@/lib/restaurante";
 
 /**
  * Quando uma etapa conta como concluída.
- *   1. tem ingrediente cadastrado
+ *   1. tem ingrediente cadastrado; conta nova só conclui quando confere
+ *      todos e toca em "Já cadastrei tudo o que uso"
  *   2. tem copo COM ao menos um item que sempre vai (copo vazio não conta:
  *      não há preço a calcular). Quem disse quantos itens tem no cardápio
  *      só conclui com todos montados
@@ -24,9 +26,11 @@ import type { Restaurante } from "@/lib/restaurante";
 function etapaConcluida(
   item: NavItem,
   c: Contadores,
-  r: Restaurante | null
+  r: Restaurante | null,
+  fechadas: boolean
 ): boolean {
-  if (item.requer === "insumos") return c.insumos > 0;
+  if (item.requer === "insumos") return !fechadas && c.insumos > 0;
+  if (fechadas) return false;
   if (item.requer === "fichas") return c.cardapio ? c.cardapio.montados >= c.cardapio.total : c.fichasMontadas > 0;
   if (item.requer === "copos_mes") return (r?.copos_mes ?? 0) > 0;
   return false;
@@ -41,10 +45,10 @@ export function Sidebar({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { contadores, abrirTutorial, restaurante, config } = useApp();
+  const { contadores, abrirTutorial, restaurante, config, fechadas } = useApp();
 
   const feitas = NAV_ITENS.filter(
-    (i) => i.requer && etapaConcluida(i, contadores, restaurante)
+    (i) => i.requer && etapaConcluida(i, contadores, restaurante, fechadas)
   ).length;
   const totalComEtapa = NAV_ITENS.filter((i) => i.requer).length + 1; // +1 = "meu lucro"
   const progresso = Math.min(feitas + (feitas >= totalComEtapa - 1 ? 1 : 0), totalComEtapa);
@@ -84,7 +88,8 @@ export function Sidebar({
       <nav data-tour="menu-etapas" className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3">
         {NAV_ITENS.map((item, idx) => {
           const ativo = pathname === item.href;
-          const concluida = item.requer ? etapaConcluida(item, contadores, restaurante) : false;
+          const concluida = item.requer ? etapaConcluida(item, contadores, restaurante, fechadas) : false;
+          const trancada = fechadas && ROTAS_DEPOIS_DOS_INGREDIENTES.includes(item.href);
           const Icone = item.icon;
           return (
             <Link
@@ -100,7 +105,7 @@ export function Sidebar({
                   ativo ? "bg-brand text-white" : "bg-line/70 text-muted group-hover:bg-line"
                 }`}
               >
-                {concluida ? <Check size={16} /> : idx + 1}
+                {trancada ? <Lock size={14} aria-label="Fechada" /> : concluida ? <Check size={16} /> : idx + 1}
               </span>
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-1.5">
@@ -108,7 +113,9 @@ export function Sidebar({
                   <span className="truncate text-sm font-semibold">{item.label}</span>
                 </span>
                 <span className="block truncate text-xs text-muted">
-                  {item.requer === "fichas" && contadores.cardapio
+                  {trancada
+                    ? "Termine os ingredientes primeiro"
+                    : item.requer === "fichas" && contadores.cardapio
                     ? `${contadores.cardapio.montados} de ${contadores.cardapio.total} montados`
                     : item.descricao}
                 </span>
@@ -134,11 +141,13 @@ export function Sidebar({
                 pathname === "/ficha-tecnica" ? "bg-brand text-white" : "bg-line/70 text-muted group-hover:bg-line"
               }`}
             >
-              <ClipboardList size={16} />
+              {fechadas ? <Lock size={14} aria-label="Fechada" /> : <ClipboardList size={16} />}
             </span>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm font-semibold">A conta completa</span>
-              <span className="block truncate text-xs text-muted">Onde cada centavo vai</span>
+              <span className="block truncate text-xs text-muted">
+                {fechadas ? "Termine os ingredientes primeiro" : "Onde cada centavo vai"}
+              </span>
             </span>
           </Link>
           <Link

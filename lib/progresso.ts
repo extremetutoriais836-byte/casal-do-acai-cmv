@@ -9,10 +9,9 @@
  */
 
 import type { FichaRow, InsumoRow } from "./cardapio";
-import { categoriaPeloNome, normalizarNome } from "./categorias";
-import { categoriaSalva, conferirInsumo, deInsumoSalvo } from "./sanidade";
-import { ehPrecoDeExemplo } from "./templates";
-import { comoUnidade, dimensao } from "./unidades";
+import { normalizarNome } from "./categorias";
+import { precoPorConferir, temBloqueio } from "./conferencia";
+import { papelDoInsumo } from "./papel";
 
 export const MAX_ITENS = 300;
 
@@ -44,24 +43,6 @@ export const TEXTO_PENDENCIA: Record<Pendencia, string> = {
   precos_de_exemplo: "Confira os preços de exemplo",
 };
 
-/**
- * Embalagem, comida ou null (não dá para saber). Pote e saco vendidos por
- * UNIDADE são embalagem mesmo com nome de comida ("Pote para açaí 500 ml"),
- * a menos que o lojista tenha escolhido o tipo.
- */
-export function papelDoInsumo(i: InsumoRow): "comida" | "embalagem" | null {
-  const escolhida = categoriaSalva(i.categoria);
-  const porUnidade = dimensao(comoUnidade(i.unidade_medida)) === "contagem";
-  if (escolhida === undefined && porUnidade && /(^|[^a-z0-9])(pote|saco|saquinho)s?($|[^a-z0-9])/.test(normalizarNome(i.nome))) {
-    return "embalagem";
-  }
-  const categoria = escolhida === undefined ? categoriaPeloNome(i.nome) : escolhida;
-  if (categoria === "embalagem") return "embalagem";
-  if (categoria) return "comida";
-  // Não reconhecido: o que se pesa ou mede em ml é comida; por unidade, não se sabe.
-  return porUnidade ? null : "comida";
-}
-
 /** O que falta para o copo contar como montado. null = montado. */
 export function pendenciaDaFicha(
   f: FichaRow,
@@ -77,7 +58,7 @@ export function pendenciaDaFicha(
   }
   if (
     f.itens.some((it) => !(Number(it.quantidade_utilizada) > 0)) ||
-    usados.some((i) => conferirInsumo(deInsumoSalvo(i)).some((a) => a.nivel === "bloqueia"))
+    usados.some(temBloqueio)
   ) {
     return "bloqueio";
   }
@@ -86,7 +67,7 @@ export function pendenciaDaFicha(
   if (!papeis.includes("embalagem")) return "sem_embalagem";
   // Copo pronto do cardápio padrão só conta com os preços trocados ou
   // confirmados: o preço que sai dele ainda não é o desta loja.
-  if (f.origem_template && usados.some((i) => !i.conferido_em && ehPrecoDeExemplo(i.nome, i.preco_pago, exemplos))) {
+  if (f.origem_template && usados.some((i) => precoPorConferir(i, exemplos))) {
     return "precos_de_exemplo";
   }
   return null;

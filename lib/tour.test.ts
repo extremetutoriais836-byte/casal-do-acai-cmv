@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { ALTURA_BALAO, PASSOS_TOUR, posicionar } from "./tour";
+import { ALTURA_BALAO, PASSOS_TOUR, passosDoTour, posicionar } from "./tour";
 
 describe("tour guiado", () => {
   it("passos: começa na boas-vindas, segue a ordem do app e termina no menu", () => {
@@ -7,6 +7,15 @@ describe("tour guiado", () => {
     const rotas = PASSOS_TOUR.map((p) => p.rota).filter(Boolean);
     expect(rotas).toEqual(["/insumos", "/fichas", "/custos-fixos", "/dashboard"]);
     expect(PASSOS_TOUR.at(-1)!.alvos.map((a) => a.id)).toEqual(["menu-consultar", "menu-mobile"]);
+  });
+
+  it("em duas partes: para nos ingredientes e continua de onde parou, sem pular passo", () => {
+    const inicio = passosDoTour("inicio");
+    const depois = passosDoTour("depois");
+    expect(inicio.map((p) => p.rota)).toEqual([null, "/insumos"]);
+    expect(depois[0].rota).toBe("/fichas");
+    expect(inicio.length + depois.length).toBe(PASSOS_TOUR.length);
+    expect(passosDoTour("completo")).toBe(PASSOS_TOUR);
   });
 
   it("sem alvo: balão no centro, sem seta", () => {

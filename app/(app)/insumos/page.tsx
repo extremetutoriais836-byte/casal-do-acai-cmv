@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ArrowRight, Pencil, Trash2 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useApp } from "@/components/AppContext";
@@ -9,12 +10,13 @@ import { traduzErroBanco } from "@/lib/erros";
 import { brl } from "@/lib/format";
 import { contaDaLista, textoCompraSalva } from "@/lib/compra";
 import { alertasPendentes, conferirInsumo, deInsumoSalvo } from "@/lib/sanidade";
+import { conferenciaDe, faltaParaConcluir, precoPorConferir } from "@/lib/conferencia";
+import { ConferirIngredientes } from "@/components/ConferirIngredientes";
 import { FormIngrediente } from "@/components/FormIngrediente";
 import { custoPor100, rotuloPor100 } from "@/lib/calculo";
 import { custoUnitarioBase, unidadeBaseDe, type InsumoRow } from "@/lib/cardapio";
 import {
   carregarTemplates,
-  ehPrecoDeExemplo,
   precosDeExemplo,
   type Template,
 } from "@/lib/templates";
@@ -38,7 +40,11 @@ function custoAmigavel(i: Insumo): { valor: number; sufixo: string } {
 }
 
 export default function InsumosPage() {
-  const { restaurante, config, contadores, carregando: carregandoApp, recarregarContadores } = useApp();
+  const {
+    restaurante, config, contadores, carregando: carregandoApp, recarregarContadores, fechadas, concluirIngredientes,
+  } = useApp();
+  const router = useRouter();
+  const formulario = useRef<HTMLDivElement>(null);
   const [insumos, setInsumos] = useState<Insumo[]>([]);
   const [editando, setEditando] = useState<Insumo | null>(null);
   // Muda a cada gravação para o formulário voltar em branco.
@@ -46,13 +52,8 @@ export default function InsumosPage() {
   const [erro, setErro] = useState<string | null>(null);
   const [excluir, setExcluir] = useState<Insumo | null>(null);
   const [busca, setBusca] = useState("");
-  const [templates, setTemplates] = useState<Template[]>([]);
+  const [templates, setTemplates] = useState<Template[] | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
-
-  const filtrados = useMemo(() => {
-    const q = normalizar(busca);
-    return q ? insumos.filter((i) => normalizar(i.nome).includes(q)) : insumos;
-  }, [insumos, busca]);
 
   const carregar = useCallback(async () => {
     if (!restaurante) return;
@@ -60,7 +61,7 @@ export default function InsumosPage() {
       .from("insumos")
       .select(
         "id, nome, como_compra, preco_pago, quantidade_embalagem, unidade_medida, custo_por_unidade, " +
-          "categoria, compra_quantidade, compra_unidade, rendimento_origem, alertas_confirmados"
+          "categoria, compra_quantidade, compra_unidade, rendimento_origem, alertas_confirmados, conferido_em, oculto"
       )
       .eq("restaurante_id", restaurante.id)
       .order("nome");
@@ -80,7 +81,21 @@ export default function InsumosPage() {
     })();
   }, []);
 
-  const exemplos = useMemo(() => precosDeExemplo(templates), [templates]);
+  const exemplos = useMemo(() => precosDeExemplo(templates ?? []), [templates]);
+  const conferencia = useMemo(() => conferenciaDe(insumos, exemplos), [insumos, exemplos]);
+  const visiveis = useMemo(() => insumos.filter((i) => !i.oculto), [insumos]);
+  const ocultos = useMemo(() => insumos.filter((i) => i.oculto), [insumos]);
+  // Os que faltam conferir ficam no alto da página; aqui embaixo, o resto.
+  // Na busca, todos.
+  const filtrados = useMemo(() => {
+    const q = normalizar(busca);
+    if (q) return visiveis.filter((i) => normalizar(i.nome).includes(q));
+    const faltam = new Set(conferencia.porConferir.map((x) => x.insumo.id));
+    return visiveis.filter((i) => !faltam.has(i.id));
+  }, [visiveis, conferencia, busca]);
+  const [mostrarOcultos, setMostrarOcultos] = useState(false);
+  const [falta, setFalta] = useState<string | null>(null);
+  const [concluindo, setConcluindo] = useState(false);
 
   useEffect(() => {
     void (async () => {
@@ -91,7 +106,32 @@ export default function InsumosPage() {
   function editar(i: Insumo) {
     setErro(null);
     setEditando(i);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    requestAnimationFrame(() => formulario.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  }
+
+  async function recarregarTudo() {
+    setFalta(null);
+    await carregar();
+    await recarregarContadores();
+  }
+
+  async function voltarAUsar(i: Insumo) {
+    setErro(null);
+    const { error } = await supabase.from("insumos").update({ oculto: false }).eq("id", i.id);
+    if (error) return setErro(traduzErroBanco(error, "salvar"));
+    await recarregarTudo();
+  }
+
+  /** "Já cadastrei tudo o que uso": abre os copos ou diz o que falta. */
+  async function concluir() {
+    const motivo = faltaParaConcluir(conferencia);
+    setFalta(motivo);
+    if (motivo) return;
+    setConcluindo(true);
+    const falha = await concluirIngredientes();
+    setConcluindo(false);
+    if (falha) return setFalta(falha);
+    router.push("/fichas");
   }
 
   async function confirmarExcluir() {
@@ -130,15 +170,21 @@ export default function InsumosPage() {
         <div data-tour="cardapio-padrao">
         <CardCardapioPadrao
           restauranteId={restaurante.id}
+          coposDepois={fechadas}
           onPronto={async (msg) => {
             setAviso(msg);
-            await carregar();
-            await recarregarContadores();
+            await recarregarTudo();
           }}
         />
         </div>
       )}
 
+      {/* Espera o catálogo: sem ele, um preço de exemplo passaria por conferido. */}
+      {templates !== null && conferencia.total > 0 && (fechadas || conferencia.porConferir.length > 0) && (
+        <ConferirIngredientes conferencia={conferencia} onTrocar={editar} onMudou={recarregarTudo} />
+      )}
+
+      <div ref={formulario} className="scroll-mt-4" />
       {restaurante && (
         <FormIngrediente
           key={`${editando?.id ?? "novo"}-${versaoForm}`}
@@ -150,8 +196,9 @@ export default function InsumosPage() {
             setAviso("Ingrediente salvo.");
             setEditando(null);
             setVersaoForm((v) => v + 1);
-            await carregar();
-            await recarregarContadores();
+            await recarregarTudo();
+            // Volta para a lista do que ainda falta conferir.
+            if (editando && conferencia.porConferir.length > 1) window.scrollTo({ top: 0, behavior: "smooth" });
           }}
           onCancelar={() => setEditando(null)}
         />
@@ -168,21 +215,21 @@ export default function InsumosPage() {
           valor={busca}
           onChange={setBusca}
           placeholder="Buscar ingrediente…"
-          total={insumos.length}
+          total={visiveis.length}
           mostrando={filtrados.length}
         />
       </div>
 
       <div className="space-y-2">
-        {insumos.length === 0 ? (
+        {visiveis.length === 0 ? (
           <Vazio>Nenhum ingrediente ainda. Adicione o primeiro acima.</Vazio>
         ) : filtrados.length === 0 ? (
-          <Vazio>Nenhum ingrediente encontrado para “{busca}”.</Vazio>
+          busca && <Vazio>Nenhum ingrediente encontrado para “{busca}”.</Vazio>
         ) : (
           filtrados.map((i) => {
             const c = custoAmigavel(i);
             const conta = contaDaLista(i);
-            const exemplo = ehPrecoDeExemplo(i.nome, i.preco_pago, exemplos);
+            const exemplo = precoPorConferir(i, exemplos);
             const confira = alertasPendentes(
               conferirInsumo(deInsumoSalvo(i), { faixas: config.faixasInsumo }),
               i.alertas_confirmados ?? []
@@ -238,12 +285,55 @@ export default function InsumosPage() {
         )}
       </div>
 
+      {ocultos.length > 0 && (
+        <div className="mt-4 text-sm">
+          <button
+            type="button"
+            aria-expanded={mostrarOcultos}
+            onClick={() => setMostrarOcultos((v) => !v)}
+            className="text-xs font-medium text-muted underline hover:text-ink"
+          >
+            {ocultos.length === 1 ? "1 ingrediente que você não usa" : `${ocultos.length} ingredientes que você não usa`}
+          </button>
+          {mostrarOcultos && (
+            <ul className="mt-2 divide-y divide-line rounded-xl border border-line bg-card px-4">
+              {ocultos.map((i) => (
+                <li key={i.id} className="flex items-center justify-between gap-3 py-2.5">
+                  <span className="min-w-0 truncate text-muted">{i.nome}</span>
+                  <button type="button" onClick={() => void voltarAUsar(i)} className="shrink-0 text-xs font-semibold text-brand underline">
+                    Voltar a usar
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {fechadas ? (
+        <div className="mt-8">
+          {falta && (
+            <p className="mb-3 rounded-lg bg-warn-soft px-4 py-3 text-sm font-medium text-ink" role="alert">
+              {falta}
+            </p>
+          )}
+          <button
+            type="button"
+            disabled={concluindo || templates === null}
+            onClick={() => void concluir()}
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand px-5 py-4 text-base font-bold text-white transition-colors hover:bg-brand-vivid disabled:opacity-60"
+          >
+            {concluindo ? "Abrindo seus copos…" : "Já cadastrei tudo o que uso"} <ArrowRight size={18} />
+          </button>
+        </div>
+      ) : (
       <Link
         href="/fichas"
         className="mt-8 flex w-full items-center justify-center gap-2 rounded-xl bg-brand px-5 py-4 text-base font-bold text-white transition-colors hover:bg-brand-vivid"
       >
         Próximo: montar meus copos <ArrowRight size={18} />
       </Link>
+      )}
 
       <Toast mensagem={aviso} onFechar={() => setAviso(null)} />
 
