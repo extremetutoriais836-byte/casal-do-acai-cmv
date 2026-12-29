@@ -44,7 +44,7 @@ export const PASSOS_TOUR: PassoTour[] = [
       { id: "cardapio-padrao" },
       {
         id: "form-insumo",
-        texto: "Aqui ficam os ingredientes e embalagens que você compra. Troque os preços de exemplo pelos da sua última compra — a conta por grama é automática.",
+        texto: "Aqui ficam os ingredientes e embalagens que você compra. Diga como comprou, quanto pagou e, se for fruta, quanto rendeu. A conta aparece antes de salvar.",
       },
     ],
     etiqueta: "Passo 1 de 4",

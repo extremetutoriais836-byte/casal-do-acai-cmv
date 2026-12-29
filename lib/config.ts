@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { FaixaCmv } from "./calculo";
 import { diasTesteDe } from "./acesso";
 import { mesclarTaxas, TAXAS_PLATAFORMAS_PADRAO, type TaxasPlataformas } from "./plataformas";
+import { mesclarPesos, PESOS_MEDIOS_PADRAO, type PesoMedio } from "./compra";
 import { FAIXAS_INSUMO_PADRAO, mesclarFaixas, type FaixaInsumo } from "./sanidade";
 
 /** Espelho tipado da tabela config_app (chave-valor). */
@@ -38,6 +39,8 @@ export interface ConfigApp {
   taxasPlataformas: TaxasPlataformas;
   /** Faixas de conferência do custo dos ingredientes (só alerta, nunca bloqueia). */
   faixasInsumo: FaixaInsumo[];
+  /** Peso médio sem casca de uma unidade, para quem não tem balança. */
+  pesosMedios: PesoMedio[];
 }
 
 export const CONFIG_PADRAO: ConfigApp = {
@@ -64,6 +67,7 @@ export const CONFIG_PADRAO: ConfigApp = {
   diasTeste: 7,
   taxasPlataformas: TAXAS_PLATAFORMAS_PADRAO,
   faixasInsumo: FAIXAS_INSUMO_PADRAO,
+  pesosMedios: PESOS_MEDIOS_PADRAO,
 };
 
 /**
@@ -94,6 +98,7 @@ export async function getConfigApp(client: SupabaseClient): Promise<ConfigApp> {
       diasTeste: diasTesteDe(map.get("dias_teste")),
       taxasPlataformas: mesclarTaxas(map.get("taxas_plataformas")),
       faixasInsumo: mesclarFaixas(map.get("faixas_insumo")),
+      pesosMedios: mesclarPesos(map.get("pesos_medios")),
     };
   } catch {
     return CONFIG_PADRAO;

@@ -28,9 +28,11 @@ import {
   type Nicho,
 } from "./categorias";
 import {
+  comoUnidade,
   converter,
   custoPorBase,
   dimensao,
+  ehUnidadeCompra,
   naMenorUnidade,
   type Base,
   type UnidadeCompra,
@@ -145,6 +147,7 @@ export type CodigoAlerta =
   | "quantidade_invalida"
   | "precisa_peso"
   | "precisa_unidades"
+  | "precisa_volume"
   | "conversao_impossivel"
   | "rendeu_mais"
   | "custo_fora_da_faixa"
@@ -162,7 +165,7 @@ export interface Alerta {
   /** Identifica o alerta E os valores em que ele foi visto. */
   chave: string;
   /** Campo que a tela deve destacar ou abrir. */
-  campo?: "preco" | "quantidade" | "peso" | "unidades" | "unidade" | "item" | "produto";
+  campo?: "preco" | "quantidade" | "peso" | "unidades" | "volume" | "unidade" | "item" | "produto";
   /** Valor provável (ex.: 40 no lugar de 0,04), na unidade do item. */
   sugestao?: number;
 }
@@ -215,20 +218,43 @@ export interface CadastroInsumo {
   comoCompra?: string | null;
 }
 
-/** Ingrediente como está gravado hoje: comprado e usado na mesma medida. */
-export function deInsumoSalvo(i: {
+/** Colunas do ingrediente que a conferência lê. */
+export interface InsumoSalvo {
   nome: string;
   preco_pago: number | null;
   quantidade_embalagem: number | null;
-  unidade_medida: UnidadeMedida;
+  unidade_medida: string;
   como_compra?: string | null;
-}): CadastroInsumo {
+  categoria?: string | null;
+  compra_quantidade?: number | null;
+  compra_unidade?: string | null;
+  rendimento_origem?: string | null;
+}
+
+/** null = sugerir pelo nome; "outro" = o lojista disse que não se encaixa. */
+export function categoriaSalva(c: string | null | undefined): Categoria | null | undefined {
+  if (c === "outro") return null;
+  return CATEGORIAS.includes(c as Categoria) ? (c as Categoria) : undefined;
+}
+
+/**
+ * Ingrediente gravado -> cadastro. Sem `compra_*` (todo cadastro antigo),
+ * é comprado e usado na mesma medida. O texto livre "Como você compra" só
+ * vale enquanto a compra não foi informada nos campos próprios.
+ */
+export function deInsumoSalvo(i: InsumoSalvo): CadastroInsumo {
+  const uso = comoUnidade(i.unidade_medida);
+  const qtd = i.quantidade_embalagem;
+  const base = { nome: i.nome, categoria: categoriaSalva(i.categoria), preco: i.preco_pago, unidadeUso: uso };
+  if (!i.compra_quantidade || !ehUnidadeCompra(i.compra_unidade)) {
+    return { ...base, compra: { quantidade: qtd, unidade: uso }, comoCompra: i.como_compra ?? null };
+  }
+  const origem = i.rendimento_origem === "medido" || i.rendimento_origem === "estimado" ? i.rendimento_origem : null;
   return {
-    nome: i.nome,
-    preco: i.preco_pago,
-    compra: { quantidade: i.quantidade_embalagem, unidade: i.unidade_medida },
-    unidadeUso: i.unidade_medida,
-    comoCompra: i.como_compra ?? null,
+    ...base,
+    compra: { quantidade: i.compra_quantidade, unidade: i.compra_unidade },
+    rendimento: origem ? { quantidade: qtd, unidade: uso } : null,
+    rendimentoOrigem: origem,
   };
 }
 
@@ -239,7 +265,8 @@ function impressaoInsumo(c: CadastroInsumo): string {
     n(c.preco),
     n(c.compra.quantidade), c.compra.unidade,
     c.unidadeUso,
-    r ? `${n(r.quantidade)}${r.unidade}` : "-",
+    // Na menor unidade: 900 g digitado e 0,9 kg gravado são o mesmo rendimento.
+    r ? `${n(r.quantidade === null ? null : naMenorUnidade(r.quantidade, r.unidade))}${dimensao(r.unidade)}` : "-",
   ].join("|");
 }
 
@@ -308,6 +335,7 @@ export function conferirInsumo(c: CadastroInsumo, opcoes: OpcoesConferencia = {}
     const { motivo, mensagem } = aproveitavel;
     if (motivo === "precisa_peso") add({ codigo: motivo, nivel: "bloqueia", campo: "peso", mensagem });
     else if (motivo === "precisa_unidades") add({ codigo: motivo, nivel: "bloqueia", campo: "unidades", mensagem });
+    else if (motivo === "precisa_volume") add({ codigo: motivo, nivel: "bloqueia", campo: "volume", mensagem });
     else add({ codigo: "conversao_impossivel", nivel: "bloqueia", campo: "unidade", mensagem });
     return alertas;
   }

@@ -6,6 +6,8 @@ import { ShieldCheck, Search, Ban, RotateCcw, Download, MessageCircle } from "lu
 import { Logo } from "@/components/Logo";
 import { AdminMateriais } from "@/components/AdminMateriais";
 import { AdminFaixas } from "@/components/AdminFaixas";
+import { AdminPesos } from "@/components/AdminPesos";
+import { mesclarPesos, PESOS_MEDIOS_PADRAO, type PesoMedio } from "@/lib/compra";
 import { FAIXAS_INSUMO_PADRAO, mesclarFaixas, type FaixaInsumo } from "@/lib/sanidade";
 import { Card, Rotulo, Input, Botao, Vazio } from "@/components/ui";
 import type { TutorialVideos } from "@/lib/config";
@@ -73,6 +75,7 @@ export default function AdminPage() {
   const [msg, setMsg] = useState<string | null>(null);
   const [faixas, setFaixas] = useState<FaixaInsumo[]>(FAIXAS_INSUMO_PADRAO);
   const [versaoFaixas, setVersaoFaixas] = useState(0);
+  const [pesos, setPesos] = useState<PesoMedio[]>(PESOS_MEDIOS_PADRAO);
 
   const [statusCobranca, setStatusCobranca] = useState<StatusCobranca | null>(null);
   const [cobrancaAtiva, setCobrancaAtiva] = useState(false);
@@ -102,6 +105,7 @@ export default function AdminPage() {
       if (tv) setVideos({ ...tv });
       setTaxasApps(paraCampos(mesclarTaxas(map.get("taxas_plataformas"))));
       setFaixas(mesclarFaixas(map.get("faixas_insumo")));
+      setPesos(mesclarPesos(map.get("pesos_medios")));
       setVersaoFaixas((v) => v + 1);
       const ml = map.get("meta_lucro_padrao");
       if (ml != null) setMeta(String(ml));
@@ -478,6 +482,12 @@ export default function AdminPage() {
           key={versaoFaixas}
           inicial={faixas}
           onSalvar={(f) => salvarConfig("faixas_insumo", f)}
+        />
+
+        <AdminPesos
+          key={`pesos-${versaoFaixas}`}
+          inicial={pesos}
+          onSalvar={(l) => salvarConfig("pesos_medios", l)}
         />
       </Card>
 
