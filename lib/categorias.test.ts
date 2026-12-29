@@ -15,6 +15,15 @@ describe("categoriaPeloNome", () => {
     expect(categoriaPeloNome("Saco kraft")).toBe("embalagem");
   });
 
+  it("pote e saco só são embalagem quando o nome não tem comida", () => {
+    expect(categoriaPeloNome("Creme de avelã pote 3 kg")).toBe("creme");
+    expect(categoriaPeloNome("Granola saco 1 kg")).toBe("seco");
+    expect(categoriaPeloNome("Sorvete pote 2 L")).toBe("gelado");
+    expect(categoriaPeloNome("Pote 300 ml")).toBe("embalagem");
+    expect(categoriaPeloNome("Saquinho kraft")).toBe("embalagem");
+    expect(categoriaPeloNome("Sacola de papel")).toBe("embalagem");
+  });
+
   it("leite condensado e leite em pó antes de leite", () => {
     expect(categoriaPeloNome("Leite condensado")).toBe("leite_condensado");
     expect(categoriaPeloNome("Leite em pó")).toBe("po");

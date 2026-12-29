@@ -6,7 +6,8 @@
  *
  * O nome é comparado sem acento e sem caixa, por começo de palavra
  * ("uva" pega "uvas", mas não "luva"). A ORDEM das regras importa:
- * embalagem vem antes de tudo ("Copo de açaí 300 ml" é embalagem), leite
+ * embalagem vem antes de tudo ("Copo de açaí 300 ml" é embalagem), menos pote
+ * e saco, que ficam por último ("Granola saco 1 kg" é granola); leite
  * condensado e leite em pó antes de leite, calda/sorvete/creme antes de fruta
  * ("Calda de morango" é cobertura).
  */
@@ -61,8 +62,8 @@ const REGRAS: Regra[] = [
   {
     categoria: "embalagem",
     termos: [
-      "copo", "tampa", "colher", "sacola", "saco", "saquinho", "adesivo", "etiqueta",
-      "guardanapo", "canudo", "pote", "embalagem", "bandeja descartavel", "lacre",
+      "copo", "tampa", "colher", "sacola", "adesivo", "etiqueta",
+      "guardanapo", "canudo", "embalagem", "bandeja descartavel", "lacre",
     ],
   },
   // Marmita é embalagem na açaiteria; nas outras (Etapa 5) é o próprio produto.
@@ -94,6 +95,9 @@ const REGRAS: Regra[] = [
   },
   { categoria: "queijo", termos: ["mussarela", "mucarela", "muzzarella", "queijo"] },
   { categoria: "liquido", termos: ["leite", "agua", "suco", "oleo"] },
+  // Pote e saco também embrulham comida ("Creme de avelã pote 3 kg"): só são
+  // embalagem quando nenhuma regra de comida acima reconheceu o nome.
+  { categoria: "embalagem", termos: ["pote", "saco", "saquinho"] },
 ];
 
 function contemTermo(nome: string, termo: string): boolean {

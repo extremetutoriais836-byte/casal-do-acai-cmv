@@ -27,10 +27,19 @@ describe("converter", () => {
     expect(ok(converter(10, "L", "kg", { valor: 8.5, unidade: "kg" }))).toBe(8.5);
   });
 
+  it("pacote, caixa e bandeja viram unidades só dizendo quantas vêm", () => {
+    expect(ok(converter(1, "pacote", "un"))).toBe("precisa_unidades");
+    expect(ok(converter(1, "caixa", "un", { valor: 2, unidade: "kg" }))).toBe("precisa_unidades");
+    expect(ok(converter(1, "pacote", "un", { valor: 50, unidade: "un" }))).toBe(50);
+  });
+
+  it("quantidade de unidades não serve de peso", () => {
+    expect(ok(converter(1, "caixa", "kg", { valor: 50, unidade: "un" }))).toBe("precisa_peso");
+  });
+
   it("o resto é erro, nunca zero", () => {
     expect(ok(converter(1, "kg", "L"))).toBe("incompativel");
     expect(ok(converter(1, "kg", "un"))).toBe("incompativel");
-    expect(ok(converter(1, "caixa", "un"))).toBe("incompativel");
     expect(ok(converter(0, "kg", "g"))).toBe("invalido");
     expect(ok(converter(-1, "kg", "g"))).toBe("invalido");
   });
