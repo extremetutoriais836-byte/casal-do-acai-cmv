@@ -136,6 +136,7 @@ body {
 .so-impressao { display: none; }
 @media print {
   @page { margin: 16mm; }
+  body:has(> .so-impressao) { background: #fff; }
   body:has(> .so-impressao) > *:not(.so-impressao) { display: none !important; }
   .so-impressao { display: block; color: #000; background: #fff; }
   .so-impressao h1 { font-size: 20pt; font-weight: 800; }

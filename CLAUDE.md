@@ -331,7 +331,7 @@ public/locus-logo-escuro.svg · locus-logo-claro.svg · locus-simbolo.svg   a ma
   com Enter. Cada etapa termina num botão primário "Próximo: …". Ajuda curta em `<Dica>`
   (é `<details>`, não hover — no celular não existe hover).
 - **Linguagem:** pt-BR, direto, sem "você deve". A palavra **CMV** não aparece em tela, só o
-  percentual dentro de "A conta completa". Moeda sempre por `brl()` (gera espaço inseparável
+  percentual dentro de "Ver a conta completa" e da ficha técnica. Moeda sempre por `brl()` (gera espaço inseparável
   depois de "R$" — em teste, normalize antes de comparar).
 - **Acesso pago:** `acesso` só muda pela service role (webhook do Asaas e `/admin`). Os dois
   triggers de `restaurantes` garantem isso também no INSERT. A tela de compra esconde a
