@@ -154,12 +154,18 @@ function Conteudo() {
                   </span>
                 </span>
 
-                <span className="shrink-0 text-right">
-                  <span className="block font-extrabold text-brand-deep">
-                    {brl(r.custoTotal)}
+                {r.incompleto ? (
+                  <span className="shrink-0 rounded-full bg-warn-soft px-2 py-0.5 text-[11px] font-bold text-warn">
+                    conta incompleta
                   </span>
-                  <span className="block text-[11px] text-muted">custo total</span>
-                </span>
+                ) : (
+                  <span className="shrink-0 text-right">
+                    <span className="block font-extrabold text-brand-deep">
+                      {brl(r.custoTotal)}
+                    </span>
+                    <span className="block text-[11px] text-muted">custo total</span>
+                  </span>
+                )}
 
                 <ChevronDown
                   size={18}
@@ -281,12 +287,20 @@ function Detalhe({ r }: { r: ResultadoCopo }) {
         </p>
       )}
 
+      {r.incompleto ? (
+      <div className="mt-4 rounded-lg bg-warn-soft px-3 py-2.5 text-xs text-ink">
+        <strong>Conta incompleta.</strong> Um ingrediente deste copo saiu da sua lista, então
+        os valores acima estão faltando um pedaço e não há preço sugerido. Edite o copo para
+        corrigir.
+      </div>
+      ) : (
       <div className="mt-4 rounded-lg bg-card px-3 py-2.5 text-xs text-muted ring-1 ring-line">
         No preço sugerido de <strong className="text-ink">{brl(r.precoSugerido)}</strong>, o
         custo do copo é <strong className="text-ink">{pct(r.cmvPct)}</strong> do preço, e
         sobram <strong className="text-ink">{brl(r.sobra)}</strong> depois da taxa de{" "}
         {num(r.taxa, 1)} %.
       </div>
+      )}
 
       <div className="mt-4 flex flex-wrap gap-2">
         <Link

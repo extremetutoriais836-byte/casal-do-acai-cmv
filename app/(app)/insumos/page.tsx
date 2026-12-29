@@ -6,7 +6,9 @@ import { ArrowRight, Pencil, Plus, Trash2 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useApp } from "@/components/AppContext";
 import { traduzErroBanco } from "@/lib/erros";
-import { brl, parseDecimalBR } from "@/lib/format";
+import { brl } from "@/lib/format";
+import { lerNumeroBR, numeroParaCampo, type LeituraNumero } from "@/lib/numero";
+import { AvisoNumero } from "@/components/AvisoNumero";
 import { custoPor100, rotuloPor100 } from "@/lib/calculo";
 import { custoUnitarioBase, unidadeBaseDe, type InsumoRow } from "@/lib/cardapio";
 import {
@@ -55,6 +57,12 @@ export default function InsumosPage() {
   const [busca, setBusca] = useState("");
   const [templates, setTemplates] = useState<Template[]>([]);
   const [aviso, setAviso] = useState<string | null>(null);
+  // Em quantos copos cada ingrediente está. Ingrediente em uso não troca de
+  // unidade: a quantidade dos copos é gravada na unidade dele, e trocar kg
+  // por g sem converter os copos transformava 40 g de banana em 0,04 g.
+  const [usos, setUsos] = useState<Map<string, number>>(new Map());
+  const [falhaPreco, setFalhaPreco] = useState<Extract<LeituraNumero, { ok: false }> | null>(null);
+  const [falhaQtd, setFalhaQtd] = useState<Extract<LeituraNumero, { ok: false }> | null>(null);
 
   const filtrados = useMemo(() => {
     const q = normalizar(busca);
@@ -70,7 +78,25 @@ export default function InsumosPage() {
       )
       .eq("restaurante_id", restaurante.id)
       .order("nome");
-    setInsumos((data as Insumo[]) ?? []);
+    const lista = (data as Insumo[]) ?? [];
+    setInsumos(lista);
+
+    const ids = lista.map((i) => i.id);
+    if (ids.length === 0) {
+      setUsos(new Map());
+      return;
+    }
+    const { data: itens } = await supabase
+      .from("ingredientes_ficha")
+      .select("insumo_id, ficha_tecnica_id")
+      .in("insumo_id", ids);
+    const copos = new Map<string, Set<string>>();
+    for (const it of (itens ?? []) as { insumo_id: string; ficha_tecnica_id: string }[]) {
+      const set = copos.get(it.insumo_id) ?? new Set<string>();
+      set.add(it.ficha_tecnica_id);
+      copos.set(it.insumo_id, set);
+    }
+    setUsos(new Map([...copos].map(([id, set]) => [id, set.size])));
   }, [restaurante]);
 
   // O catálogo padrão serve para marcar quais preços ainda são de exemplo.
@@ -92,11 +118,15 @@ export default function InsumosPage() {
     setForm({ ...FORM_VAZIO });
     setEditandoId(null);
     setErro(null);
+    setFalhaPreco(null);
+    setFalhaQtd(null);
   }
 
   function editar(i: Insumo) {
     setEditandoId(i.id);
     setErro(null);
+    setFalhaPreco(null);
+    setFalhaQtd(null);
     setForm({
       nome: i.nome,
       como_compra: i.como_compra ?? "",
@@ -112,11 +142,27 @@ export default function InsumosPage() {
     if (!restaurante) return;
     setErro(null);
 
-    const preco = parseDecimalBR(form.preco_pago);
-    const qtd = parseDecimalBR(form.quantidade_embalagem);
     if (!form.nome.trim()) return setErro("Dê um nome ao ingrediente.");
-    if (Number.isNaN(preco) || preco < 0) return setErro("Preço do pacote inválido.");
-    if (Number.isNaN(qtd) || qtd <= 0) return setErro("Quantidade do pacote inválida.");
+    const lp = lerNumeroBR(form.preco_pago);
+    const lq = lerNumeroBR(form.quantidade_embalagem);
+    setFalhaPreco(lp.ok ? null : lp);
+    setFalhaQtd(lq.ok ? null : lq);
+    if (!lp.ok || !lq.ok) return setErro("Confira os números marcados.");
+    const preco = lp.valor;
+    const qtd = lq.valor;
+    // Ingrediente novo com preço zero deixava o copo de graça na conta.
+    if (!editandoId && preco === 0) {
+      setFalhaPreco({ ok: false, motivo: "texto", mensagem: "O preço não pode ser zero. Coloque quanto você pagou." });
+      return setErro("Confira os números marcados.");
+    }
+    if (qtd <= 0) {
+      setFalhaQtd({ ok: false, motivo: "texto", mensagem: "A quantidade do pacote precisa ser maior que zero." });
+      return setErro("Confira os números marcados.");
+    }
+    const original = editandoId ? insumos.find((i) => i.id === editandoId) : null;
+    if (original && original.unidade_medida !== form.unidade_medida && (usos.get(original.id) ?? 0) > 0) {
+      return setErro(textoUnidadeTravada(original.nome, usos.get(original.id) ?? 0));
+    }
 
     setSalvando(true);
     const payload = {
@@ -161,6 +207,8 @@ export default function InsumosPage() {
   }
 
   const editando = Boolean(editandoId);
+  const usosDoEditado = editandoId ? usos.get(editandoId) ?? 0 : 0;
+  const unidadeTravada = usosDoEditado > 0;
 
   // Card de primeira vez: conta sem ingrediente OU sem copo. Quem já tem
   // as duas coisas nunca vê. Espera os contadores carregarem para o card
@@ -208,8 +256,18 @@ export default function InsumosPage() {
             <Input
               inputMode="decimal"
               value={form.preco_pago}
-              onChange={(e) => setForm({ ...form, preco_pago: e.target.value })}
+              onChange={(e) => {
+                setForm({ ...form, preco_pago: e.target.value });
+                setFalhaPreco(null);
+              }}
               placeholder="Ex: 20,00"
+            />
+            <AvisoNumero
+              falha={falhaPreco}
+              onEscolher={(v) => {
+                setForm({ ...form, preco_pago: numeroParaCampo(v) });
+                setFalhaPreco(null);
+              }}
             />
           </label>
 
@@ -219,14 +277,25 @@ export default function InsumosPage() {
               <Input
                 inputMode="decimal"
                 value={form.quantidade_embalagem}
-                onChange={(e) => setForm({ ...form, quantidade_embalagem: e.target.value })}
+                onChange={(e) => {
+                  setForm({ ...form, quantidade_embalagem: e.target.value });
+                  setFalhaQtd(null);
+                }}
                 placeholder="Ex: 1"
+              />
+              <AvisoNumero
+                falha={falhaQtd}
+                onEscolher={(v) => {
+                  setForm({ ...form, quantidade_embalagem: numeroParaCampo(v) });
+                  setFalhaQtd(null);
+                }}
               />
             </label>
             <label>
               <Rotulo>Unidade</Rotulo>
               <Select
                 value={form.unidade_medida}
+                disabled={unidadeTravada}
                 onChange={(e) => setForm({ ...form, unidade_medida: e.target.value })}
               >
                 {UNIDADES.map((u) => (
@@ -236,6 +305,11 @@ export default function InsumosPage() {
                 ))}
               </Select>
             </label>
+            {unidadeTravada && (
+              <p className="col-span-2 text-xs text-muted">
+                {textoUnidadeTravada(form.nome || "Este ingrediente", usosDoEditado)}
+              </p>
+            )}
           </div>
 
           <label className="sm:col-span-2">
@@ -353,4 +427,11 @@ export default function InsumosPage() {
       />
     </>
   );
+}
+
+/** "Banana está em 2 copos. Para trocar a unidade, a quantidade deles também precisa mudar." */
+function textoUnidadeTravada(nome: string, copos: number): string {
+  const onde = copos === 1 ? "1 copo" : `${copos} copos`;
+  const deles = copos === 1 ? "dele" : "deles";
+  return `${nome} está em ${onde}. Para trocar a unidade, a quantidade ${deles} também precisa mudar.`;
 }
