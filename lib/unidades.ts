@@ -4,6 +4,7 @@
  * - kg ↔ g e L ↔ ml: automático.
  * - dúzia → unidade: automático (12).
  * - unidade, dúzia, bandeja, caixa, pacote → kg/g: só com o PESO informado.
+ * - bandeja, caixa, pacote → unidade: só dizendo QUANTAS unidades vêm.
  * - L/ml → kg/g: só com o PESO informado (uma caixa de 10 L de açaí pesa
  *   de 7,4 a 8,5 kg; não dá para adivinhar).
  * - Qualquer outra: erro. Nunca devolve zero no lugar de "não sei".
@@ -67,11 +68,12 @@ export function ehUnidadeCompra(u: unknown): u is UnidadeCompra {
 
 export type Conversao =
   | { ok: true; valor: number }
-  | { ok: false; motivo: "invalido" | "precisa_peso" | "incompativel"; mensagem: string };
+  | { ok: false; motivo: "invalido" | "precisa_peso" | "precisa_unidades" | "incompativel"; mensagem: string };
 
+/** O que foi medido: o peso de tudo, ou quantas unidades vieram. */
 export interface Peso {
   valor: number;
-  unidade: "kg" | "g";
+  unidade: "kg" | "g" | "un";
 }
 
 function numeroValido(n: number | null | undefined): n is number {
@@ -80,14 +82,15 @@ function numeroValido(n: number | null | undefined): n is number {
 
 /**
  * Converte `valor` de uma unidade para outra.
- * `peso` é o peso de TODO o `valor` (ex.: 12 bananas pesaram 900 g),
- * exigido quando a conversão não sai sozinha.
+ * `medido` é o total de TODO o `valor`: o peso (12 bananas pesaram 900 g)
+ * ou quantas unidades vieram (1 pacote com 50 copos). Exigido quando a
+ * conversão não sai sozinha.
  */
 export function converter(
   valor: number | null | undefined,
   de: UnidadeCompra,
   para: UnidadeCompra,
-  peso?: Peso | null
+  medido?: Peso | null
 ): Conversao {
   if (!numeroValido(valor)) {
     return { ok: false, motivo: "invalido", mensagem: "Informe uma quantidade maior que zero." };
@@ -104,7 +107,7 @@ export function converter(
 
   // Para peso, vindo de contagem, embalagem ou volume: só com o peso.
   if (dPara === "massa" && dDe !== "massa") {
-    if (!peso || !numeroValido(peso.valor)) {
+    if (!medido || medido.unidade === "un" || !numeroValido(medido.valor)) {
       return {
         ok: false,
         motivo: "precisa_peso",
@@ -114,7 +117,15 @@ export function converter(
             : "Quanto pesa o que você comprou?",
       };
     }
-    return { ok: true, valor: (peso.valor * FATOR[peso.unidade]) / FATOR[para] };
+    return { ok: true, valor: (medido.valor * FATOR[medido.unidade]) / FATOR[para] };
+  }
+
+  // Pacote/caixa/bandeja de item inteiro: precisa saber quantas unidades vêm.
+  if (dDe === "embalagem" && dPara === "contagem") {
+    if (!medido || medido.unidade !== "un" || !numeroValido(medido.valor)) {
+      return { ok: false, motivo: "precisa_unidades", mensagem: "Quantas unidades vêm?" };
+    }
+    return { ok: true, valor: medido.valor / FATOR[para] };
   }
 
   return {

@@ -60,7 +60,9 @@ export default function InsumosPage() {
   // Em quantos copos cada ingrediente está. Ingrediente em uso não troca de
   // unidade: a quantidade dos copos é gravada na unidade dele, e trocar kg
   // por g sem converter os copos transformava 40 g de banana em 0,04 g.
-  const [usos, setUsos] = useState<Map<string, number>>(new Map());
+  // null = ainda não se sabe (carregando ou a consulta falhou): fica travada.
+  const [usos, setUsos] = useState<Map<string, number> | null>(null);
+  const [usosFalhou, setUsosFalhou] = useState(false);
   const [falhaPreco, setFalhaPreco] = useState<Extract<LeituraNumero, { ok: false }> | null>(null);
   const [falhaQtd, setFalhaQtd] = useState<Extract<LeituraNumero, { ok: false }> | null>(null);
 
@@ -84,12 +86,20 @@ export default function InsumosPage() {
     const ids = lista.map((i) => i.id);
     if (ids.length === 0) {
       setUsos(new Map());
+      setUsosFalhou(false);
       return;
     }
-    const { data: itens } = await supabase
+    const { data: itens, error: erroUsos } = await supabase
       .from("ingredientes_ficha")
       .select("insumo_id, ficha_tecnica_id")
       .in("insumo_id", ids);
+    if (erroUsos) {
+      // Sem resposta não dá para dizer que ninguém usa: trata como em uso.
+      console.error("[insumos] erro ao ver em quais copos está:", erroUsos);
+      setUsos(null);
+      setUsosFalhou(true);
+      return;
+    }
     const copos = new Map<string, Set<string>>();
     for (const it of (itens ?? []) as { insumo_id: string; ficha_tecnica_id: string }[]) {
       const set = copos.get(it.insumo_id) ?? new Set<string>();
@@ -97,6 +107,7 @@ export default function InsumosPage() {
       copos.set(it.insumo_id, set);
     }
     setUsos(new Map([...copos].map(([id, set]) => [id, set.size])));
+    setUsosFalhou(false);
   }, [restaurante]);
 
   // O catálogo padrão serve para marcar quais preços ainda são de exemplo.
@@ -160,11 +171,29 @@ export default function InsumosPage() {
       return setErro("Confira os números marcados.");
     }
     const original = editandoId ? insumos.find((i) => i.id === editandoId) : null;
-    if (original && original.unidade_medida !== form.unidade_medida && (usos.get(original.id) ?? 0) > 0) {
-      return setErro(textoUnidadeTravada(original.nome, usos.get(original.id) ?? 0));
-    }
 
     setSalvando(true);
+    // Trocou a unidade: consulta de novo, porque o ingrediente pode ter
+    // entrado num copo depois que esta tela abriu (outra aba, outro aparelho).
+    if (original && original.unidade_medida !== form.unidade_medida) {
+      const { data: itens, error: erroUsos } = await supabase
+        .from("ingredientes_ficha")
+        .select("ficha_tecnica_id")
+        .eq("insumo_id", original.id);
+      const copos = new Set((itens ?? []).map((it) => it.ficha_tecnica_id as string)).size;
+      if (erroUsos || copos > 0) {
+        setSalvando(false);
+        setForm((f) => ({ ...f, unidade_medida: original.unidade_medida }));
+        if (erroUsos) {
+          setUsos(null);
+          setUsosFalhou(true);
+          return setErro(TEXTO_USO_DESCONHECIDO);
+        }
+        setUsos((m) => new Map(m ?? []).set(original.id, copos));
+        return setErro(textoUnidadeTravada(original.nome, copos));
+      }
+    }
+
     const payload = {
       restaurante_id: restaurante.id,
       nome: form.nome.trim(),
@@ -207,8 +236,8 @@ export default function InsumosPage() {
   }
 
   const editando = Boolean(editandoId);
-  const usosDoEditado = editandoId ? usos.get(editandoId) ?? 0 : 0;
-  const unidadeTravada = usosDoEditado > 0;
+  const usosDoEditado = editandoId ? usos?.get(editandoId) ?? 0 : 0;
+  const unidadeTravada = editando && (usos === null || usosDoEditado > 0);
 
   // Card de primeira vez: conta sem ingrediente OU sem copo. Quem já tem
   // as duas coisas nunca vê. Espera os contadores carregarem para o card
@@ -305,9 +334,11 @@ export default function InsumosPage() {
                 ))}
               </Select>
             </label>
-            {unidadeTravada && (
+            {unidadeTravada && (usosFalhou || usosDoEditado > 0) && (
               <p className="col-span-2 text-xs text-muted">
-                {textoUnidadeTravada(form.nome || "Este ingrediente", usosDoEditado)}
+                {usosFalhou
+                  ? TEXTO_USO_DESCONHECIDO
+                  : textoUnidadeTravada(form.nome || "Este ingrediente", usosDoEditado)}
               </p>
             )}
           </div>
@@ -428,6 +459,9 @@ export default function InsumosPage() {
     </>
   );
 }
+
+const TEXTO_USO_DESCONHECIDO =
+  "Não deu para ver se este ingrediente está em algum copo, então a unidade fica como está. Atualize a página para tentar de novo.";
 
 /** "Banana está em 2 copos. Para trocar a unidade, a quantidade deles também precisa mudar." */
 function textoUnidadeTravada(nome: string, copos: number): string {

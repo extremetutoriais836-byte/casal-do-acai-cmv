@@ -11,9 +11,11 @@ import {
   lerMedidaDoTexto,
   mesclarFaixas,
   podeSalvar,
+  quantidadeAproveitavel,
   unidadeDaFaixa,
   type CadastroInsumo,
 } from "./sanidade";
+import { custoPorBase } from "./unidades";
 
 const codigos = (a: { codigo: string }[]) => a.map((x) => x.codigo);
 
@@ -47,9 +49,30 @@ describe("conferirInsumo: bloqueios", () => {
     expect(codigos(a)).toEqual(["precisa_peso"]);
   });
 
-  it("açaí em litro, usado em litro, é aceito (V3) e não recebe faixa inventada", () => {
-    const a = conferirInsumo({ nome: "Açaí", preco: 110, compra: { quantidade: 10, unidade: "L" }, unidadeUso: "L" });
-    expect(a).toEqual([]);
+  it("açaí em litro é aceito (V3): 10 L por R$ 110 não pergunta, por R$ 420 pergunta", () => {
+    const em10L = (preco: number) =>
+      conferirInsumo({ nome: "Açaí", preco, compra: { quantidade: 10, unidade: "L" }, unidadeUso: "L" });
+    expect(em10L(110)).toEqual([]);
+    expect(codigos(em10L(420))).toEqual(["custo_fora_da_faixa"]);
+    expect(em10L(420)[0].mensagem).toContain("o litro");
+  });
+
+  it("pacote de copos pede quantas unidades vêm", () => {
+    const pacote: CadastroInsumo = { nome: "Copo 300 ml", preco: 45, compra: { quantidade: 1, unidade: "pacote" }, unidadeUso: "un" };
+    const a = conferirInsumo(pacote);
+    expect(codigos(a)).toEqual(["precisa_unidades"]);
+    expect(a[0].mensagem).toBe("Quantas unidades vêm?");
+    expect(podeSalvar(a)).toBe(false);
+  });
+
+  it("pacote de 50 copos por R$ 45,00 = R$ 0,90 cada", () => {
+    const pacote: CadastroInsumo = {
+      nome: "Copo 300 ml", preco: 45, compra: { quantidade: 1, unidade: "pacote" }, unidadeUso: "un",
+      rendimento: { quantidade: 50, unidade: "un" },
+    };
+    expect(conferirInsumo(pacote)).toEqual([]);
+    const q = quantidadeAproveitavel(pacote);
+    expect(q.ok && custoPorBase(45, q.valor, "un")).toEqual({ valor: 0.9, por: "un" });
   });
 });
 
@@ -147,11 +170,23 @@ describe("confirmação", () => {
 });
 
 describe("conferirItem", () => {
-  it("0,04 g de banana: você quis dizer 40 g?", () => {
-    const a = conferirItem({ nomeInsumo: "Banana", unidadeInsumo: "g", quantidade: 0.04 });
+  it("0,04 g de banana em copo de 500 ml: você quis dizer 40 g?", () => {
+    const a = conferirItem({ nomeInsumo: "Banana", unidadeInsumo: "g", quantidade: 0.04 }, { tamanhoMl: 500 });
     expect(codigos(a)).toEqual(["item_quase_zero"]);
     expect(a[0].mensagem).toBe("0,04 g de banana. Você quis dizer 40 g?");
     expect(a[0].sugestao).toBeCloseTo(40, 10);
+  });
+
+  it("0,51 g em copo de 400 ml só pergunta: 510 g não cabe", () => {
+    const a = conferirItem({ nomeInsumo: "Leite condensado", unidadeInsumo: "g", quantidade: 0.51 }, { tamanhoMl: 400 });
+    expect(a[0].mensagem).toBe("0,51 g de leite condensado. Quantos gramas vão neste copo?");
+    expect(a[0].sugestao).toBeUndefined();
+  });
+
+  it("copo sem tamanho: pergunta, sem sugerir número", () => {
+    const a = conferirItem({ nomeInsumo: "Banana", unidadeInsumo: "g", quantidade: 0.04 });
+    expect(codigos(a)).toEqual(["item_quase_zero"]);
+    expect(a[0].sugestao).toBeUndefined();
   });
 
   it("0,036 g em ingrediente de kg também pergunta", () => {
@@ -214,7 +249,7 @@ describe("faixas", () => {
   });
 
   it("sem faixa na unidade escolhida = sem alerta", () => {
-    expect(faixaPara("Açaí", "gelado", "L")).toBeNull();
+    expect(faixaPara("Mussarela", "queijo", "L")).toBeNull();
     expect(faixaPara("Xyz", null, "kg")).toBeNull();
   });
 
@@ -226,7 +261,14 @@ describe("faixas", () => {
       { categoria: "inventada", por: "kg", min: 1, max: 2 },
       { categoria: "seco", por: "kg", min: 9, max: 3 },
     ]);
-    expect(m).toEqual([{ categoria: "fruta", item: "banana", por: "kg", min: 4, max: 15 }]);
+    expect(m[0]).toEqual({ categoria: "fruta", item: "banana", por: "kg", min: 4, max: 15 });
+    expect(m).toHaveLength(FAIXAS_INSUMO_PADRAO.length); // o que falta vem do padrão
+    expect(faixaPara("Paçoca", "seco", "kg", m)).toMatchObject({ min: 8, max: 80 });
+  });
+
+  it("faixas salvas antes da linha em litro existir ganham a linha nova", () => {
+    const antigas = FAIXAS_INSUMO_PADRAO.filter((f) => !(f.categoria === "gelado" && f.por === "L"));
+    expect(faixaPara("Açaí", "gelado", "L", mesclarFaixas(antigas))).toMatchObject({ min: 5, max: 30 });
   });
 });
 
