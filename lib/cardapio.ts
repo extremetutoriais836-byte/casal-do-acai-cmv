@@ -22,6 +22,16 @@ export interface InsumoRow {
   preco_pago: number;
   quantidade_embalagem: number;
   como_compra: string | null;
+  /**
+   * Etapa 2C. `quantidade_embalagem` é o que dá para USAR; `compra_*` é o que
+   * veio da loja. O motor não lê nada disto: só a tela de ingredientes pede
+   * estas colunas, por isso são opcionais.
+   */
+  categoria?: string | null;
+  compra_quantidade?: number | null;
+  compra_unidade?: string | null;
+  rendimento_origem?: string | null;
+  alertas_confirmados?: string[];
 }
 
 export interface ItemRow {

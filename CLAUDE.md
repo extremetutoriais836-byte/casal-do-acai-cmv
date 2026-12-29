@@ -166,6 +166,13 @@ Os `.sql` na raiz são migrações idempotentes:
     tentativas; `config_app.dias_teste` (7); triggers protegem tudo isso (só service role).
 24. `schema_materiais.sql` — bucket PRIVADO `materiais` no Storage (só PDF, até 50 MB), sem
     policy de leitura: download só por `/api/materiais/<slug>`.
+29. `schema_insumos_compra.sql` — **só aditiva**, rodar ANTES de publicar o app que a usa. `insumos`:
+    `categoria`, `compra_quantidade`, `compra_unidade`, `rendimento_origem`, `alertas_confirmados`,
+    `conferido_em`. `quantidade_embalagem`/`unidade_medida` = o que dá para USAR; `compra_*` = o que
+    veio da loja (vazio = cadastro antigo, mesma medida). Tabela `historico_cadastro` (só select/insert)
+    e RPC `corrigir_insumo` (invoker): edita o ingrediente e TODOS os itens de copo juntos, ou nada.
+    **Editar ingrediente é sempre pela RPC**, nunca `update` direto. Teste local, em Postgres
+    descartável: `bash testes/insumos_compra.sh`. Regras e textos da tela: `lib/compra.ts`.
 
 > **Dois formatos em `templates_ficha`.** Os 5 modelos da v1 têm `insumos` como
 > **array**; os 4 da v2, como **objeto** com `catalogo` e `itens`. Os antigos ficam

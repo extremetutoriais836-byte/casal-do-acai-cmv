@@ -5,6 +5,7 @@
  * - dúzia → unidade: automático (12).
  * - unidade, dúzia, bandeja, caixa, pacote → kg/g: só com o PESO informado.
  * - bandeja, caixa, pacote → unidade: só dizendo QUANTAS unidades vêm.
+ * - unidade, dúzia, bandeja, caixa, pacote → L/ml: só dizendo QUANTO vem.
  * - L/ml → kg/g: só com o PESO informado (uma caixa de 10 L de açaí pesa
  *   de 7,4 a 8,5 kg; não dá para adivinhar).
  * - Qualquer outra: erro. Nunca devolve zero no lugar de "não sei".
@@ -68,12 +69,12 @@ export function ehUnidadeCompra(u: unknown): u is UnidadeCompra {
 
 export type Conversao =
   | { ok: true; valor: number }
-  | { ok: false; motivo: "invalido" | "precisa_peso" | "precisa_unidades" | "incompativel"; mensagem: string };
+  | { ok: false; motivo: "invalido" | "precisa_peso" | "precisa_unidades" | "precisa_volume" | "incompativel"; mensagem: string };
 
-/** O que foi medido: o peso de tudo, ou quantas unidades vieram. */
-export interface Peso {
+/** O que foi medido na compra inteira: o peso, o volume ou quantas unidades. */
+export interface Medido {
   valor: number;
-  unidade: "kg" | "g" | "un";
+  unidade: UnidadeMedida;
 }
 
 function numeroValido(n: number | null | undefined): n is number {
@@ -90,7 +91,7 @@ export function converter(
   valor: number | null | undefined,
   de: UnidadeCompra,
   para: UnidadeCompra,
-  medido?: Peso | null
+  medido?: Medido | null
 ): Conversao {
   if (!numeroValido(valor)) {
     return { ok: false, motivo: "invalido", mensagem: "Informe uma quantidade maior que zero." };
@@ -107,7 +108,7 @@ export function converter(
 
   // Para peso, vindo de contagem, embalagem ou volume: só com o peso.
   if (dPara === "massa" && dDe !== "massa") {
-    if (!medido || medido.unidade === "un" || !numeroValido(medido.valor)) {
+    if (!medido || DIMENSAO[medido.unidade] !== "massa" || !numeroValido(medido.valor)) {
       return {
         ok: false,
         motivo: "precisa_peso",
@@ -128,11 +129,29 @@ export function converter(
     return { ok: true, valor: medido.valor / FATOR[para] };
   }
 
+  // 1 caixa de leite, 12 garrafas de água: precisa saber quantos litros vêm.
+  if ((dDe === "embalagem" || dDe === "contagem") && dPara === "volume") {
+    if (!medido || DIMENSAO[medido.unidade] !== "volume" || !numeroValido(medido.valor)) {
+      return { ok: false, motivo: "precisa_volume", mensagem: "Quantos litros vêm?" };
+    }
+    return { ok: true, valor: (medido.valor * FATOR[medido.unidade]) / FATOR[para] };
+  }
+
   return {
     ok: false,
     motivo: "incompativel",
     mensagem: `Não dá para converter ${NOME_UNIDADE[de]} em ${NOME_UNIDADE[para]}.`,
   };
+}
+
+/**
+ * Unidade gravada no banco -> tipo daqui. O banco não valida o texto; o que
+ * não for peso nem volume é tratado como unidade, igual ao motor.
+ */
+export function comoUnidade(u: string): UnidadeMedida {
+  const t = u.trim().toLowerCase();
+  if (t === "kg" || t === "g" || t === "ml") return t;
+  return t === "l" ? "L" : "un";
 }
 
 /** Unidade-base do custo: preço por kg, por L ou por unidade. */

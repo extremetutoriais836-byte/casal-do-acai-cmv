@@ -33,6 +33,11 @@ describe("converter", () => {
     expect(ok(converter(1, "pacote", "un", { valor: 50, unidade: "un" }))).toBe(50);
   });
 
+  it("caixa ou garrafa vira litro só dizendo quanto vem", () => {
+    expect(ok(converter(1, "caixa", "L"))).toBe("precisa_volume");
+    expect(ok(converter(12, "un", "L", { valor: 6000, unidade: "ml" }))).toBe(6);
+  });
+
   it("quantidade de unidades não serve de peso", () => {
     expect(ok(converter(1, "caixa", "kg", { valor: 50, unidade: "un" }))).toBe("precisa_peso");
   });

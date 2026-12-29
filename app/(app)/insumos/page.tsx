@@ -2,13 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Pencil, Plus, Trash2 } from "lucide-react";
+import { ArrowRight, Pencil, Trash2 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useApp } from "@/components/AppContext";
 import { traduzErroBanco } from "@/lib/erros";
 import { brl } from "@/lib/format";
-import { lerNumeroBR, numeroParaCampo, type LeituraNumero } from "@/lib/numero";
-import { AvisoNumero } from "@/components/AvisoNumero";
+import { contaDaLista, textoCompraSalva } from "@/lib/compra";
+import { alertasPendentes, conferirInsumo, deInsumoSalvo } from "@/lib/sanidade";
+import { FormIngrediente } from "@/components/FormIngrediente";
 import { custoPor100, rotuloPor100 } from "@/lib/calculo";
 import { custoUnitarioBase, unidadeBaseDe, type InsumoRow } from "@/lib/cardapio";
 import {
@@ -17,14 +18,12 @@ import {
   precosDeExemplo,
   type Template,
 } from "@/lib/templates";
-import { PageTitulo, Card, Rotulo, Input, Select, Botao, Vazio, CampoBusca, normalizar } from "@/components/ui";
+import { PageTitulo, Vazio, CampoBusca, normalizar } from "@/components/ui";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { CardCardapioPadrao } from "@/components/CardCardapioPadrao";
 import { Toast } from "@/components/Toast";
 
 type Insumo = InsumoRow;
-
-const UNIDADES = ["kg", "g", "L", "ml", "un"];
 
 /**
  * Preço de vitrine. "R$ 0,0098 por grama" não diz nada a ninguém;
@@ -38,33 +37,17 @@ function custoAmigavel(i: Insumo): { valor: number; sufixo: string } {
   };
 }
 
-const FORM_VAZIO = {
-  nome: "",
-  como_compra: "",
-  preco_pago: "",
-  quantidade_embalagem: "",
-  unidade_medida: "kg",
-};
-
 export default function InsumosPage() {
-  const { restaurante, contadores, carregando: carregandoApp, recarregarContadores } = useApp();
+  const { restaurante, config, contadores, carregando: carregandoApp, recarregarContadores } = useApp();
   const [insumos, setInsumos] = useState<Insumo[]>([]);
-  const [form, setForm] = useState({ ...FORM_VAZIO });
-  const [editandoId, setEditandoId] = useState<string | null>(null);
-  const [salvando, setSalvando] = useState(false);
+  const [editando, setEditando] = useState<Insumo | null>(null);
+  // Muda a cada gravação para o formulário voltar em branco.
+  const [versaoForm, setVersaoForm] = useState(0);
   const [erro, setErro] = useState<string | null>(null);
   const [excluir, setExcluir] = useState<Insumo | null>(null);
   const [busca, setBusca] = useState("");
   const [templates, setTemplates] = useState<Template[]>([]);
   const [aviso, setAviso] = useState<string | null>(null);
-  // Em quantos copos cada ingrediente está. Ingrediente em uso não troca de
-  // unidade: a quantidade dos copos é gravada na unidade dele, e trocar kg
-  // por g sem converter os copos transformava 40 g de banana em 0,04 g.
-  // null = ainda não se sabe (carregando ou a consulta falhou): fica travada.
-  const [usos, setUsos] = useState<Map<string, number> | null>(null);
-  const [usosFalhou, setUsosFalhou] = useState(false);
-  const [falhaPreco, setFalhaPreco] = useState<Extract<LeituraNumero, { ok: false }> | null>(null);
-  const [falhaQtd, setFalhaQtd] = useState<Extract<LeituraNumero, { ok: false }> | null>(null);
 
   const filtrados = useMemo(() => {
     const q = normalizar(busca);
@@ -73,41 +56,21 @@ export default function InsumosPage() {
 
   const carregar = useCallback(async () => {
     if (!restaurante) return;
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("insumos")
       .select(
-        "id, nome, como_compra, preco_pago, quantidade_embalagem, unidade_medida, custo_por_unidade"
+        "id, nome, como_compra, preco_pago, quantidade_embalagem, unidade_medida, custo_por_unidade, " +
+          "categoria, compra_quantidade, compra_unidade, rendimento_origem, alertas_confirmados"
       )
       .eq("restaurante_id", restaurante.id)
       .order("nome");
-    const lista = (data as Insumo[]) ?? [];
-    setInsumos(lista);
-
-    const ids = lista.map((i) => i.id);
-    if (ids.length === 0) {
-      setUsos(new Map());
-      setUsosFalhou(false);
+    if (error) {
+      // Lista vazia por erro parece "perdi meus ingredientes": diz o que houve.
+      console.error("[insumos] erro ao carregar:", error);
+      setErro(traduzErroBanco(error, "carregar os ingredientes"));
       return;
     }
-    const { data: itens, error: erroUsos } = await supabase
-      .from("ingredientes_ficha")
-      .select("insumo_id, ficha_tecnica_id")
-      .in("insumo_id", ids);
-    if (erroUsos) {
-      // Sem resposta não dá para dizer que ninguém usa: trata como em uso.
-      console.error("[insumos] erro ao ver em quais copos está:", erroUsos);
-      setUsos(null);
-      setUsosFalhou(true);
-      return;
-    }
-    const copos = new Map<string, Set<string>>();
-    for (const it of (itens ?? []) as { insumo_id: string; ficha_tecnica_id: string }[]) {
-      const set = copos.get(it.insumo_id) ?? new Set<string>();
-      set.add(it.ficha_tecnica_id);
-      copos.set(it.insumo_id, set);
-    }
-    setUsos(new Map([...copos].map(([id, set]) => [id, set.size])));
-    setUsosFalhou(false);
+    setInsumos((data as unknown as Insumo[]) ?? []);
   }, [restaurante]);
 
   // O catálogo padrão serve para marcar quais preços ainda são de exemplo.
@@ -125,97 +88,10 @@ export default function InsumosPage() {
     })();
   }, [carregar]);
 
-  function resetar() {
-    setForm({ ...FORM_VAZIO });
-    setEditandoId(null);
-    setErro(null);
-    setFalhaPreco(null);
-    setFalhaQtd(null);
-  }
-
   function editar(i: Insumo) {
-    setEditandoId(i.id);
     setErro(null);
-    setFalhaPreco(null);
-    setFalhaQtd(null);
-    setForm({
-      nome: i.nome,
-      como_compra: i.como_compra ?? "",
-      preco_pago: String(i.preco_pago).replace(".", ","),
-      quantidade_embalagem: String(i.quantidade_embalagem).replace(".", ","),
-      unidade_medida: i.unidade_medida,
-    });
+    setEditando(i);
     window.scrollTo({ top: 0, behavior: "smooth" });
-  }
-
-  async function salvar(e: React.FormEvent) {
-    e.preventDefault();
-    if (!restaurante) return;
-    setErro(null);
-
-    if (!form.nome.trim()) return setErro("Dê um nome ao ingrediente.");
-    const lp = lerNumeroBR(form.preco_pago);
-    const lq = lerNumeroBR(form.quantidade_embalagem);
-    setFalhaPreco(lp.ok ? null : lp);
-    setFalhaQtd(lq.ok ? null : lq);
-    if (!lp.ok || !lq.ok) return setErro("Confira os números marcados.");
-    const preco = lp.valor;
-    const qtd = lq.valor;
-    // Ingrediente novo com preço zero deixava o copo de graça na conta.
-    if (!editandoId && preco === 0) {
-      setFalhaPreco({ ok: false, motivo: "texto", mensagem: "O preço não pode ser zero. Coloque quanto você pagou." });
-      return setErro("Confira os números marcados.");
-    }
-    if (qtd <= 0) {
-      setFalhaQtd({ ok: false, motivo: "texto", mensagem: "A quantidade do pacote precisa ser maior que zero." });
-      return setErro("Confira os números marcados.");
-    }
-    const original = editandoId ? insumos.find((i) => i.id === editandoId) : null;
-
-    setSalvando(true);
-    // Trocou a unidade: consulta de novo, porque o ingrediente pode ter
-    // entrado num copo depois que esta tela abriu (outra aba, outro aparelho).
-    if (original && original.unidade_medida !== form.unidade_medida) {
-      const { data: itens, error: erroUsos } = await supabase
-        .from("ingredientes_ficha")
-        .select("ficha_tecnica_id")
-        .eq("insumo_id", original.id);
-      const copos = new Set((itens ?? []).map((it) => it.ficha_tecnica_id as string)).size;
-      if (erroUsos || copos > 0) {
-        setSalvando(false);
-        setForm((f) => ({ ...f, unidade_medida: original.unidade_medida }));
-        if (erroUsos) {
-          setUsos(null);
-          setUsosFalhou(true);
-          return setErro(TEXTO_USO_DESCONHECIDO);
-        }
-        setUsos((m) => new Map(m ?? []).set(original.id, copos));
-        return setErro(textoUnidadeTravada(original.nome, copos));
-      }
-    }
-
-    const payload = {
-      restaurante_id: restaurante.id,
-      nome: form.nome.trim(),
-      como_compra: form.como_compra.trim() || null,
-      preco_pago: preco,
-      quantidade_embalagem: qtd,
-      unidade_medida: form.unidade_medida,
-    };
-
-    const resp = editandoId
-      ? await supabase.from("insumos").update(payload).eq("id", editandoId)
-      : await supabase.from("insumos").insert(payload);
-
-    setSalvando(false);
-    if (resp.error) {
-      console.error("[insumos] erro ao salvar:", resp.error);
-      setErro(traduzErroBanco(resp.error, "salvar o ingrediente"));
-      return;
-    }
-    resetar();
-    await carregar();
-    await recarregarContadores();
   }
 
   async function confirmarExcluir() {
@@ -232,12 +108,9 @@ export default function InsumosPage() {
       await carregar();
       return;
     }
+    if (editando?.id === alvo.id) setEditando(null);
     await recarregarContadores();
   }
-
-  const editando = Boolean(editandoId);
-  const usosDoEditado = editandoId ? usos?.get(editandoId) ?? 0 : 0;
-  const unidadeTravada = editando && (usos === null || usosDoEditado > 0);
 
   // Card de primeira vez: conta sem ingrediente OU sem copo. Quem já tem
   // as duas coisas nunca vê. Espera os contadores carregarem para o card
@@ -266,113 +139,29 @@ export default function InsumosPage() {
         </div>
       )}
 
-      <Card tour="form-insumo" className={editando ? "border-profit ring-1 ring-profit/30" : ""}>
-        <h2 className="mb-4 text-sm font-bold text-ink">
-          {editando ? "Editando ingrediente" : "Adicionar ingrediente"}
-        </h2>
-        <form onSubmit={salvar} className="grid gap-4 sm:grid-cols-2">
-          <label className="sm:col-span-2">
-            <Rotulo>Ingrediente</Rotulo>
-            <Input
-              value={form.nome}
-              onChange={(e) => setForm({ ...form, nome: e.target.value })}
-              placeholder="Ex: Polpa de açaí"
-            />
-          </label>
+      {restaurante && (
+        <FormIngrediente
+          key={`${editando?.id ?? "novo"}-${versaoForm}`}
+          original={editando}
+          restauranteId={restaurante.id}
+          faixas={config.faixasInsumo}
+          pesos={config.pesosMedios}
+          onSalvo={async () => {
+            setAviso("Ingrediente salvo.");
+            setEditando(null);
+            setVersaoForm((v) => v + 1);
+            await carregar();
+            await recarregarContadores();
+          }}
+          onCancelar={() => setEditando(null)}
+        />
+      )}
 
-          <label>
-            <Rotulo ajuda="Quanto você pagou na última compra">Preço do pacote</Rotulo>
-            <Input
-              inputMode="decimal"
-              value={form.preco_pago}
-              onChange={(e) => {
-                setForm({ ...form, preco_pago: e.target.value });
-                setFalhaPreco(null);
-              }}
-              placeholder="Ex: 20,00"
-            />
-            <AvisoNumero
-              falha={falhaPreco}
-              onEscolher={(v) => {
-                setForm({ ...form, preco_pago: numeroParaCampo(v) });
-                setFalhaPreco(null);
-              }}
-            />
-          </label>
-
-          <div className="grid grid-cols-2 gap-3">
-            <label>
-              <Rotulo ajuda="O que vem no pacote">Quantidade</Rotulo>
-              <Input
-                inputMode="decimal"
-                value={form.quantidade_embalagem}
-                onChange={(e) => {
-                  setForm({ ...form, quantidade_embalagem: e.target.value });
-                  setFalhaQtd(null);
-                }}
-                placeholder="Ex: 1"
-              />
-              <AvisoNumero
-                falha={falhaQtd}
-                onEscolher={(v) => {
-                  setForm({ ...form, quantidade_embalagem: numeroParaCampo(v) });
-                  setFalhaQtd(null);
-                }}
-              />
-            </label>
-            <label>
-              <Rotulo>Unidade</Rotulo>
-              <Select
-                value={form.unidade_medida}
-                disabled={unidadeTravada}
-                onChange={(e) => setForm({ ...form, unidade_medida: e.target.value })}
-              >
-                {UNIDADES.map((u) => (
-                  <option key={u} value={u}>
-                    {u}
-                  </option>
-                ))}
-              </Select>
-            </label>
-            {unidadeTravada && (usosFalhou || usosDoEditado > 0) && (
-              <p className="col-span-2 text-xs text-muted">
-                {usosFalhou
-                  ? TEXTO_USO_DESCONHECIDO
-                  : textoUnidadeTravada(form.nome || "Este ingrediente", usosDoEditado)}
-              </p>
-            )}
-          </div>
-
-          <label className="sm:col-span-2">
-            <Rotulo ajuda="Opcional — ajuda você a lembrar">Como você compra</Rotulo>
-            <Input
-              value={form.como_compra}
-              onChange={(e) => setForm({ ...form, como_compra: e.target.value })}
-              placeholder="Ex: pacote 1 kg"
-            />
-          </label>
-
-          {erro && <p className="text-sm font-medium text-loss sm:col-span-2">{erro}</p>}
-
-          <div className="flex items-center gap-2 sm:col-span-2">
-            <Botao type="submit" disabled={salvando}>
-              {salvando ? "Salvando…" : editando ? "Salvar alterações" : (
-                <span className="flex items-center gap-1">
-                  <Plus size={15} /> Adicionar
-                </span>
-              )}
-            </Botao>
-            {editando && (
-              <Botao type="button" variante="secundario" onClick={resetar}>
-                Cancelar
-              </Botao>
-            )}
-          </div>
-        </form>
-        <p className="mt-3 text-xs text-muted">
-          A gente calcula sozinho quanto custa cada porção — você só informa o pacote.
+      {erro && (
+        <p className="mt-4 text-sm font-medium text-loss" role="alert">
+          {erro}
         </p>
-      </Card>
+      )}
 
       <div className="mt-6">
         <CampoBusca
@@ -392,27 +181,36 @@ export default function InsumosPage() {
         ) : (
           filtrados.map((i) => {
             const c = custoAmigavel(i);
+            const conta = contaDaLista(i);
+            const exemplo = ehPrecoDeExemplo(i.nome, i.preco_pago, exemplos);
+            const confira = alertasPendentes(
+              conferirInsumo(deInsumoSalvo(i), { faixas: config.faixasInsumo }),
+              i.alertas_confirmados ?? []
+            )[0]?.mensagem;
             return (
               <div
                 key={i.id}
                 className="flex items-center justify-between gap-3 rounded-xl border border-line bg-card px-4 py-3"
               >
                 <div className="min-w-0">
-                  <p className="flex items-center gap-2 font-semibold text-ink">
-                    <span className="truncate">{i.nome}</span>
-                    {ehPrecoDeExemplo(i.nome, i.preco_pago, exemplos) && (
-                      <span
-                        title="Este preço veio do cardápio padrão. Troque pelo da sua última compra."
-                        className="shrink-0 rounded-full bg-warn-soft px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-warn"
-                      >
-                        preço de exemplo
-                      </span>
-                    )}
-                  </p>
+                  <p className="truncate font-semibold text-ink">{i.nome}</p>
+                  {(exemplo || confira || i.rendimento_origem === "estimado") && (
+                    <p className="my-0.5 flex flex-wrap gap-1">
+                      {exemplo && (
+                        <Selo titulo="Este preço veio do cardápio padrão. Troque pelo da sua última compra.">
+                          preço de exemplo
+                        </Selo>
+                      )}
+                      {confira && <Selo titulo={confira}>confira</Selo>}
+                      {i.rendimento_origem === "estimado" && (
+                        <Selo titulo="Peso médio. Quando puder, pese e troque.">peso estimado</Selo>
+                      )}
+                    </p>
+                  )}
                   <p className="text-xs text-muted">
-                    {brl(i.preco_pago)} · {i.quantidade_embalagem} {i.unidade_medida}
-                    {i.como_compra ? ` · ${i.como_compra}` : ""}
+                    {brl(i.preco_pago)} · {textoCompraSalva(i)}
                   </p>
+                  {conta && <p className="text-xs text-muted">{conta}</p>}
                 </div>
                 <div className="flex items-center gap-3">
                   <div className="text-right">
@@ -460,12 +258,13 @@ export default function InsumosPage() {
   );
 }
 
-const TEXTO_USO_DESCONHECIDO =
-  "Não deu para ver se este ingrediente está em algum copo, então a unidade fica como está. Atualize a página para tentar de novo.";
-
-/** "Banana está em 2 copos. Para trocar a unidade, a quantidade deles também precisa mudar." */
-function textoUnidadeTravada(nome: string, copos: number): string {
-  const onde = copos === 1 ? "1 copo" : `${copos} copos`;
-  const deles = copos === 1 ? "dele" : "deles";
-  return `${nome} está em ${onde}. Para trocar a unidade, a quantidade ${deles} também precisa mudar.`;
+function Selo({ titulo, children }: { titulo: string; children: React.ReactNode }) {
+  return (
+    <span
+      title={titulo}
+      className="rounded-full bg-warn-soft px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-warn"
+    >
+      {children}
+    </span>
+  );
 }
