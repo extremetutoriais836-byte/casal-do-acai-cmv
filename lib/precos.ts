@@ -61,6 +61,19 @@ export function textoDaLista(canais: PrecosDoCanal[], nomeLoja: string): string 
   ].join("\n");
 }
 
+/** "Copiar lista": uma coluna por lugar, para colar em planilha ou nas notas. */
+export function textoEmColunas(canais: PrecosDoCanal[]): string {
+  const linhas = (canais[0]?.resultados ?? []).map((r, k) =>
+    [r.nome, ...canais.map((c) => brl(c.resultados[k].precoSugerido))].join("\t")
+  );
+  return [["Item", ...canais.map((c) => tituloCanal(c.id))].join("\t"), ...linhas].join("\n");
+}
+
+/** Abre o WhatsApp com a lista pronta; a pessoa escolhe para quem mandar. */
+export function linkWhatsApp(texto: string): string {
+  return `https://wa.me/?text=${encodeURIComponent(texto.replace(/\u00a0/g, " "))}`;
+}
+
 /**
  * Uma linha por copo, com a conta do lugar principal. Vendendo em mais de um
  * (ou pagando entrega por pedido), cada lugar ganha as suas colunas no fim.

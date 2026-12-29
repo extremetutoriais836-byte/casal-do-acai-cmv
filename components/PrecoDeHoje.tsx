@@ -13,12 +13,15 @@ export function PrecoDeHoje({
   r,
   canal,
   semSugestao,
+  incompleto,
   onSalvar,
 }: {
   r: ResultadoCopo;
   canal: CanalId;
   /** Lucro pedido ainda sem confirmação: mostra o que sobra, sem sugerir preço. */
   semSugestao: boolean;
+  /** Falta algo no copo: a sobra sairia errada, então não mostra nenhuma. */
+  incompleto: boolean;
   onSalvar: (v: number) => Promise<boolean>;
 }) {
   const [texto, setTexto] = useState(() => (r.precoVenda ? numeroParaCampo(r.precoVenda) : ""));
@@ -73,7 +76,7 @@ export function PrecoDeHoje({
           void gravar(v);
         }}
       />
-      <TextoPrecoAtual r={r} canal={canal} semSugestao={semSugestao} className="mt-3" />
+      {!incompleto && <TextoPrecoAtual r={r} canal={canal} semSugestao={semSugestao} className="mt-3" />}
     </Card>
   );
 }

@@ -20,7 +20,7 @@ Cada tela responde uma pergunta que ele já se faz, e o app termina numa frase:
 
 Fluxo, em 4 etapas:
 
-> O que você compra → O que vai em cada copo → Minha loja → Seu preço no iFood
+> O que você compra → O que vai em cada copo → Minha loja → Seus preços
 
 Não é ERP, não é sistema de gestão, não integra com o iFood. (O repositório nasceu de um
 SaaS para restaurantes com integração iFood e cobrança; nada disso existe neste app. As
@@ -237,8 +237,8 @@ app/
             insumos/        etapa 1 — "O que você compra"
             fichas/         etapa 2 — "O que vai em cada copo"
             custos-fixos/   etapa 3 — "Minha loja"
-            dashboard/      etapa 4 — "Seu preço no iFood"
-            ficha-tecnica/  "A conta completa" (aceita ?copo=<id>)
+            dashboard/      etapa 4 — "Seus preços" + "Seu cardápio" (aceita ?copo=<id>#cardapio)
+            ficha-tecnica/  redireciona para o cardápio
             bonus/          "Seus bônus" (guia do iFood + e-books)
             assinatura/     "Minha assinatura" (validade, renovar, pagamentos)
   admin/ · api/admin/ · api/admin/config/ · api/admin/materiais/   painel interno (ADMIN_EMAILS)
@@ -249,7 +249,7 @@ app/
 components/
   AppContext.tsx   sessão, restaurante, config e contadores de etapa
   Sidebar.tsx · nav.ts · NavegacaoEtapas.tsx (só "voltar", só no celular)
-  CardCardapioPadrao.tsx · LevarOsPrecos.tsx · TourGuiado.tsx (tour com seta, alvos `data-tour`, passos em lib/tour.ts) · Toast.tsx
+  CardCardapioPadrao.tsx · CardapioVisual.tsx · AcoesPrecos.tsx · TourGuiado.tsx (tour com seta, alvos `data-tour`, passos em lib/tour.ts) · Toast.tsx
   LiberarAcesso.tsx (tela de assinatura no lugar do app) · AssinarCartao.tsx (formulário do cartão)
   AvisoVencimento.tsx · AdminMateriais.tsx (upload dos PDFs) · Logo.tsx
   ui.tsx           primitivos (Card, Input, Chip, Interruptor, Dica, ...)
@@ -284,6 +284,12 @@ public/locus-logo-escuro.svg · locus-logo-claro.svg · locus-simbolo.svg   a ma
   (Keeta) nunca mostra preço. O app principal é espelhado em `restaurantes.plataforma`,
   `modelo_entrega` e `taxa_entrega`: é o caminho de volta. 99Food com entrega da 99 soma
   `custo_por_pedido / itens_por_pedido` antes de dividir pela taxa.
+- **Seu cardápio** (`lib/cardapioVisual.ts`, em `/dashboard#cardapio`): cada item é `incompleto` ou
+  `lucro` (SEM preço em lugar nenhum: destaque, meta, lista, papel, planilha), `exemplo` ou `revisar`
+  (tem preço, mas não conta como "preço certo") ou `certo`. Incompleto = falta comida, embalagem,
+  preço, quantidade ou um ingrediente sumiu. Tela, impressão, WhatsApp e planilha saem dos mesmos
+  resultados. Partes de um preço na tela passam por `contaDaVenda()` / `contaDoCusto()`, que fecham
+  os centavos. `/ficha-tecnica` só redireciona. O papel é `.so-impressao`, direto no `<body>`.
 - **Lucro por copo confirmado:** quando o lucro pedido passa de `LUCRO_ALTO_VEZES` (2) vezes o
   custo do copo, as telas perguntam antes de mostrar preço (`lib/lucro.ts`). O "sim" fica em
   `fichas_tecnicas.alertas_confirmados`, chave `lucro_alto|<valor>`: outro valor pergunta de novo.
@@ -325,7 +331,7 @@ public/locus-logo-escuro.svg · locus-logo-claro.svg · locus-simbolo.svg   a ma
   com Enter. Cada etapa termina num botão primário "Próximo: …". Ajuda curta em `<Dica>`
   (é `<details>`, não hover — no celular não existe hover).
 - **Linguagem:** pt-BR, direto, sem "você deve". A palavra **CMV** não aparece em tela, só o
-  percentual dentro de "A conta completa". Moeda sempre por `brl()` (gera espaço inseparável
+  percentual dentro de "Ver a conta completa" e da ficha técnica. Moeda sempre por `brl()` (gera espaço inseparável
   depois de "R$" — em teste, normalize antes de comparar).
 - **Acesso pago:** `acesso` só muda pela service role (webhook do Asaas e `/admin`). Os dois
   triggers de `restaurantes` garantem isso também no INSERT. A tela de compra esconde a
