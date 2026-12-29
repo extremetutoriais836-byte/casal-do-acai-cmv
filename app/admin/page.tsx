@@ -4,6 +4,9 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ShieldCheck, Search, Ban, RotateCcw, Download, MessageCircle } from "lucide-react";
 import { Logo } from "@/components/Logo";
+import { AdminDias } from "@/components/AdminDias";
+import { AdminLinks } from "@/components/AdminLinks";
+import { AdminOpinioes } from "@/components/AdminOpinioes";
 import { AdminMateriais } from "@/components/AdminMateriais";
 import { Card, Rotulo, Input, Botao, Vazio } from "@/components/ui";
 import type { TutorialVideos } from "@/lib/config";
@@ -13,10 +16,12 @@ import {
   TAXAS_PLATAFORMAS_PADRAO,
   type TaxasPlataformas,
 } from "@/lib/plataformas";
+import { MAX_DIAS_TESTE } from "@/lib/acesso";
 import { telefoneParaExibir } from "@/lib/format";
 import { DIAS_PARA_SUMIDO, textoUltimaVisita } from "@/lib/visita";
 
 interface RestauranteAdmin {
+  dias_dados: { dias: number; em: string }[];
   id: string;
   nome: string;
   email: string | null;
@@ -33,6 +38,8 @@ interface RestauranteAdmin {
   /** Dias de calendário desde a última visita (0 = hoje); null = nunca. */
   dias_sem_visita: number | null;
   fichas: number;
+  link_teste: string | null;
+  feedback_pendente: boolean;
 }
 interface StatusCobranca {
   chaveAsaas: boolean;
@@ -75,6 +82,10 @@ export default function AdminPage() {
   const [diasTeste, setDiasTeste] = useState("7");
   const [precoRenovacao, setPrecoRenovacao] = useState("");
   const [msgCobranca, setMsgCobranca] = useState<string | null>(null);
+  /** Conta com a janela "dar dias grátis" aberta. */
+  const [darDias, setDarDias] = useState<RestauranteAdmin | null>(null);
+  /** Recusa ou aviso do servidor ao mudar uma conta. */
+  const [avisoConta, setAvisoConta] = useState<string | null>(null);
 
   async function carregar() {
     const res = await fetch("/api/admin");
@@ -184,8 +195,8 @@ export default function AdminPage() {
       setMsgCobranca("Defina a mensalidade, maior que zero.");
       return;
     }
-    if (!Number.isInteger(dias) || dias < 0 || dias > 30) {
-      setMsgCobranca("Dias grátis: um número inteiro de 0 a 30.");
+    if (!Number.isInteger(dias) || dias < 0 || dias > MAX_DIAS_TESTE) {
+      setMsgCobranca(`Dias grátis: um número inteiro de 0 a ${MAX_DIAS_TESTE}.`);
       return;
     }
     const gravar = (chave: string, valor: unknown) =>
@@ -203,7 +214,7 @@ export default function AdminPage() {
       setCobrancaAtiva(ativa);
       setMsgCobranca(
         ativa
-          ? "Cobrança ligada. Contas novas cadastram o cartão para entrar."
+          ? `Salvo. Página de venda, cadastro e cartão já mostram ${dias === 0 ? "a oferta sem teste" : `${dias} ${dias === 1 ? "dia" : "dias"} grátis`}. Quem já começou o teste não muda.`
           : "Salvo. A cobrança está desligada."
       );
     } else {
@@ -211,34 +222,28 @@ export default function AdminPage() {
     }
   }
 
-  async function maisUmMes(r: RestauranteAdmin) {
-    await fetch("/api/admin", {
+  /** Muda a conta e mostra a recusa ou o aviso do servidor, se houver. */
+  async function mudarConta(id: string, mudanca: Record<string, unknown>) {
+    setAvisoConta(null);
+    const resp = await fetch("/api/admin", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ restauranteId: r.id, maisUmMes: true }),
-    });
+      body: JSON.stringify({ restauranteId: id, ...mudanca }),
+    }).catch(() => null);
+    const d = ((await resp?.json().catch(() => ({}))) ?? {}) as { erro?: string; aviso?: string };
+    if (!resp?.ok) setAvisoConta(d.erro ?? "Falha ao salvar.");
+    else if (d.aviso) setAvisoConta(d.aviso);
     await carregar();
   }
 
+  const maisUmMes = (r: RestauranteAdmin) => mudarConta(r.id, { maisUmMes: true });
+
   async function mudarAcesso(r: RestauranteAdmin) {
-    const novo = r.acesso === "liberado" ? "pendente" : "liberado";
-    setRestaurantes((prev) => prev.map((x) => (x.id === r.id ? { ...x, acesso: novo } : x)));
-    await fetch("/api/admin", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ restauranteId: r.id, acesso: novo }),
-    });
+    await mudarConta(r.id, { acesso: r.acesso === "liberado" ? "pendente" : "liberado" });
   }
 
   async function toggleBloqueio(r: RestauranteAdmin) {
-    setRestaurantes((prev) =>
-      prev.map((x) => (x.id === r.id ? { ...x, bloqueado: !x.bloqueado } : x))
-    );
-    await fetch("/api/admin", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ restauranteId: r.id, bloqueado: !r.bloqueado }),
-    });
+    await mudarConta(r.id, { bloqueado: !r.bloqueado });
   }
 
   if (carregando) {
@@ -325,7 +330,7 @@ export default function AdminPage() {
 
         <div className="mt-4 flex flex-wrap items-end gap-3">
           <label>
-            <Rotulo ajuda="0 = sem teste, cobra na hora">Dias grátis</Rotulo>
+            <Rotulo ajuda="0 = sem teste · até 90">Dias grátis (padrão)</Rotulo>
             <Input
               inputMode="numeric"
               className="w-24"
@@ -378,6 +383,10 @@ export default function AdminPage() {
         )}
         {msgCobranca && <p className="mt-2 text-sm font-medium text-profit">{msgCobranca}</p>}
       </Card>
+
+      <AdminLinks />
+
+      <AdminOpinioes />
 
       <AdminMateriais />
 
@@ -540,7 +549,10 @@ export default function AdminPage() {
                       <span className="text-muted">—</span>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-muted">{formatarData(r.created_at)}</td>
+                  <td className="px-4 py-3 text-muted">
+                    {formatarData(r.created_at)}
+                    {r.link_teste && <span className="block text-[11px]">link {r.link_teste}</span>}
+                  </td>
                   <td className="whitespace-nowrap px-4 py-3">
                     <UltimaVisita r={r} />
                   </td>
@@ -552,15 +564,24 @@ export default function AdminPage() {
                       <button
                         onClick={() => mudarAcesso(r)}
                         title={r.acesso === "liberado" ? "Tirar a cortesia" : "Dar cortesia sem prazo"}
-                        className="rounded px-1.5 py-0.5 text-[10px] font-semibold text-muted ring-1 ring-line hover:text-brand"
+                        className="whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-semibold text-muted ring-1 ring-line hover:text-brand"
                       >
                         {r.acesso === "liberado" ? "tirar cortesia" : "cortesia"}
                       </button>
+                      {r.acesso !== "liberado" && !r.bloqueado && (
+                        <button
+                          onClick={() => setDarDias(r)}
+                          title="Dar dias grátis e, se quiser, pedir a opinião dele"
+                          className="whitespace-nowrap rounded bg-brand/10 px-1.5 py-0.5 text-[10px] font-semibold text-brand-deep hover:bg-brand/20"
+                        >
+                          + dias
+                        </button>
+                      )}
                       {r.acesso !== "liberado" && (
                         <button
                           onClick={() => maisUmMes(r)}
                           title="Somar 1 mês (ex.: pagou por fora do app)"
-                          className="rounded px-1.5 py-0.5 text-[10px] font-semibold text-muted ring-1 ring-line hover:text-brand"
+                          className="whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-semibold text-muted ring-1 ring-line hover:text-brand"
                         >
                           +1 mês
                         </button>
@@ -592,6 +613,26 @@ export default function AdminPage() {
             </tbody>
           </table>
         </div>
+      )}
+
+      {avisoConta && (
+        <div role="alert" className="fixed inset-x-4 bottom-4 z-50 mx-auto flex max-w-xl items-start gap-3 rounded-xl bg-ink px-4 py-3 text-sm text-white shadow-xl">
+          <span className="flex-1">{avisoConta}</span>
+          <button onClick={() => setAvisoConta(null)} className="font-semibold underline">
+            Fechar
+          </button>
+        </div>
+      )}
+
+      {darDias && (
+        <AdminDias
+          key={darDias.id}
+          conta={darDias}
+          onFechar={(mudou) => {
+            setDarDias(null);
+            if (mudou) void carregar();
+          }}
+        />
       )}
     </div>
   );

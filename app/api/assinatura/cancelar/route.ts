@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSupabaseServer } from "@/lib/supabaseServer";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
+import { FOLGA_COBRANCA_DIAS } from "@/lib/acesso";
 import { cancelarAssinaturaAsaas, ErroAsaas, traduzErroAsaas } from "@/lib/asaas";
 
 /**
@@ -47,7 +48,11 @@ export async function POST() {
     // No teste, a folga de 1 dia (que existe só para esperar a cobrança)
     // não faz mais sentido: o acesso vai até o fim dos dias grátis.
     const mudanca: Record<string, unknown> = { assinatura_status: "cancelada" };
-    if (conta.assinatura_status === "teste" && conta.teste_ate) mudanca.acesso_ate = conta.teste_ate;
+    // Só a folga: quem tem acesso além disso (dias dados pelo painel) fica com ele.
+    const sobra = Date.parse(conta.acesso_ate ?? "") - Date.parse(conta.teste_ate ?? "");
+    if (conta.assinatura_status === "teste" && sobra > 0 && sobra <= FOLGA_COBRANCA_DIAS * 86_400_000) {
+      mudanca.acesso_ate = conta.teste_ate;
+    }
     const { error } = await admin.from("restaurantes").update(mudanca).eq("id", conta.id);
     if (error) throw error;
 

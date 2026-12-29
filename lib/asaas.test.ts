@@ -1,8 +1,9 @@
 import { describe, it, expect } from "vitest";
 import {
+  adiarAssinatura,
+  somarDiasData,
   criarClienteAsaas,
   criarCobrancaAsaas,
-  decidirAcao,
   ErroAsaas,
   interpretarEvento,
   telefoneParaAsaas,
@@ -93,31 +94,6 @@ describe("interpretarEvento", () => {
     expect(interpretarEvento("x")).toBeNull();
     expect(interpretarEvento({ event: "PAYMENT_CONFIRMED" })).toBeNull();
     expect(interpretarEvento({ event: "X", payment: { value: 1 } })).toBeNull();
-  });
-});
-
-describe("decidirAcao", () => {
-  it("confirmado atrasado não desfaz um estorno", () => {
-    const e = interpretarEvento(corpo("PAYMENT_CONFIRMED"))!;
-    expect(decidirAcao("REFUNDED", e)).toBe("registrar");
-  });
-  it("confirmado sobre pendente libera", () => {
-    const e = interpretarEvento(corpo("PAYMENT_CONFIRMED"))!;
-    expect(decidirAcao("PENDING", e)).toBe("liberar");
-    expect(decidirAcao(null, e)).toBe("liberar");
-  });
-  it("estorno continua revogando", () => {
-    const e = interpretarEvento(corpo("PAYMENT_REFUNDED"))!;
-    expect(decidirAcao("CONFIRMED", e)).toBe("revogar");
-  });
-  it("cartão: RECEIVED depois de CONFIRMED não estende de novo", () => {
-    const e = interpretarEvento(corpo("PAYMENT_RECEIVED"))!;
-    expect(decidirAcao("CONFIRMED", e)).toBe("registrar");
-    expect(decidirAcao("RECEIVED", e)).toBe("registrar");
-  });
-  it("estorno de cobrança que nunca foi paga não tira mês", () => {
-    const e = interpretarEvento(corpo("PAYMENT_REFUNDED"))!;
-    expect(decidirAcao("PENDING", e)).toBe("registrar");
   });
 });
 
@@ -288,4 +264,71 @@ describe("cliente HTTP do Asaas", () => {
   it("chave inválida vira mensagem de configuração", () => {
     expect(traduzErroAsaas(new ErroAsaas(401, [], "x"))).toMatch(/chave do Asaas/);
   });
+});
+
+describe("adiarAssinatura", () => {
+  const AGORA = new Date("2026-03-10T15:00:00Z");
+  function asaas(cobrancas: Record<string, unknown>[], falhaNaAssinatura = false, ignoraData = false) {
+    const sub = { status: "ACTIVE", nextDueDate: "2026-04-17" };
+    const f = (async (url: string, init: RequestInit) => {
+      const corpo = init.body ? JSON.parse(String(init.body)) : null;
+      if (init.method === "PUT" && url.includes("/payments/")) {
+        const c = cobrancas.find((x) => url.endsWith(String(x.id)))!;
+        if (!ignoraData) c.dueDate = corpo.dueDate;
+      } else if (init.method === "PUT") {
+        if (falhaNaAssinatura) return new Response(JSON.stringify({ errors: [{ description: "não pode" }] }), { status: 400 });
+        sub.nextDueDate = corpo.nextDueDate;
+      } else if (url.includes("/payments")) return new Response(JSON.stringify({ data: cobrancas }));
+      else return new Response(JSON.stringify(sub));
+      return new Response("{}");
+    }) as unknown as typeof fetch;
+    return { sub, cfg: { apiKey: "$aact_hmlg_x", ambiente: "sandbox", fetch: f } };
+  }
+  const pendente = () => ({ id: "pay_1", status: "PENDING", billingType: "CREDIT_CARD", value: 19.9, dueDate: "2026-03-17" });
+
+  const ANTES = { proxima: "2026-04-17", abertas: [{ id: "pay_1", dueDate: "2026-03-17" }] };
+
+  it("repetir com as mesmas datas de partida não empurra de novo", async () => {
+    const cs = [pendente()];
+    const { sub, cfg } = asaas(cs);
+    await adiarAssinatura(cfg, "sub_1", 30, ANTES, AGORA);
+    expect(await adiarAssinatura(cfg, "sub_1", 30, ANTES, AGORA)).toBe("2026-04-16");
+    expect(cs[0].dueDate).toBe("2026-04-16");
+    expect(sub.nextDueDate).toBe("2026-05-17");
+  });
+  it("caiu com só a cobrança mudada: a retomada completa a próxima", async () => {
+    const cs = [{ ...pendente(), dueDate: "2026-04-16" }];
+    const { sub, cfg } = asaas(cs);
+    await adiarAssinatura(cfg, "sub_1", 30, ANTES, AGORA);
+    expect(cs[0].dueDate).toBe("2026-04-16");
+    expect(sub.nextDueDate).toBe("2026-05-17");
+  });
+  it("alguém mexeu nas datas pelo painel do Asaas: não adivinha", async () => {
+    const cs = [{ ...pendente(), dueDate: "2026-03-25" }];
+    await expect(adiarAssinatura(asaas(cs).cfg, "sub_1", 30, ANTES, AGORA)).rejects.toThrow(/mudaram/);
+    expect(cs[0].dueDate).toBe("2026-03-25");
+  });
+  it("empurra a cobrança já gerada E a próxima", async () => {
+    const cs = [pendente()];
+    const { sub, cfg } = asaas(cs);
+    expect(await adiarAssinatura(cfg, "sub_1", 30, ANTES, AGORA)).toBe("2026-04-16");
+    expect(cs[0].dueDate).toBe("2026-04-16");
+    expect(sub.nextDueDate).toBe("2026-05-17");
+  });
+  it("falhou no meio: devolve a data da cobrança", async () => {
+    const cs = [pendente()];
+    await expect(adiarAssinatura(asaas(cs, true).cfg, "sub_1", 30, ANTES, AGORA)).rejects.toThrow();
+    expect(cs[0].dueDate).toBe("2026-03-17");
+  });
+  it("o Asaas disse ok mas manteve a data: é erro, não promessa", async () => {
+    await expect(adiarAssinatura(asaas([pendente()], false, true).cfg, "sub_1", 30, ANTES, AGORA)).rejects.toThrow(/manteve/);
+    const { sub, cfg } = asaas([pendente()], false, true);
+    await adiarAssinatura(cfg, "sub_1", 30, ANTES, AGORA).catch(() => undefined);
+    expect(sub.nextDueDate).toBe("2026-04-17"); // a próxima também volta
+  });
+  it("cobrança de hoje ou vencida: não mexe", async () => {
+    await expect(adiarAssinatura(asaas([{ ...pendente(), dueDate: "2026-03-10" }]).cfg, "s", 7, { ...ANTES, abertas: [{ id: "pay_1", dueDate: "2026-03-10" }] }, AGORA)).rejects.toThrow(/hoje/);
+    await expect(adiarAssinatura(asaas([{ ...pendente(), status: "OVERDUE" }]).cfg, "s", 7, ANTES, AGORA)).rejects.toThrow(/vencida/);
+  });
+  it("soma dias virando mês e ano", () => expect(somarDiasData("2026-12-20", 15)).toBe("2027-01-04"));
 });

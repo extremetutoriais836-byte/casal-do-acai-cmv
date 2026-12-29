@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 
 /** Botão de assinar preso no rodapé do celular, depois que o topo some. */
-export function BotaoFixo({ texto }: { texto: string }) {
+export function BotaoFixo({ texto, href = "/cadastro" }: { texto: string; href?: string }) {
   const [mostrar, setMostrar] = useState(false);
 
   useEffect(() => {
@@ -22,7 +22,7 @@ export function BotaoFixo({ texto }: { texto: string }) {
       }`}
     >
       <Link
-        href="/cadastro"
+        href={href}
         className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand px-5 py-3.5 text-base font-bold text-white"
       >
         {texto} <ArrowRight size={18} />

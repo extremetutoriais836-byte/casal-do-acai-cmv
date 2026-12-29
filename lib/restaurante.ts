@@ -10,6 +10,7 @@ import {
   type LojaCalc,
   type ModeloEntrega,
 } from "./calculo";
+import { normalizarCodigo } from "./convite";
 import { traduzErroBanco, type ErroBanco } from "./erros";
 
 export interface Restaurante {
@@ -50,6 +51,10 @@ export interface Restaurante {
   /** Últimos 4 dígitos e bandeira do cartão da assinatura (só para exibir). */
   cartao_final: string | null;
   cartao_bandeira: string | null;
+  /** Código do link /convite pelo qual a conta nasceu (dias grátis próprios). */
+  link_teste: string | null;
+  /** O painel deu dias extras e pediu a opinião dele. */
+  feedback_pendente: boolean;
 }
 
 /** Usuário logado (ou null). Usar no mount das telas do painel. */
@@ -79,6 +84,9 @@ export async function ensureRestauranteDoUsuario(user: User): Promise<Restaurant
     nome_loja: (meta.nome_loja as string | undefined)?.trim() || nome,
   };
 
+  const convite = normalizarCodigo(meta.convite);
+  if (convite) payload.link_teste = convite;
+
   const error = await upsertTolerante(payload);
   if (error) {
     // Sem este registro nada funciona: os inserts de insumo/ficha/custo
@@ -106,7 +114,7 @@ export async function getRestaurante(id: string): Promise<Restaurante> {
       "id, nome, nome_loja, email, telefone, faturamento_estimado, onboarding_ok, " +
         "modelo_entrega, taxa_plataforma, meta_lucro, bloqueado, " +
         "folga_pct, copos_mes, meta_mensal, copo_principal, acesso, acesso_ate, " +
-        "assinatura_status, teste_ate, cartao_final, cartao_bandeira, plataforma, taxa_entrega"
+        "assinatura_status, teste_ate, cartao_final, cartao_bandeira, plataforma, taxa_entrega, link_teste, feedback_pendente"
     )
     .eq("id", id)
     .single();
@@ -135,6 +143,8 @@ export async function getRestaurante(id: string): Promise<Restaurante> {
     teste_ate: r.teste_ate ?? null,
     cartao_final: r.cartao_final ?? null,
     cartao_bandeira: r.cartao_bandeira ?? null,
+    link_teste: r.link_teste ?? null,
+    feedback_pendente: r.feedback_pendente ?? false,
     plataforma: ehPlataforma(r.plataforma) ? r.plataforma : null,
     taxa_entrega: r.taxa_entrega != null && Number.isFinite(Number(r.taxa_entrega)) ? Number(r.taxa_entrega) : null,
   };

@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { Logo } from "@/components/Logo";
 import { PassosAssinatura } from "@/components/PassosAssinatura";
-import { diasTesteDe } from "@/lib/acesso";
+import { normalizarCodigo } from "@/lib/convite";
 import { diasGratis, regraRenovacao } from "@/lib/oferta";
 import { traduzErroAuth, traduzExcecao } from "@/lib/erros";
 import { mascaraTelefone, telefoneValido, telefoneParaArmazenar } from "@/lib/format";
@@ -26,18 +26,24 @@ export default function CadastroPage() {
   // diz isso, e diz o que vem depois, para ninguém achar que errou de página.
   const [venda, setVenda] = useState<{ preco: number | null; dias: number } | null>(null);
 
+  // Código do link /convite, se a pessoa veio por um. Vai junto no cadastro;
+  // quantos dias ele vale é o servidor que diz.
+  const [convite, setConvite] = useState<string | null>(null);
+
   useEffect(() => {
     void (async () => {
       try {
-        const { data } = await supabase
-          .from("config_app")
-          .select("chave, valor")
-          .in("chave", ["cobranca_ativa", "preco_renovacao", "dias_teste"]);
-        const m = new Map(((data ?? []) as { chave: string; valor: unknown }[]).map((r) => [r.chave, r.valor]));
-        if (m.get("cobranca_ativa") === true) {
-          const n = Number(m.get("preco_renovacao"));
-          setVenda({ preco: Number.isFinite(n) && n > 0 ? n : null, dias: diasTesteDe(m.get("dias_teste")) });
-        }
+        const codigo = normalizarCodigo(new URLSearchParams(window.location.search).get("convite"));
+        const r = await fetch(`/api/oferta${codigo ? `?convite=${codigo}` : ""}`);
+        if (!r.ok) return;
+        const o = (await r.json()) as {
+          ativa: boolean;
+          dias: number;
+          mensalidade: number | null;
+          convite: { valido: boolean } | null;
+        };
+        if (codigo && o.convite?.valido) setConvite(codigo);
+        if (o.ativa) setVenda({ preco: o.mensalidade, dias: o.dias });
       } catch {
         // Sem conseguir ler, o cadastro funciona igual — só sem o passo a passo.
       }
@@ -57,8 +63,8 @@ export default function CadastroPage() {
       setErro("Informe um WhatsApp válido com DDD. Ex: (11) 98765-4321");
       return;
     }
-    if (senha.length < 6) {
-      setErro("A senha precisa ter pelo menos 6 caracteres.");
+    if (senha.length < 8) {
+      setErro("A senha precisa ter pelo menos 8 caracteres.");
       return;
     }
     if (senha !== confirmar) {
@@ -77,6 +83,7 @@ export default function CadastroPage() {
             nome,
             nome_loja: nomeLoja.trim(),
             telefone: telefoneParaArmazenar(telefone),
+            ...(convite ? { convite } : {}),
           },
         },
       });
@@ -103,7 +110,7 @@ export default function CadastroPage() {
 
     // Fallback (confirmação de e-mail ativada no projeto Supabase).
     setAviso(
-      "Conta criada! Confirme seu e-mail para entrar. Se preferir acesso imediato, desative 'Confirm email' no Supabase."
+      "Conta criada! Abra o link que mandamos no seu e-mail para entrar."
     );
     setEnviando(false);
   }

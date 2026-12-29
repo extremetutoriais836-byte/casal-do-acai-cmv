@@ -68,17 +68,28 @@ ASAAS_WEBHOOK_TOKEN=...                 # SERVER-ONLY — o mesmo token cadastra
    **Teste** (`podeUsarTeste`: nunca pagou, nunca testou, CPF/CNPJ — `documento_hash` — nunca
    testou em outra conta): `nextDueDate` = hoje + `dias_teste`; o app abre na hora com
    `acesso_ate` = fim do teste + 1 dia de folga (a cobrança pode confirmar horas depois). Sem
-   teste: `nextDueDate` = hoje, cobra já e o webhook libera. Freio: 5 tentativas de cartão por
-   hora por conta. Assinatura antiga vencida é apagada no Asaas antes de criar a nova.
+   teste: `nextDueDate` = hoje, cobra já e o webhook libera — **menos quem ainda tem acesso**
+   (mês pago ou dias dados): a 1ª cobrança vai para quando ele acabar (`diasAteCobranca`; vale o
+   maior, nunca a soma). Ninguém é cobrado antes da data que viu na tela. Freio: 5 tentativas de cartão por
+   hora por conta e 20 por endereço, com um envio por vez. Assinatura antiga vencida é apagada no Asaas antes de criar a nova.
    **O cartão nunca é gravado nem logado** — só `cartao_final`/`cartao_bandeira` para exibir.
-3. `POST /api/webhooks/asaas`: cada mensalidade paga → `acesso_ate = estenderUmMes(...)`, uma vez
-   por pagamento; a 1ª tira a conta de `teste` para `ativa`. Conta achada por
+3. `POST /api/webhooks/asaas` → `registrar_pagamento()` no banco, numa transação só (evento +
+   compra + acesso): cada mensalidade paga soma 1 mês a `acesso_ate`, uma vez por pagamento; a 1ª tira a conta de `teste` para `ativa`. Conta achada por
    `externalReference`, `payment.subscription` ou cliente. `SUBSCRIPTION_DELETED/INACTIVATED` →
-   `assinatura_status = 'cancelada'`. Estorno → `reduzirUmMes`. Idempotente por `event_id`.
+   `assinatura_status = 'cancelada'`. Estorno tira só
+   o mês que aquele pagamento deu. Idempotente por `event_id`.
 4. `POST /api/assinatura/cancelar`: `DELETE /v3/subscriptions/{id}`; acesso segue até o fim do
    período pago (no teste, até `teste_ate`). Botão sempre à vista em `/assinatura`.
 5. **Bônus só depois do 1º pagamento** (`bonusLiberado`): no teste a calculadora abre, os PDFs
    não (servidor em `/api/materiais/[slug]`). Cortesia e cobrança desligada: tudo liberado.
+   **Dias grátis:** o padrão é `config_app.dias_teste` (0–90); quem nasce por `/convite/<codigo>`
+   usa os do link (`lib/convite.ts`). O navegador só carrega o código; o servidor decide na página,
+   no cadastro e no checkout, e recusa (409 + condições reais) se a tela mostrava outra oferta.
+   `/api/oferta` é a fonte pública — o site da Locus também lê dela.
+   **Dias extras** (`/api/admin/dias`): com cartão cadastrado, `adiarAssinatura` empurra a cobrança
+   no Asaas ANTES de estender o acesso; se o Asaas recusar, nada muda. Cada concessão tem uma
+   `chave`: repetir não soma de novo, e a que parou no meio é retomada (`aplicar_dias()`). Com
+   cartão, "+1 mês" e cortesia são recusados. Link com mais dias que o padrão exige limite e validade.
 6. `AvisoVencimento`: nos 2 últimos dias do teste avisa data, valor e cartão da 1ª cobrança.
    Mensalidade recusada: `/assinatura` e `LiberarAcesso` mostram "pagar a mensalidade" (link do
    Asaas: Pix/boleto/cartão) ou cadastrar outro cartão.
@@ -164,6 +175,16 @@ Os `.sql` na raiz são migrações idempotentes:
 27. `schema_teste_gratis.sql` — assinatura no cartão: `asaas_assinatura_id`, `assinatura_status`
     (teste|ativa|cancelada), `teste_ate`, `cartao_final/bandeira`, `documento_hash`, contador de
     tentativas; `config_app.dias_teste` (7); triggers protegem tudo isso (só service role).
+29. `schema_dias_gratis.sql` — `links_teste` (links `/convite/<codigo>` com dias próprios),
+    `dias_extras` (histórico do que o painel deu), `feedbacks`; em `restaurantes`: `link_teste`,
+    `feedback_pendente`, `checkout_desde`. Tabelas fechadas para o navegador.
+30. `schema_seguranca.sql` — **rodar antes de publicar o app**: `admins` (admin = e-mail em
+    ADMIN_EMAILS **e** `user_id` nesta tabela; registrar cada admin à mão, senão ninguém entra no
+    /admin), revogação de permissões do navegador (inclusive apagar a própria conta) e
+    `reservar_checkout` (freio e trava do cartão, atômicos).
+31. `schema_cobranca_atomica.sql` — **rodar antes de publicar o app**, depois das duas acima:
+    `registrar_pagamento`, `aplicar_dias` e as colunas de controle de `dias_extras`.
+    `auditoria_preservacao.sql` é só leitura: rodar antes e depois das três e comparar.
 24. `schema_materiais.sql` — bucket PRIVADO `materiais` no Storage (só PDF, até 50 MB), sem
     policy de leitura: download só por `/api/materiais/<slug>`.
 
@@ -232,8 +253,8 @@ lib/
   cardapio.ts      banco -> motor: lê insumos/fichas/itens e traduz kg/L -> g/ml
   templates.ts     cardápio padrão: leitura dos modelos + importador idempotente
   precos.ts        saída: texto para WhatsApp e CSV
-  asaas.ts         SERVER-ONLY: cliente HTTP do Asaas + decisões do webhook (puras, testadas)
-  acesso.ts        assinatura: temAcesso, estenderUmMes/reduzirUmMes, preço da próxima compra
+  asaas.ts         SERVER-ONLY: cliente HTTP do Asaas + leitura dos avisos (pura, testada)
+  acesso.ts        assinatura: temAcesso, estenderUmMes, diasAteCobranca, preço da próxima compra
   materiais.ts     catálogo dos bônus (textos, arquivo no bucket, nome do download)
   restaurante.ts · config.ts · format.ts · erros.ts
   supabase.ts (browser, lazy) · supabaseServer.ts · supabaseAdmin.ts (service role)
@@ -256,7 +277,7 @@ public/locus-logo-escuro.svg · locus-logo-claro.svg · locus-simbolo.svg   a ma
 - **Segurança em 2 camadas:** `proxy.ts` protege **rota**; **RLS** protege **dado**.
   Uma não substitui a outra. Toda tabela nova → ligar RLS com policy `restaurante_id = auth.uid()`.
 - **Segredos só no servidor.** `SUPABASE_SERVICE_ROLE_KEY` só em `lib/supabaseAdmin.ts`,
-  usado só por route handler. Nunca importar em componente `"use client"`, nunca `NEXT_PUBLIC_`.
+  usado só no servidor (route handlers e `/convite`). Nunca importar em componente `"use client"`, nunca `NEXT_PUBLIC_`.
 - **Conversão de unidades:** o banco guarda na unidade de COMPRA do insumo (160 g de açaí
   comprado em kg = 0,16); o motor só pensa em g/ml/un. A tradução acontece num lugar só:
   `lib/cardapio.ts` (`quantidadeBase`, `quantidadeArmazenada`, `custoUnitarioBase`). Nenhuma
@@ -300,6 +321,9 @@ Três portões, nesta ordem, antes de considerar pronto:
 
 1. `npm test` — Vitest: o motor (exemplo de referência + bordas), o importador (banco de
    mentira em memória) e os formatos de saída.
+   `testes/preservacao.test.ts` roda as migrações e as rotas num Postgres em memória (PGlite) com
+   seis perfis de cliente: nada do que já existe pode mudar. Migração nova entra em `testes/banco.ts`.
+   Contra o Asaas de teste: `ASAAS_SANDBOX_KEY='$aact_hmlg_...' npx vitest run testes/sandbox`.
 2. `npm run build` — compila + TypeScript + ESLint.
 3. `node scripts/smoke.mjs` — a jornada inteira num navegador de celular. Precisa de rede até
    o Supabase do projeto, e o `.env.local` tem de existir ANTES do `npm run build`: o build
@@ -310,8 +334,8 @@ O hint `'FormEvent' is deprecated` é falso-positivo dos tipos do React — igno
 
 - **Asaas não foi exercitado contra o servidor real.** O código segue a API v3 (cabeçalho
   `access_token`, `POST /customers`, `POST /payments` com `billingType: UNDEFINED`, webhook com
-  `asaas-access-token`), testado com fetch falso e banco em memória. Antes de ligar a cobrança
-  em produção: uma compra ponta a ponta no sandbox. Se o endereço da API mudar, `ASAAS_API_URL`.
+  `asaas-access-token`), testado com fetch falso e banco em memória. Falta rodar
+  `testes/sandbox.test.ts` e uma compra ponta a ponta no sandbox. Se o endereço da API mudar, `ASAAS_API_URL`.
 - **A calculadora em si é protegida só na tela.** Quem não pagou e chamasse o Supabase à mão
   usaria os próprios dados para fazer as próprias contas — sem valor a proteger. Os bônus, sim,
   são protegidos no servidor.

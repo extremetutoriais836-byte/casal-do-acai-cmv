@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2, CreditCard, Lock, RefreshCw } from "lucide-react";
 import { useApp } from "@/components/AppContext";
+import { diasAteCobranca } from "@/lib/acesso";
 import { dataBR, documentoValido, mascaraDocumento } from "@/lib/format";
 import {
   bandeiraProvavel,
@@ -16,8 +17,8 @@ import {
 import { avisoAntesDoCartao, diasGratis, mensal } from "@/lib/oferta";
 
 /**
- * Assinar no cartão: com dias grátis (quem nunca pagou nem testou) ou com a
- * 1ª mensalidade cobrada na hora. Quem decide de verdade é o servidor
+ * Assinar no cartão: com dias grátis (quem nunca pagou nem testou), com a 1ª
+ * mensalidade no fim do acesso atual (quem ainda tem dias) ou cobrada na hora. Quem decide de verdade é o servidor
  * (/api/checkout) — `comTeste` aqui só escolhe o texto da tela.
  *
  * O cartão vai deste formulário direto para /api/checkout, que repassa ao
@@ -37,8 +38,15 @@ type Campo = "nome" | "numero" | "validade" | "cvv" | "documento" | "telefone" |
 
 export function AssinarCartao({ comTeste }: { comTeste: boolean }) {
   const { config, restaurante, recarregarRestaurante } = useApp();
-  const dias = comTeste ? config.diasTeste : 0;
-  const valor = config.precoRenovacao;
+  // O servidor confere as condições de novo; se forem outras (ex.: o CPF já
+  // usou o teste), ele devolve as reais, a tela muda e pede outro aceite.
+  const [oferta, setOferta] = useState<{ dias: number; valor: number | null; teste: boolean } | null>(null);
+  // Quem ainda tem acesso só é cobrado quando ele acabar, com teste ou sem.
+  const dias = oferta
+    ? oferta.dias
+    : diasAteCobranca(comTeste ? config.diasTeste : 0, restaurante?.acesso_ate, new Date());
+  const teste = oferta ? oferta.teste : comTeste;
+  const valor = oferta ? oferta.valor : config.precoRenovacao;
 
   const [f, setF] = useState<Record<Campo, string>>({
     nome: "",
@@ -117,6 +125,7 @@ export function AssinarCartao({ comTeste }: { comTeste: boolean }) {
         body: JSON.stringify({
           cartao: { nome: f.nome, numero: f.numero, validade: f.validade, cvv: f.cvv },
           titular: { documento: f.documento, cep: f.cep, numeroEndereco: f.numeroEndereco, telefone: f.telefone },
+          oferta: { dias, valor },
         }),
       });
       const dados = (await resp.json().catch(() => ({}))) as {
@@ -125,7 +134,12 @@ export function AssinarCartao({ comTeste }: { comTeste: boolean }) {
         liberado?: boolean;
         erro?: string;
         campo?: string;
+        oferta?: { dias: number; valor: number; teste: boolean };
       };
+      if (dados.oferta) {
+        setOferta(dados.oferta);
+        setAceite(false);
+      }
       if (!resp.ok || dados.erro) {
         setErro({ campo: dados.campo, texto: dados.erro ?? "Não foi possível assinar agora. Tente de novo." });
         return;
@@ -188,7 +202,7 @@ export function AssinarCartao({ comTeste }: { comTeste: boolean }) {
           <RefreshCw size={15} /> Assinatura com renovação automática
         </p>
         <ul className="space-y-1.5 text-xs leading-relaxed text-ink">
-          {avisoAntesDoCartao(dias, valor, primeiraCobranca).map((t) => (
+          {avisoAntesDoCartao(dias, valor, primeiraCobranca, teste).map((t) => (
             <li key={t} className="flex gap-2">
               <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-brand" />
               {t}
@@ -316,7 +330,7 @@ export function AssinarCartao({ comTeste }: { comTeste: boolean }) {
         />
         <span className="text-xs leading-relaxed text-ink">
           Entendi que a assinatura <strong>renova automaticamente por {mensal(valor)}</strong>
-          {dias > 0 ? <> depois dos {diasGratis(dias)}</> : null}, todo mês, neste cartão, e que posso{" "}
+          {dias > 0 ? teste ? <> depois dos {diasGratis(dias)}</> : <> a partir de {primeiraCobranca}</> : null}, todo mês, neste cartão, e que posso{" "}
           <strong>cancelar a qualquer momento</strong> em Minha assinatura.
         </span>
       </label>
@@ -331,7 +345,9 @@ export function AssinarCartao({ comTeste }: { comTeste: boolean }) {
         {enviando
           ? "Conferindo o cartão…"
           : dias > 0
-            ? `Começar ${diasGratis(dias)}`
+            ? teste
+              ? `Começar ${diasGratis(dias)}`
+              : "Ativar a renovação automática"
             : `Assinar por ${mensal(valor)}`}
       </button>
       <p className="mt-2 text-center text-xs text-muted">

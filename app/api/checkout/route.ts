@@ -4,14 +4,16 @@ import { getSupabaseServer } from "@/lib/supabaseServer";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { documentoValido } from "@/lib/format";
 import {
+  diasAteCobranca,
   lerConfigCobranca,
   podeUsarTeste,
   prazosDoTeste,
-  proximaTentativa,
   temAcesso,
 } from "@/lib/acesso";
 import { cepValido, lerValidade, problemaNoCartao, somenteDigitos } from "@/lib/cartao";
+import { diasDoLink } from "@/lib/convite";
 import {
+  assinaturasVivas,
   cancelarAssinaturaAsaas,
   criarAssinaturaCartao,
   criarClienteAsaas,
@@ -29,6 +31,7 @@ import {
  *            titular: { documento, cep, numeroEndereco, telefone } }
  *
  *   resposta: { teste: true, testeAte, primeiraCobranca, valor }   dias grátis
+ *           | { agendada: true, primeiraCobranca, valor }         ainda tem acesso: cobra quando acabar
  *           | { cobrando: true, valor }                           cobra já (webhook libera)
  *           | { liberado: true }                                  cortesia
  *           | { erro, campo? }
@@ -36,7 +39,9 @@ import {
  * Quem nunca pagou nem usou o teste (nesta conta ou com o mesmo CPF/CNPJ)
  * ganha os dias grátis: a assinatura nasce no Asaas com a 1ª mensalidade
  * para daqui a N dias, e o app abre na hora. Os outros assinam com a 1ª
- * mensalidade cobrada no ato, e o webhook libera quando ela confirmar.
+ * mensalidade cobrada no ato, e o webhook libera quando ela confirmar — menos
+ * quem ainda tem dias de acesso (pagos ou dados pelo painel): esse só é
+ * cobrado quando eles acabarem.
  * Depois, o Asaas renova sozinho todo mês até o lojista cancelar.
  *
  * SEGURANÇA DO CARTÃO: os dados chegam aqui em HTTPS, são conferidos e vão
@@ -50,7 +55,12 @@ import {
 interface Corpo {
   cartao?: { nome?: string; numero?: string; validade?: string; cvv?: string };
   titular?: { documento?: string; cep?: string; numeroEndereco?: string; telefone?: string };
+  /** O que a tela mostrou ao pedir o aceite. */
+  oferta?: { dias?: number; valor?: number | null };
 }
+
+/** Espera do Asaas (70 s) + folga para o resto. */
+export const maxDuration = 180;
 
 function texto(v: unknown, max = 80): string {
   return typeof v === "string" ? v.slice(0, max) : "";
@@ -63,6 +73,11 @@ function erro(mensagem: string, status = 400, campo?: string) {
 /** Um teste grátis por CPF/CNPJ, sem guardar o documento em claro. */
 function hashDocumento(documento: string): string {
   return createHash("sha256").update(`locus-teste:${somenteDigitos(documento)}`).digest("hex");
+}
+
+/** Só para contar tentativas por origem; o IP em si não é guardado. */
+function hashIp(ip: string): string {
+  return createHash("sha256").update(`locus-ip:${ip}`).digest("hex");
 }
 
 function ipDe(request: Request): string {
@@ -82,8 +97,7 @@ interface Conta {
   asaas_assinatura_id: string | null;
   assinatura_status: string | null;
   teste_ate: string | null;
-  cartao_tentativas: number | null;
-  cartao_tentativa_em: string | null;
+  link_teste: string | null;
 }
 
 export async function POST(request: Request) {
@@ -128,8 +142,10 @@ export async function POST(request: Request) {
   if (tel.length !== 10 && tel.length !== 11) return erro("Celular inválido. Use DDD + número.", 400, "telefone");
   const validade = lerValidade(cartao.validade, agora)!;
 
+  const admin = getSupabaseAdmin();
+  /** A conta está travada para um envio só? (solta no fim) */
+  let reservado = false;
   try {
-    const admin = getSupabaseAdmin();
     const cobranca = await lerConfigCobranca(admin);
     const valor = cobranca.precoRenovacao;
     if (!valor) return erro("O preço ainda não foi definido. Avise o suporte.", 503);
@@ -138,7 +154,7 @@ export async function POST(request: Request) {
       .from("restaurantes")
       .select(
         "id, nome, nome_loja, email, acesso, acesso_ate, bloqueado, asaas_customer_id, " +
-          "asaas_assinatura_id, assinatura_status, teste_ate, cartao_tentativas, cartao_tentativa_em"
+          "asaas_assinatura_id, assinatura_status, teste_ate, link_teste"
       )
       .eq("id", user.id)
       .single();
@@ -159,14 +175,20 @@ export async function POST(request: Request) {
     }
 
     /* ---------- 2. Freio contra teste de cartão roubado -------------- */
-    const tentativa = proximaTentativa(conta.cartao_tentativas ?? 0, conta.cartao_tentativa_em, agora);
-    if (!tentativa.permitido) {
+    // Num passo só, no banco: conta as tentativas da conta e do endereço, e
+    // trava a conta. Dois envios ao mesmo tempo não criam duas assinaturas.
+    const { data: reserva, error: erroReserva } = await admin.rpc("reservar_checkout", {
+      p_conta: conta.id,
+      p_ip_hash: hashIp(ipDe(request)),
+    });
+    if (erroReserva) throw erroReserva;
+    if (reserva === "ocupado") {
+      return erro("Seu cartão já está sendo conferido. Espere alguns minutos antes de tentar de novo.", 409);
+    }
+    if (reserva !== "ok") {
       return erro("Muitas tentativas de cartão. Espere uma hora e tente de novo.", 429);
     }
-    await admin
-      .from("restaurantes")
-      .update({ cartao_tentativas: tentativa.tentativas, cartao_tentativa_em: tentativa.desde.toISOString() })
-      .eq("id", conta.id);
+    reservado = true;
 
     /* ---------- 3. Ganha os dias grátis? ------------------------------ */
     const { count: pagos } = await admin
@@ -181,12 +203,35 @@ export async function POST(request: Request) {
       .eq("documento_hash", hash)
       .not("teste_ate", "is", null)
       .neq("id", conta.id);
+    const diasOferta = (await diasDoLink(admin, conta.link_teste, agora)) ?? cobranca.diasTeste;
     const teste = podeUsarTeste({
       pagouAlgumaVez: (pagos ?? 0) > 0,
       testeAte: conta.teste_ate,
       documentoJaUsouTeste: (mesmoDocumento ?? 0) > 0,
-      diasTeste: cobranca.diasTeste,
+      diasTeste: diasOferta,
     });
+    /** Dias até a 1ª cobrança: nunca antes de o acesso atual acabar. */
+    const espera = diasAteCobranca(teste ? diasOferta : 0, conta.acesso_ate, agora);
+
+    // O lojista aceitou o que estava NA TELA. Se os dias ou o preço mudaram
+    // desde então, ele precisa ver e aceitar de novo antes de assinar.
+    // Inclui quem já usou o teste com este CPF: a tela dizia "hoje R$ 0,00" e a
+    // 1ª mensalidade sairia na hora. A tela recebe as condições reais e pede
+    // um novo aceite.
+    const vista = corpo.oferta;
+    if (vista && ((vista.dias ?? 0) !== espera || vista.valor !== valor)) {
+      return NextResponse.json(
+        {
+          erro:
+            espera > 0
+              ? "As condições mudaram desde que você abriu esta tela. Confira os dados atualizados acima e confirme de novo. Nada foi cobrado."
+              : "O teste grátis já foi usado com este CPF ou CNPJ. Para continuar, a 1ª mensalidade é cobrada hoje. Confira acima e confirme de novo. Nada foi cobrado até agora.",
+          campo: "oferta",
+          oferta: { dias: espera, valor, teste },
+        },
+        { status: 409 }
+      );
+    }
 
     /* ---------- 4. Assinatura antiga vencida: encerra antes ----------- */
     // Sem isso, o cartão antigo continuaria sendo cobrado junto com o novo.
@@ -199,7 +244,13 @@ export async function POST(request: Request) {
     const nome = conta.nome_loja || conta.nome || user.email || "Cliente";
     const email = conta.email ?? user.email ?? "";
     let clienteId = conta.asaas_customer_id;
-    if (!clienteId) {
+    if (clienteId) {
+      // Um envio que caiu no meio pode ter criado a assinatura sem o app
+      // saber. Encerra a órfã, senão o lojista pagaria duas mensalidades.
+      for (const orfa of await assinaturasVivas(cfg, clienteId, conta.id)) {
+        await cancelarAssinaturaAsaas(cfg, orfa);
+      }
+    } else {
       const cliente = await criarClienteAsaas(cfg, {
         nome,
         email: email || null,
@@ -212,7 +263,7 @@ export async function POST(request: Request) {
     }
 
     /* ---------- 6. A assinatura ------------------------------------- */
-    const proximaCobranca = vencimento(agora, teste ? cobranca.diasTeste : 0);
+    const proximaCobranca = vencimento(agora, espera);
     const sub = await criarAssinaturaCartao(cfg, {
       clienteId,
       valor,
@@ -231,6 +282,13 @@ export async function POST(request: Request) {
       ip: ipDe(request),
     });
 
+    // O Asaas aceitou uma data ANTES da que o lojista viu? Não serve: desfaz.
+    if (sub.nextDueDate && sub.nextDueDate.slice(0, 10) < proximaCobranca) {
+      console.error(`[checkout] o Asaas marcou ${sub.nextDueDate}, e a tela prometeu ${proximaCobranca}`);
+      await cancelarAssinaturaAsaas(cfg, sub.id);
+      return erro("O pagamento não aceitou a data combinada, então cancelamos. Fale com o suporte.", 502);
+    }
+
     const mudanca: Record<string, unknown> = {
       asaas_assinatura_id: sub.id,
       assinatura_status: teste ? "teste" : "ativa",
@@ -239,12 +297,16 @@ export async function POST(request: Request) {
       documento_hash: hash,
       cartao_tentativas: 0,
       cartao_tentativa_em: null,
+      checkout_desde: null,
     };
     let testeAte: string | null = null;
-    if (teste) {
-      const prazos = prazosDoTeste(agora, cobranca.diasTeste);
-      testeAte = prazos.testeAte.toISOString();
-      mudanca.teste_ate = testeAte;
+    if (espera > 0) {
+      const prazos = prazosDoTeste(agora, espera);
+      if (teste) {
+        testeAte = prazos.testeAte.toISOString();
+        mudanca.teste_ate = testeAte;
+      }
+      // A folga de 1 dia é para o aviso do pagamento chegar. Nunca encurta.
       const atual = conta.acesso_ate ? new Date(conta.acesso_ate).getTime() : 0;
       if (prazos.acessoAte.getTime() > atual) mudanca.acesso_ate = prazos.acessoAte.toISOString();
     }
@@ -259,10 +321,21 @@ export async function POST(request: Request) {
 
     return teste
       ? NextResponse.json({ teste: true, testeAte, primeiraCobranca: proximaCobranca, valor })
-      : NextResponse.json({ cobrando: true, valor });
+      : espera > 0
+        ? NextResponse.json({ agendada: true, primeiraCobranca: proximaCobranca, valor })
+        : NextResponse.json({ cobrando: true, valor });
   } catch (e) {
+    if (e instanceof Error && e.name === "TimeoutError") {
+      // Sem resposta não é "não": a assinatura pode ter sido criada. Mantém a
+      // conta travada (5 min) para ninguém reenviar em cima.
+      reservado = false;
+      console.error("[checkout] o Asaas não respondeu a tempo");
+      return erro("O pagamento demorou a responder. Espere 5 minutos e recarregue a página antes de tentar de novo.", 504);
+    }
     // Só status e mensagem do Asaas — nunca o corpo da requisição.
     console.error("[checkout] erro:", e instanceof ErroAsaas ? `${e.status} ${e.message}` : String(e));
     return erro(traduzErroAsaas(e), 502);
+  } finally {
+    if (reservado) await admin.from("restaurantes").update({ checkout_desde: null }).eq("id", user.id);
   }
 }

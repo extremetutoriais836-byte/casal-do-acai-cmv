@@ -49,7 +49,8 @@ Desligada por padrão — publicar não tranca ninguém. Para ligar:
 4. Faça uma compra de teste no sandbox. Só então troque para `production`.
 
 Quem já tinha conta antes de ligar fica como cortesia, sem prazo. No `/admin`, por conta:
-tirar ou dar cortesia, e "+1 mês" para quem pagou por fora do app.
+tirar ou dar cortesia, e "+1 mês" para quem pagou por fora do app (só sem
+cartão cadastrado; com cartão, use "+ dias", que adia a cobrança junto).
 
 ## Bônus
 

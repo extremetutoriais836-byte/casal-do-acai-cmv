@@ -1,26 +1,15 @@
 import { NextResponse } from "next/server";
-import { getSupabaseServer } from "@/lib/supabaseServer";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
-import { isAdminEmail } from "@/lib/admin";
+import { adminDaSessao } from "@/lib/adminSessao";
 import { STATUS_PAGOS, ambienteDaChave, limparChaveAsaas, normalizarAmbiente } from "@/lib/asaas";
 import { estenderUmMes } from "@/lib/acesso";
 import { diasDesdeVisita } from "@/lib/visita";
 
-/** Confere a sessão e devolve o e-mail se for admin (senão null). */
-async function emailAdmin(): Promise<string | null> {
-  const supabase = await getSupabaseServer();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  const email = user?.email ?? null;
-  return isAdminEmail(email) ? email : null;
-}
-
 export async function GET(request: Request) {
-  const email = await emailAdmin();
+  const quem = await adminDaSessao();
   const probe = new URL(request.url).searchParams.get("probe");
 
-  if (!email) {
+  if (!quem) {
     // probe é usado pela sidebar só p/ decidir se mostra o link — não é erro.
     if (probe) return NextResponse.json({ admin: false });
     return NextResponse.json({ admin: false, erro: "Acesso restrito." }, { status: 403 });
@@ -29,16 +18,23 @@ export async function GET(request: Request) {
 
   try {
     const admin = getSupabaseAdmin();
-    const [{ data: restaurantes }, { data: fichas }, { data: compras }] = await Promise.all([
+    const [{ data: restaurantes }, { data: fichas }, { data: compras }, { data: extras }] = await Promise.all([
       admin
         .from("restaurantes")
         .select(
-          "id, nome, email, telefone, onboarding_ok, bloqueado, acesso, acesso_ate, created_at, ultima_visita, assinatura_status, teste_ate"
+          "id, nome, email, telefone, onboarding_ok, bloqueado, acesso, acesso_ate, created_at, ultima_visita, assinatura_status, teste_ate, link_teste, feedback_pendente"
         )
         .order("created_at", { ascending: false }),
       admin.from("fichas_tecnicas").select("restaurante_id"),
       admin.from("compras").select("restaurante_id, status, valor"),
+      admin.from("dias_extras").select("restaurante_id, dias, criado_em").eq("situacao", "aplicado").order("criado_em"),
     ]);
+
+    // Dias já dados, para o admin ver antes de dar mais.
+    const diasDados = new Map<string, { dias: number; em: string }[]>();
+    for (const d of (extras as { restaurante_id: string; dias: number; criado_em: string }[]) ?? []) {
+      diasDados.set(d.restaurante_id, [...(diasDados.get(d.restaurante_id) ?? []), { dias: d.dias, em: d.criado_em }]);
+    }
 
     const fichasPorRest = new Map<string, number>();
     for (const f of (fichas as { restaurante_id: string }[]) ?? []) {
@@ -49,6 +45,7 @@ export async function GET(request: Request) {
     const lista = ((restaurantes as AdminRow[]) ?? []).map((r) => ({
       ...r,
       fichas: fichasPorRest.get(r.id) ?? 0,
+      dias_dados: diasDados.get(r.id) ?? [],
       // Calculado aqui, com o relógio do servidor, e não na tela.
       assinatura_valida: Boolean(r.acesso_ate) && new Date(r.acesso_ate as string).getTime() > agora,
       dias_sem_visita: diasDesdeVisita(r.ultima_visita, new Date(agora)),
@@ -91,10 +88,14 @@ export async function GET(request: Request) {
  *   { restauranteId, acesso: 'liberado'|'pendente' } cortesia sem prazo, ou tirar
  *   { restauranteId, maisUmMes: true }               +1 mês de assinatura (ex.:
  *                                                    pagou por fora do app)
+ *
+ * Conta com cartão cadastrado: cortesia e "+1 mês" são recusados, porque o
+ * Asaas continuaria cobrando. "+ dias" adia a cobrança junto. O bloqueio
+ * passa (pode ser urgente), mas avisa que a cobrança continua.
  */
 export async function POST(request: Request) {
-  const email = await emailAdmin();
-  if (!email) return NextResponse.json({ erro: "Acesso restrito." }, { status: 403 });
+  const quem = await adminDaSessao();
+  if (!quem) return NextResponse.json({ erro: "Acesso restrito." }, { status: 403 });
 
   const body = (await request.json().catch(() => ({}))) as {
     restauranteId?: string;
@@ -114,12 +115,25 @@ export async function POST(request: Request) {
 
   try {
     const admin = getSupabaseAdmin();
+    const { data: atual } = await admin
+      .from("restaurantes")
+      .select("acesso_ate, assinatura_status, asaas_assinatura_id")
+      .eq("id", body.restauranteId)
+      .maybeSingle();
+    const comCartao =
+      Boolean(atual?.asaas_assinatura_id) &&
+      (atual?.assinatura_status === "teste" || atual?.assinatura_status === "ativa");
+    if (comCartao && (body.maisUmMes || body.acesso === "liberado")) {
+      return NextResponse.json(
+        {
+          erro: body.maisUmMes
+            ? 'Este cliente tem cartão cadastrado: o mês entraria e a cobrança sairia na data antiga. Use "+ dias", que adia a cobrança junto.'
+            : "Este cliente tem cartão cadastrado e continuaria sendo cobrado. A assinatura precisa ser cancelada antes de dar a cortesia.",
+        },
+        { status: 409 }
+      );
+    }
     if (body.maisUmMes) {
-      const { data: atual } = await admin
-        .from("restaurantes")
-        .select("acesso_ate")
-        .eq("id", body.restauranteId)
-        .maybeSingle();
       mudanca.acesso_ate = estenderUmMes(atual?.acesso_ate ?? null, new Date()).toISOString();
     }
     const { error } = await admin
@@ -127,7 +141,12 @@ export async function POST(request: Request) {
       .update(mudanca)
       .eq("id", body.restauranteId);
     if (error) throw error;
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({
+      ok: true,
+      ...(comCartao && body.bloqueado === true
+        ? { aviso: "Conta bloqueada, mas o cartão deste cliente continua sendo cobrado no Asaas. Cancele a assinatura por lá." }
+        : {}),
+    });
   } catch (e) {
     return NextResponse.json({ erro: (e as Error).message }, { status: 500 });
   }
@@ -146,6 +165,8 @@ interface AdminRow {
   teste_ate: string | null;
   created_at: string;
   ultima_visita: string | null;
+  link_teste: string | null;
+  feedback_pendente: boolean;
 }
 
 /** Corte ISO de 7 dias atrás. Sem Date.now() proibido — new Date() é permitido aqui (runtime Node). */

@@ -66,7 +66,7 @@ export default function NovaSenhaPage() {
     e.preventDefault();
     setErro(null);
 
-    if (senha.length < 6) return setErro("A senha precisa ter pelo menos 6 caracteres.");
+    if (senha.length < 8) return setErro("A senha precisa ter pelo menos 8 caracteres.");
     if (senha !== confirmar) return setErro("A senha e a confirmação não são iguais.");
 
     setSalvando(true);
@@ -116,7 +116,7 @@ export default function NovaSenhaPage() {
         {estado === "pronto" && (
           <>
             <h1 className="text-xl font-extrabold text-brand-deep">Criar nova senha</h1>
-            <p className="mt-1 text-sm text-muted">Escolha uma senha de pelo menos 6 caracteres.</p>
+            <p className="mt-1 text-sm text-muted">Escolha uma senha de pelo menos 8 caracteres.</p>
 
             <form onSubmit={salvar} className="mt-5 space-y-4">
               <label className="block">

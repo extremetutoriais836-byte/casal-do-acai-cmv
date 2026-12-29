@@ -65,6 +65,7 @@ export async function proxy(request: NextRequest) {
   // Rotas que dispensam sessão. "/" é exata: é a página de venda.
   const publica =
     path === "/" ||
+    path.startsWith("/convite/") ||
     path.startsWith("/login") ||
     path.startsWith("/cadastro") ||
     path.startsWith("/esqueci-senha") ||

@@ -21,6 +21,8 @@ export interface ConfigCobranca {
 }
 
 export const DIAS_TESTE_PADRAO = 7;
+/** Teto dos dias grátis, no painel, nos links e nos dias extras. */
+export const MAX_DIAS_TESTE = 90;
 
 function preco(v: unknown): number | null {
   const n = typeof v === "number" ? v : typeof v === "string" ? parseFloat(v) : NaN;
@@ -41,10 +43,10 @@ export async function lerConfigCobranca(cliente: SupabaseClient): Promise<Config
   };
 }
 
-/** dias_teste do config: inteiro de 0 a 30; fora disso, o padrão (7). */
+/** dias_teste do config: inteiro de 0 a 90; fora disso, o padrão (7). */
 export function diasTesteDe(v: unknown): number {
   const n = typeof v === "number" ? v : typeof v === "string" ? Number(v) : NaN;
-  return Number.isInteger(n) && n >= 0 && n <= 30 ? n : DIAS_TESTE_PADRAO;
+  return Number.isInteger(n) && n >= 0 && n <= MAX_DIAS_TESTE ? n : DIAS_TESTE_PADRAO;
 }
 
 export interface SituacaoAcesso {
@@ -99,16 +101,6 @@ export function estenderUmMes(ateAtual: string | Date | null | undefined, agora:
   const atual = ateAtual ? new Date(ateAtual) : null;
   const base = atual && atual.getTime() > agora.getTime() ? atual : agora;
   return somarMeses(base, 1);
-}
-
-/**
- * Validade depois de um estorno: tira o mês que aquele pagamento deu. Se
- * isso cair no passado, o acesso acaba agora.
- */
-export function reduzirUmMes(ateAtual: string | Date | null | undefined, agora: Date): Date {
-  if (!ateAtual) return agora;
-  const menos = somarMeses(new Date(ateAtual), -1);
-  return menos.getTime() > agora.getTime() ? menos : agora;
 }
 
 /** Dias inteiros até vencer (0 = vence hoje; negativo = já venceu). */
@@ -181,22 +173,25 @@ export function bonusLiberado(
   return pagouAlgumaVez;
 }
 
-/** Freio contra quem usa o formulário para testar cartão roubado. */
-export const MAX_TENTATIVAS_CARTAO = 5;
-export const JANELA_TENTATIVAS_MS = 60 * 60 * 1000;
+/* O freio de tentativas de cartão mora no banco (reservar_checkout, em
+ * schema_seguranca.sql): lido e gravado num passo só, não há como furá-lo
+ * mandando vários envios ao mesmo tempo. */
 
 /**
- * Mais uma tentativa de cartão é permitida? Devolve também como fica o
- * contador. Janela de 1 hora a partir da primeira tentativa.
+ * Soma dias grátis à validade: conta do que for MAIOR — agora ou o fim
+ * atual. Quem ainda tem acesso não perde nada; quem já perdeu volta hoje.
  */
-export function proximaTentativa(
-  tentativas: number,
-  desde: string | null | undefined,
-  agora: Date
-): { permitido: boolean; tentativas: number; desde: Date } {
-  const inicio = desde ? new Date(desde) : null;
-  const janelaAberta = inicio !== null && agora.getTime() - inicio.getTime() < JANELA_TENTATIVAS_MS;
-  if (!janelaAberta) return { permitido: true, tentativas: 1, desde: agora };
-  if (tentativas >= MAX_TENTATIVAS_CARTAO) return { permitido: false, tentativas, desde: inicio };
-  return { permitido: true, tentativas: tentativas + 1, desde: inicio };
+export function somarDias(ateAtual: string | Date | null | undefined, dias: number, agora: Date): Date {
+  const atual = ateAtual ? new Date(ateAtual).getTime() : 0;
+  return new Date(Math.max(atual, agora.getTime()) + dias * 86_400_000);
+}
+
+/**
+ * Em quantos dias cobrar quem cadastra o cartão agora. Ninguém é cobrado
+ * enquanto ainda tem acesso: nem quem ganhou dias, nem quem já pagou o mês.
+ * Os dias do teste e os que faltam NÃO se somam: vale o maior.
+ * `diasTeste` = 0 para quem não tem direito ao teste.
+ */
+export function diasAteCobranca(diasTeste: number, acessoAte: string | null | undefined, agora: Date): number {
+  return Math.max(0, diasTeste, diasRestantes(acessoAte, agora) ?? 0);
 }

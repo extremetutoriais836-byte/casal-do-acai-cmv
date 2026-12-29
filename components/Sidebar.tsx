@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { CalendarCheck2, Check, ClipboardList, Gift, LogOut, PlayCircle, ShieldCheck } from "lucide-react";
+import { CalendarCheck2, Check, ClipboardList, Gift, LogOut, MessageSquareHeart, PlayCircle, ShieldCheck } from "lucide-react";
 import { dataBR } from "@/lib/format";
 import { supabase } from "@/lib/supabase";
 import { Logo } from "./Logo";
@@ -212,6 +212,14 @@ export function Sidebar({
           <PlayCircle size={16} />
           Ver o tour guiado
         </button>
+        <Link
+          href="/opiniao"
+          onClick={onNavigate}
+          className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-brand hover:bg-brand/10"
+        >
+          <MessageSquareHeart size={16} />
+          Dar minha opinião
+        </Link>
         <button
           onClick={sair}
           className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-muted hover:bg-line/50"

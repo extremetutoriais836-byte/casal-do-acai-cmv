@@ -1,57 +1,41 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeAll, beforeEach, vi } from "vitest";
+import type { PGlite } from "@electric-sql/pglite";
+import { clienteDe, novoBanco, SQL_DA_ETAPA_1, SQL_EM_PRODUCAO } from "@/testes/banco";
 
 /**
- * O webhook decide quem tem acesso pago. Roda contra um banco de mentira
- * em memória: cobre token, liberação, estorno, evento duplicado, evento
- * atrasado e cobrança sem conta.
+ * O webhook decide quem tem acesso pago. Roda contra um Postgres em memória
+ * com o SQL de verdade: cobre token, liberação, estorno, evento duplicado,
+ * evento atrasado e cobrança sem conta.
  */
 
 type Linha = Record<string, unknown>;
+/** Espelho das tabelas: vai para o banco antes de cada aviso e volta depois. */
 let db: Record<string, Linha[]>;
+let pg: PGlite;
 
-function fakeAdmin() {
-  function from(tabela: string) {
-    const filtros: ((r: Linha) => boolean)[] = [];
-    let modo: "select" | "insert" | "update" | "upsert" = "select";
-    let dados: Linha | Linha[] | null = null;
-    let conflito = "";
-    let unico = false;
-    let contar = false;
-    const q = {
-      select(_c?: string, o?: { count?: string; head?: boolean }) { if (o?.head) contar = true; return q; },
-      eq(c: string, v: unknown) { filtros.push((r) => r[c] === v); return q; },
-      in(c: string, v: unknown[]) { filtros.push((r) => v.includes(r[c])); return q; },
-      neq(c: string, v: unknown) { filtros.push((r) => r[c] !== v); return q; },
-      maybeSingle() { unico = true; return q; },
-      insert(d: Linha | Linha[]) { modo = "insert"; dados = d; return q; },
-      update(d: Linha) { modo = "update"; dados = d; return q; },
-      upsert(d: Linha, o: { onConflict: string }) { modo = "upsert"; dados = d; conflito = o.onConflict; return q; },
-      then(ok: (v: { data: unknown; error: unknown }) => unknown) {
-        const t = (db[tabela] ??= []);
-        if (modo === "insert") {
-          for (const d of [dados].flat() as Linha[]) t.push({ ...d });
-          return ok({ data: null, error: null });
-        }
-        if (modo === "upsert") {
-          const d = dados as Linha;
-          const ex = t.find((r) => r[conflito] === d[conflito]);
-          if (ex) Object.assign(ex, d); else t.push({ ...d });
-          return ok({ data: null, error: null });
-        }
-        const alvo = t.filter((r) => filtros.every((f) => f(r)));
-        if (contar) return ok({ data: null, error: null, count: alvo.length } as never);
-        if (modo === "update") { for (const r of alvo) Object.assign(r, dados); return ok({ data: alvo, error: null }); }
-        return ok({ data: unico ? alvo[0] ?? null : alvo, error: null });
-      },
-    };
-    return q;
+vi.mock("@/lib/supabaseAdmin", () => ({ getSupabaseAdmin: () => clienteDe(pg) }));
+
+const rota = (await import("./route")).POST;
+
+async function POST(r: Request) {
+  await pg.exec("truncate public.restaurantes, public.compras, public.eventos_webhook cascade");
+  for (const t of ["restaurantes", "compras", "eventos_webhook"]) {
+    for (const l of db[t]) {
+      const d: Linha = t === "restaurantes" ? { nome: "Loja", ...l } : t === "compras" ? { valor: 97, tipo: "primeira", ...l } : l;
+      const k = Object.keys(d);
+      await pg.query(`insert into public.${t} (${k.join(",")}) values (${k.map((_, i) => `$${i + 1}`).join(",")})`, Object.values(d));
+    }
   }
-  return { from };
+  const resposta = await rota(r);
+  for (const t of ["restaurantes", "compras", "eventos_webhook"]) {
+    db[t] = (await pg.query<{ j: Linha }>(`select to_jsonb(x) j from public.${t} x`)).rows.map((x) => x.j);
+  }
+  return resposta;
 }
 
-vi.mock("@/lib/supabaseAdmin", () => ({ getSupabaseAdmin: () => fakeAdmin() }));
-
-const { POST } = await import("./route");
+beforeAll(async () => {
+  pg = await novoBanco([...SQL_EM_PRODUCAO, ...SQL_DA_ETAPA_1]);
+}, 60_000);
 
 const CONTA = "7308c5a5-4cca-46f5-84d4-142e4f9ac378";
 const TOKEN = "token-do-webhook-de-teste";
@@ -128,7 +112,7 @@ describe("webhook do Asaas — assinatura mensal", () => {
     const antes = conta().acesso_ate;
     const r = await POST(req(evento("PAYMENT_CONFIRMED", "e1", "CONFIRMED")));
     expect(await r.json()).toMatchObject({ duplicado: true });
-    expect(conta().acesso_ate).toBe(antes);
+    expect(Date.parse(String(conta().acesso_ate))).toBe(Date.parse(String(antes)));
   });
 
   it("renovar antes de vencer soma ao vencimento (não perde dias)", async () => {
@@ -207,7 +191,7 @@ describe("webhook do Asaas — mensalidade no cartão", () => {
     await POST(req(mensalidade("PAYMENT_CREATED", "m0", "PENDING")));
     expect(db.compras).toHaveLength(1);
     expect(db.compras[0]).toMatchObject({ restaurante_id: CONTA, tipo: "primeira", status: "PENDING", invoice_url: "https://i/m1" });
-    expect(conta().acesso_ate).toBe(antes);
+    expect(Date.parse(String(conta().acesso_ate))).toBe(Date.parse(String(antes)));
     expect(conta().assinatura_status).toBe("teste");
   });
 
@@ -230,7 +214,7 @@ describe("webhook do Asaas — mensalidade no cartão", () => {
     const r = await POST(req({ id: "s1", event: "SUBSCRIPTION_DELETED", subscription: { id: SUB, deleted: true } }));
     expect(r.status).toBe(200);
     expect(conta().assinatura_status).toBe("cancelada");
-    expect(conta().acesso_ate).toBe(antes);
+    expect(Date.parse(String(conta().acesso_ate))).toBe(Date.parse(String(antes)));
   });
 
   it("outros eventos de assinatura são ignorados", async () => {

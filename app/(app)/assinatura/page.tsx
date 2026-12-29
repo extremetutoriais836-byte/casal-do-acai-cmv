@@ -91,6 +91,9 @@ export default function AssinaturaPage() {
   const dias = diasRestantes(restaurante.acesso_ate);
   const valendo = dias !== null && dias >= 0;
   const jaPagou = (compras ?? []).some((c) => ["CONFIRMED", "RECEIVED", "RECEIVED_IN_CASH"].includes(c.status));
+  // Está com dias dados pelo painel e nunca pagou nem testou: a cobrança só
+  // começa quando esses dias acabarem.
+  const comTeste = config.diasTeste > 0 && !jaPagou && !restaurante.teste_ate && compras !== null;
   const cartao = restaurante.cartao_final
     ? `${restaurante.cartao_bandeira ? `${restaurante.cartao_bandeira.toLowerCase()} ` : ""}final ${restaurante.cartao_final}`
     : "cadastrado";
@@ -163,10 +166,13 @@ export default function AssinaturaPage() {
             {status === "cancelada" || status === "ativa" || jaPagou ? "Assinar de novo" : "Ativar a renovação automática"}
           </h2>
           <p className="mb-4 mt-1 text-xs leading-relaxed text-muted">
-            {mensal(config.precoRenovacao)}, cobrado agora no cartão. Se ainda houver dias de acesso, o mês
-            novo é somado a eles — você não perde nenhum dia.
+            {comTeste
+              ? `${mensal(config.precoRenovacao)}, cobrado só depois que os seus dias grátis acabarem.`
+              : valendo
+                ? `${mensal(config.precoRenovacao)}, cobrado só quando o seu acesso atual acabar.`
+                : `${mensal(config.precoRenovacao)}, cobrado agora no cartão.`}
           </p>
-          <AssinarCartao comTeste={false} />
+          <AssinarCartao key={String(comTeste)} comTeste={comTeste} />
         </Card>
       )}
 

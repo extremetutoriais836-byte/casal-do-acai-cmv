@@ -29,8 +29,24 @@ export function regraRenovacao(dias: number, valor: number | null): string {
   return `${depois}. Cancele a qualquer momento, sem multa e sem fidelidade.`;
 }
 
-/** O que o lojista precisa saber antes de digitar o cartão. */
-export function avisoAntesDoCartao(dias: number, valor: number | null, primeiraCobranca: string | null): string[] {
+/**
+ * O que o lojista precisa saber antes de digitar o cartão.
+ * `teste` = os dias são do teste grátis; senão, são os que ele já tem.
+ */
+export function avisoAntesDoCartao(
+  dias: number,
+  valor: number | null,
+  primeiraCobranca: string | null,
+  teste = true
+): string[] {
+  if (dias > 0 && !teste) {
+    return [
+      "Hoje você não paga nada: seu acesso atual continua valendo até o fim.",
+      `Quando ele acabar${primeiraCobranca ? `, em ${primeiraCobranca}` : ""}, cobramos a mensalidade de ${mensal(valor)} neste cartão.`,
+      "Depois disso, a renovação é automática todo mês, no mesmo cartão.",
+      `Cancele a qualquer momento em "Minha assinatura". Cancelando antes dessa data, nada é cobrado.`,
+    ];
+  }
   if (dias > 0) {
     return [
       `Hoje você não paga nada: são ${diasGratis(dias)} com a calculadora completa.`,

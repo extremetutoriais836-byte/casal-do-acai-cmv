@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
-import { getSupabaseServer } from "@/lib/supabaseServer";
-import { isAdminEmail } from "@/lib/admin";
+import { adminDaSessao } from "@/lib/adminSessao";
 import { diagnosticarAsaas } from "@/lib/asaas";
 
 /**
@@ -11,11 +10,7 @@ import { diagnosticarAsaas } from "@/lib/asaas";
  * servidor (prefixo e tamanho) — nunca a chave.
  */
 export async function GET() {
-  const supabase = await getSupabaseServer();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!isAdminEmail(user?.email ?? null)) {
+  if (!(await adminDaSessao())) {
     return NextResponse.json({ erro: "Acesso restrito." }, { status: 403 });
   }
 

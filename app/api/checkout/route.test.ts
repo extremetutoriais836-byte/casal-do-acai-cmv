@@ -40,7 +40,16 @@ function fakeAdmin() {
     };
     return q;
   }
-  return { from };
+  // A função real mora em schema_seguranca.sql; aqui, só o que a rota espera dela.
+  async function rpc(_nome: string, a: { p_conta: string }) {
+    const r = db.restaurantes.find((x) => x.id === a.p_conta)!;
+    if (r.checkout_desde) return { data: "ocupado", error: null };
+    if (Number(r.cartao_tentativas) >= 5) return { data: respostaCheia, error: null };
+    r.cartao_tentativas = Number(r.cartao_tentativas ?? 0) + 1;
+    r.checkout_desde = new Date().toISOString();
+    return { data: "ok", error: null };
+  }
+  return { from, rpc };
 }
 
 vi.mock("@/lib/supabaseAdmin", () => ({ getSupabaseAdmin: () => fakeAdmin() }));
@@ -56,6 +65,8 @@ const NUMERO = "4111 1111 1111 1111";
 const DIA = 86_400_000;
 
 let chamadasAsaas: { url: string; metodo: string; corpo: Linha | null }[];
+let respostaCheia = "tentativas";
+let vivasNoAsaas: Linha[];
 let respostaAssinatura: { status: number; corpo: unknown };
 
 function formulario(extra: Linha = {}) {
@@ -89,6 +100,8 @@ beforeEach(() => {
     compras: [],
   };
   chamadasAsaas = [];
+  vivasNoAsaas = [];
+  respostaCheia = "tentativas";
   respostaAssinatura = {
     status: 200,
     corpo: { id: "sub_1", status: "ACTIVE", creditCard: { creditCardNumber: "1111", creditCardBrand: "VISA" } },
@@ -97,6 +110,9 @@ beforeEach(() => {
     const corpo = init.body ? (JSON.parse(String(init.body)) as Linha) : null;
     chamadasAsaas.push({ url, metodo: String(init.method), corpo });
     if (url.endsWith("/customers")) return new Response(JSON.stringify({ id: "cus_1" }), { status: 200 });
+    if (init.method === "GET" && url.includes("/subscriptions?")) {
+      return new Response(JSON.stringify({ data: vivasNoAsaas }), { status: 200 });
+    }
     if (url.endsWith("/subscriptions")) {
       return new Response(JSON.stringify(respostaAssinatura.corpo), { status: respostaAssinatura.status });
     }
@@ -176,7 +192,7 @@ describe("checkout — teste grátis no cartão", () => {
     Object.assign(conta(), { asaas_assinatura_id: "sub_0", assinatura_status: "ativa", acesso_ate: new Date(Date.now() - DIA).toISOString(), asaas_customer_id: "cus_1" });
     db.compras.push({ restaurante_id: CONTA, status: "CONFIRMED" });
     await POST(req(formulario()));
-    const ordem = chamadasAsaas.map((c) => `${c.metodo} ${c.url.replace(/^.*\/v3/, "")}`);
+    const ordem = chamadasAsaas.filter((c) => c.metodo !== "GET").map((c) => `${c.metodo} ${c.url.replace(/^.*\/v3/, "")}`);
     expect(ordem).toEqual(["DELETE /subscriptions/sub_0", "POST /subscriptions"]);
     expect(conta().asaas_assinatura_id).toBe("sub_1");
   });
@@ -214,5 +230,72 @@ describe("checkout — teste grátis no cartão", () => {
     const r = await POST(req(formulario()));
     expect(((await r.json()) as Linha).liberado).toBe(true);
     expect(chamadasAsaas).toHaveLength(0);
+  });
+
+  const emDias = (iso: unknown) => Math.round((Date.parse(String(iso)) - Date.now()) / DIA);
+
+  it("conta nascida num link de 30 dias: cobrança em 30 dias", async () => {
+    db.links_teste = [{ codigo: "clientes", nome: "x", dias: 30, ativo: true, limite_usos: null, expira_em: null }];
+    conta().link_teste = "clientes";
+    const r = await POST(req({ ...formulario(), oferta: { dias: 30, valor: 19.9 } }));
+    expect(((await r.json()) as Linha).teste).toBe(true);
+    expect(emDias(conta().teste_ate)).toBe(30);
+    expect(emDias(assinaturaEnviada().nextDueDate)).toBeGreaterThanOrEqual(29);
+  });
+
+  it("link desativado ou inventado: valem os dias padrão, e a tela é avisada", async () => {
+    db.links_teste = [{ codigo: "clientes", nome: "x", dias: 30, ativo: false, limite_usos: null, expira_em: null }];
+    conta().link_teste = "clientes";
+    const r = await POST(req({ ...formulario(), oferta: { dias: 30, valor: 19.9 } }));
+    expect(r.status).toBe(409);
+    expect(((await r.json()) as Linha).oferta).toEqual({ dias: 7, valor: 19.9, teste: true });
+    expect(chamadasAsaas).toHaveLength(0);
+    expect(conta().checkout_desde).toBeNull();
+  });
+
+  it("CPF que já testou e tela prometendo R$ 0,00 hoje: não cobra sem novo aceite", async () => {
+    await POST(req(formulario()));
+    db.restaurantes.push({ id: OUTRA, nome: "Outra", acesso: "pendente", acesso_ate: null, cartao_tentativas: 0 });
+    usuario = { id: OUTRA, email: "outra@exemplo-teste.invalid" };
+    chamadasAsaas = [];
+    const r = await POST(req({ ...formulario(), oferta: { dias: 7, valor: 19.9 } }));
+    expect(r.status).toBe(409);
+    expect(((await r.json()) as Linha).oferta).toEqual({ dias: 0, valor: 19.9, teste: false });
+    expect(chamadasAsaas).toHaveLength(0);
+    const r2 = await POST(req({ ...formulario(), oferta: { dias: 0, valor: 19.9 } }));
+    expect(((await r2.json()) as Linha).cobrando).toBe(true);
+  });
+
+  it("quem ganhou dias pelo painel só é cobrado depois deles", async () => {
+    conta().acesso_ate = new Date(Date.now() + 20 * DIA).toISOString();
+    await POST(req(formulario()));
+    expect(emDias(conta().teste_ate)).toBe(20);
+  });
+
+  it("dois envios ao mesmo tempo: só um vira assinatura", async () => {
+    const rs = await Promise.all([POST(req(formulario())), POST(req(formulario()))]);
+    expect(rs.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(chamadasAsaas.filter((c) => c.metodo === "POST" && c.url.endsWith("/subscriptions"))).toHaveLength(1);
+  });
+
+  it("assinatura órfã no Asaas (envio que caiu no meio) é encerrada antes da nova", async () => {
+    conta().asaas_customer_id = "cus_1";
+    vivasNoAsaas = [{ id: "sub_orfa", externalReference: CONTA }, { id: "sub_gestao", externalReference: null }];
+    await POST(req(formulario()));
+    const apagadas = chamadasAsaas.filter((c) => c.metodo === "DELETE").map((c) => c.url.split("/").pop());
+    expect(apagadas).toEqual(["sub_orfa"]);
+  });
+
+  it("cartão recusado solta a trava, para ele tentar outro cartão", async () => {
+    respostaAssinatura = { status: 400, corpo: { errors: [{ description: "Cartão recusado" }] } };
+    await POST(req(formulario()));
+    expect(conta().checkout_desde).toBeNull();
+  });
+
+  it("o Asaas não responde: conta segue travada e a tela manda esperar", async () => {
+    vi.stubGlobal("fetch", async () => { throw new DOMException("x", "TimeoutError"); });
+    const r = await POST(req(formulario()));
+    expect(r.status).toBe(504);
+    expect(conta().checkout_desde).toBeTruthy();
   });
 });

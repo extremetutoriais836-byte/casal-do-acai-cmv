@@ -4,11 +4,11 @@ import {
   diasTesteDe,
   podeUsarTeste,
   prazosDoTeste,
-  proximaTentativa,
+  diasAteCobranca,
+  somarDias,
   diasRestantes,
   estenderUmMes,
   precoDe,
-  reduzirUmMes,
   somarMeses,
   temAcesso,
   tipoDaProximaCompra,
@@ -58,18 +58,6 @@ describe("estenderUmMes", () => {
   });
   it("renovar DEPOIS de vencido conta de hoje", () => {
     expect(estenderUmMes("2026-02-01T00:00:00Z", AGORA).toISOString()).toBe("2026-04-10T15:00:00.000Z");
-  });
-});
-
-describe("reduzirUmMes (estorno)", () => {
-  it("tira o mês que o pagamento deu", () => {
-    expect(reduzirUmMes("2026-05-10T15:00:00Z", AGORA).toISOString()).toBe("2026-04-10T15:00:00.000Z");
-  });
-  it("se cair no passado, acaba agora", () => {
-    expect(reduzirUmMes("2026-03-25T15:00:00Z", AGORA).toISOString()).toBe(AGORA.toISOString());
-  });
-  it("sem validade, acaba agora", () => {
-    expect(reduzirUmMes(null, AGORA).toISOString()).toBe(AGORA.toISOString());
   });
 });
 
@@ -131,15 +119,22 @@ describe("teste grátis com cartão", () => {
     expect(bonusLiberado({ acesso: "liberado", bloqueado: true }, ativa, true, AGORA)).toBe(false);
   });
 
-  it("freio de tentativas: 5 por hora", () => {
-    let t = proximaTentativa(0, null, AGORA);
-    expect(t).toMatchObject({ permitido: true, tentativas: 1 });
-    for (let i = 2; i <= 5; i++) {
-      t = proximaTentativa(t.tentativas, t.desde.toISOString(), AGORA);
-      expect(t).toMatchObject({ permitido: true, tentativas: i });
-    }
-    expect(proximaTentativa(5, AGORA.toISOString(), AGORA).permitido).toBe(false);
-    const depois = new Date(AGORA.getTime() + 61 * 60 * 1000);
-    expect(proximaTentativa(5, AGORA.toISOString(), depois)).toMatchObject({ permitido: true, tentativas: 1 });
+  it("aceita até 90 dias; acima disso cai no padrão", () => {
+    expect(diasTesteDe(30)).toBe(30);
+    expect(diasTesteDe(90)).toBe(90);
+    expect(diasTesteDe(91)).toBe(7);
+  });
+
+  it("dias extras somam ao que falta; quem já venceu conta de agora", () => {
+    expect(somarDias("2026-03-15T15:00:00Z", 30, AGORA).toISOString()).toBe("2026-04-14T15:00:00.000Z");
+    expect(somarDias("2026-01-01T00:00:00Z", 7, AGORA).toISOString()).toBe("2026-03-17T15:00:00.000Z");
+    expect(somarDias(null, 7, AGORA).toISOString()).toBe("2026-03-17T15:00:00.000Z");
+  });
+
+  it("quem tem dias dados pelo painel só é cobrado depois deles", () => {
+    expect(diasAteCobranca(7, "2026-04-09T15:00:00Z", AGORA)).toBe(30);
+    expect(diasAteCobranca(7, "2026-03-12T15:00:00Z", AGORA)).toBe(7);
+    expect(diasAteCobranca(7, null, AGORA)).toBe(7);
+    expect(diasAteCobranca(7, "2026-01-01T00:00:00Z", AGORA)).toBe(7);
   });
 });

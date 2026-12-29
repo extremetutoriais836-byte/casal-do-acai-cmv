@@ -75,8 +75,6 @@ export function tokenConfere(recebido: string | null | undefined, esperado: stri
 
 /** Status de cobrança que significam "o dinheiro entrou". */
 export const STATUS_PAGOS = new Set(["CONFIRMED", "RECEIVED", "RECEIVED_IN_CASH"]);
-/** Status que desfazem o pagamento. */
-export const STATUS_DESFEITOS = new Set(["REFUNDED"]);
 
 export type AcaoEvento = "liberar" | "revogar" | "registrar";
 
@@ -163,25 +161,8 @@ export function interpretarEventoAssinatura(corpo: unknown): EventoAssinatura | 
   };
 }
 
-/**
- * Cada pagamento estende a assinatura UMA vez. Por isso:
- *   - cartão manda PAYMENT_CONFIRMED e, dias depois, PAYMENT_RECEIVED para a
- *     MESMA cobrança. Se ela já estava paga, o segundo aviso só registra —
- *     senão um pagamento valeria dois meses.
- *   - evento atrasado não desfaz um estorno: cobrança já estornada que
- *     recebe um "confirmado" velho só registra.
- *   - estorno de cobrança que nunca foi paga não tira mês nenhum.
- */
-export function decidirAcao(statusAtualDaCompra: string | null, ev: EventoAsaas): AcaoEvento {
-  const atual = statusAtualDaCompra ?? "";
-  if (ev.acao === "liberar" && (STATUS_PAGOS.has(atual) || STATUS_DESFEITOS.has(atual))) {
-    return "registrar";
-  }
-  if (ev.acao === "revogar" && atual && !STATUS_PAGOS.has(atual)) {
-    return "registrar";
-  }
-  return ev.acao;
-}
+/* Quantas vezes cada pagamento estende o acesso é decidido no banco, num
+ * passo só: registrar_pagamento(), em schema_cobranca_atomica.sql. */
 
 /* ------------------------------------------------------------------ *
  *  Cobrança
@@ -225,9 +206,12 @@ export interface ConfigAsaas {
   fetch?: typeof fetch;
 }
 
+/** O Asaas pede pelo menos 60 s de espera na criação com cartão. */
+const ESPERA_MS = 70_000;
+
 async function chamar<T>(
   cfg: ConfigAsaas,
-  metodo: "GET" | "POST" | "DELETE",
+  metodo: "GET" | "POST" | "PUT" | "DELETE",
   caminho: string,
   corpo?: unknown
 ): Promise<T> {
@@ -244,6 +228,7 @@ async function chamar<T>(
       "User-Agent": "locus-calculadora-cmv",
     },
     body: corpo === undefined ? undefined : JSON.stringify(corpo),
+    signal: AbortSignal.timeout(ESPERA_MS),
   });
   const dados = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
   if (!resp.ok) {
@@ -424,6 +409,137 @@ export async function cancelarAssinaturaAsaas(cfg: ConfigAsaas, assinaturaId: st
     if (e instanceof ErroAsaas && e.status === 404) return;
     throw e;
   }
+}
+
+/** Assinaturas vivas desta conta no Asaas, inclusive uma que o app não chegou a gravar. */
+export async function assinaturasVivas(cfg: ConfigAsaas, clienteId: string, referencia: string): Promise<string[]> {
+  const r = await chamar<{ data?: { id: string; externalReference?: string | null; deleted?: boolean }[] }>(
+    cfg,
+    "GET",
+    `/subscriptions?customer=${encodeURIComponent(clienteId)}&status=ACTIVE&limit=100`
+  );
+  return (r.data ?? []).filter((s) => !s.deleted && s.externalReference === referencia).map((s) => s.id);
+}
+
+/** AAAA-MM-DD + n dias, sem passar por fuso. */
+export function somarDiasData(data: string, dias: number): string {
+  const [a, m, d] = data.slice(0, 10).split("-").map(Number);
+  return new Date(Date.UTC(a, m - 1, d + dias)).toISOString().slice(0, 10);
+}
+
+interface CobrancaAsaas {
+  id: string;
+  status: string;
+  billingType: string;
+  value: number;
+  dueDate: string;
+}
+
+/** As datas de uma assinatura: a próxima a gerar e as já geradas em aberto. */
+export interface DatasAssinatura {
+  proxima: string;
+  abertas: { id: string; dueDate: string }[];
+}
+
+async function lerAssinatura(cfg: ConfigAsaas, assinaturaId: string) {
+  const base = `/subscriptions/${encodeURIComponent(assinaturaId)}`;
+  const sub = await chamar<{ status?: string; deleted?: boolean; nextDueDate?: string }>(cfg, "GET", base);
+  if (sub.deleted || sub.status !== "ACTIVE" || !sub.nextDueDate) {
+    throw new Error("A assinatura não está ativa no Asaas.");
+  }
+  const { data } = await chamar<{ data?: CobrancaAsaas[] }>(cfg, "GET", `${base}/payments?limit=100`);
+  return {
+    proxima: sub.nextDueDate.slice(0, 10),
+    abertas: (data ?? []).filter((c) => c.status === "PENDING" || c.status === "OVERDUE"),
+  };
+}
+
+/** Lê as datas de hoje no Asaas, para guardar ANTES de mudar qualquer coisa. */
+export async function datasDaAssinatura(cfg: ConfigAsaas, assinaturaId: string): Promise<DatasAssinatura> {
+  const { proxima, abertas } = await lerAssinatura(cfg, assinaturaId);
+  return { proxima, abertas: abertas.map(({ id, dueDate }) => ({ id, dueDate })) };
+}
+
+/**
+ * Empurra a cobrança de uma assinatura para `antes` + `dias` e devolve a data
+ * (AAAA-MM-DD) da próxima. O alvo é sempre contado das datas guardadas, então
+ * repetir a chamada (queda no meio, clique duplo) não empurra de novo.
+ *
+ * O Asaas gera a mensalidade com até 40 dias de antecedência, e mudar o
+ * `nextDueDate` da assinatura NÃO mexe na que já foi gerada. Então são duas
+ * mudanças: a cobrança pendente e a data da próxima a gerar. No fim, confere
+ * lendo de novo. Se qualquer passo falhar, as duas datas voltam.
+ *
+ * Mudar data de assinatura no cartão usa a tokenização do Asaas; se a conta
+ * não puder, ele recusa — e nada muda.
+ */
+export async function adiarAssinatura(
+  cfg: ConfigAsaas,
+  assinaturaId: string,
+  dias: number,
+  antes: DatasAssinatura,
+  agora: Date = new Date()
+): Promise<string> {
+  const base = `/subscriptions/${encodeURIComponent(assinaturaId)}`;
+  const alvos = new Map(antes.abertas.map((c) => [c.id, somarDiasData(c.dueDate, dias)]));
+  const originais = new Map(antes.abertas.map((c) => [c.id, c.dueDate]));
+  const alvoProxima = somarDiasData(antes.proxima, dias);
+
+  const hoje = await lerAssinatura(cfg, assinaturaId);
+  for (const c of hoje.abertas) {
+    if (c.dueDate === alvos.get(c.id)) continue; // já foi, numa tentativa anterior
+    if (c.dueDate !== originais.get(c.id)) {
+      throw new Error("As datas mudaram no Asaas desde o começo desta concessão. Confira por lá.");
+    }
+    if (c.status === "OVERDUE") throw new Error("Há uma mensalidade vencida em aberto: resolva-a no Asaas primeiro.");
+    if (c.dueDate <= vencimento(agora, 0)) {
+      throw new Error("A cobrança é para hoje e pode já estar no cartão. Tente amanhã.");
+    }
+  }
+  if (hoje.proxima !== antes.proxima && hoje.proxima !== alvoProxima) {
+    throw new Error("As datas mudaram no Asaas desde o começo desta concessão. Confira por lá.");
+  }
+
+  const mudarData = (c: CobrancaAsaas, dueDate: string) =>
+    chamar(cfg, "PUT", `/payments/${encodeURIComponent(c.id)}`, {
+      billingType: c.billingType,
+      value: c.value,
+      dueDate,
+    });
+  const mudadas: CobrancaAsaas[] = [];
+  let mudouProxima = false;
+  try {
+    for (const c of hoje.abertas) {
+      const alvo = alvos.get(c.id)!;
+      if (c.dueDate === alvo) continue;
+      mudadas.push(c);
+      await mudarData(c, alvo);
+    }
+    if (hoje.proxima !== alvoProxima) {
+      mudouProxima = true;
+      await chamar(cfg, "PUT", base, { nextDueDate: alvoProxima });
+    }
+    // O Asaas pode responder "ok" e manter a data: só vale o que ele devolve.
+    const depois = await lerAssinatura(cfg, assinaturaId);
+    const presa = depois.abertas.find((c) => alvos.has(c.id) && c.dueDate !== alvos.get(c.id));
+    if (presa || depois.proxima !== alvoProxima) {
+      throw new Error(`O Asaas manteve a cobrança em ${presa?.dueDate ?? depois.proxima}.`);
+    }
+  } catch (e) {
+    if (mudouProxima) {
+      await chamar(cfg, "PUT", base, { nextDueDate: antes.proxima }).catch(() =>
+        console.error(`[asaas] não consegui devolver a próxima cobrança de ${assinaturaId} para ${antes.proxima}`)
+      );
+    }
+    for (const c of mudadas) {
+      await mudarData(c, originais.get(c.id)!).catch(() =>
+        console.error(`[asaas] não consegui devolver a data da cobrança ${c.id} para ${originais.get(c.id)}`)
+      );
+    }
+    throw e;
+  }
+
+  return [...alvos.values()].sort()[0] ?? alvoProxima;
 }
 
 /** Mensagem para o lojista quando o Asaas recusa. */

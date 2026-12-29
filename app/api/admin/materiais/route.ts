@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
-import { getSupabaseServer } from "@/lib/supabaseServer";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
-import { isAdminEmail } from "@/lib/admin";
+import { adminDaSessao } from "@/lib/adminSessao";
 import { BUCKET_MATERIAIS, materialPorSlug } from "@/lib/materiais";
 
 /**
@@ -13,11 +12,7 @@ import { BUCKET_MATERIAIS, materialPorSlug } from "@/lib/materiais";
  * `upsert` deixa substituir um PDF já publicado.
  */
 export async function POST(request: Request) {
-  const supabase = await getSupabaseServer();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!isAdminEmail(user?.email)) {
+  if (!(await adminDaSessao())) {
     return NextResponse.json({ erro: "Acesso restrito." }, { status: 403 });
   }
 

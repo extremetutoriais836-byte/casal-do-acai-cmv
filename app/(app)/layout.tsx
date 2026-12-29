@@ -9,6 +9,7 @@ import { Logo } from "@/components/Logo";
 import { NavegacaoEtapas } from "@/components/NavegacaoEtapas";
 import { LiberarAcesso } from "@/components/LiberarAcesso";
 import { AvisoVencimento } from "@/components/AvisoVencimento";
+import { PedidoOpiniao } from "@/components/PedidoOpiniao";
 import { temAcesso } from "@/lib/acesso";
 
 function Shell({ children }: { children: React.ReactNode }) {
@@ -90,6 +91,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           ) : (
             <>
               <AvisoVencimento />
+              <PedidoOpiniao />
               {children}
               <NavegacaoEtapas />
             </>

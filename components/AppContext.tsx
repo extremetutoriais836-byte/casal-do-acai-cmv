@@ -111,10 +111,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       setUser(u);
-      const [r, cfg] = await Promise.all([
+      const [r, lida] = await Promise.all([
         ensureRestauranteDoUsuario(u),
         getConfigApp(supabase),
       ]);
+      if (!ativo) return;
+      const cfg = { ...lida };
+      // Veio por um link /convite e ainda não começou o teste: os dias são os
+      // do link, se ele ainda valer. O servidor confere de novo no checkout.
+      if (cfg.cobrancaAtiva && r.acesso === "pendente" && r.link_teste && !r.teste_ate) {
+        try {
+          const o = await (await fetch(`/api/oferta?convite=${encodeURIComponent(r.link_teste)}`)).json();
+          if (Number.isInteger(o?.dias)) cfg.diasTeste = o.dias;
+        } catch {
+          // Sem resposta, valem os dias padrão; o checkout corrige se for o caso.
+        }
+      }
       if (!ativo) return;
       setRestaurante(r);
       setConfig(cfg);
