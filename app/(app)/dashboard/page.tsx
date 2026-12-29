@@ -8,7 +8,9 @@ import { ChevronDown, Pencil, TriangleAlert } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useApp } from "@/components/AppContext";
 import { traduzErroBanco } from "@/lib/erros";
-import { brl, num, parseDecimalBR, pct } from "@/lib/format";
+import { brl, num, pct } from "@/lib/format";
+import { lerNumeroBR, numeroParaCampo, type LeituraNumero } from "@/lib/numero";
+import { AvisoNumero } from "@/components/AvisoNumero";
 import {
   calcularCopo,
   resumoMeta,
@@ -112,6 +114,9 @@ export default function DashboardPage() {
     [resultados, principal]
   );
 
+  // Copo com item que sumiu do estoque não tem preço confiável: fica fora da lista.
+  const completos = useMemo(() => resultados.filter((r) => !r.incompleto), [resultados]);
+
   const meta = useMemo(
     () => resumoMeta(resultados, restaurante?.meta_mensal ?? null),
     [resultados, restaurante?.meta_mensal]
@@ -213,7 +218,9 @@ export default function DashboardPage() {
         </Card>
 
         {/* ============ 2. Cartão principal ============ */}
-        {principal && (
+        {principal?.incompleto && <AvisoIncompleto nome={principal.nome} />}
+
+        {principal && !principal.incompleto && (
           <div data-tour="preco-ifood" className="overflow-hidden rounded-2xl bg-brand-deep text-white">
             <div className="p-5">
               <p className="text-xs uppercase tracking-wide text-white/70">
@@ -282,14 +289,20 @@ export default function DashboardPage() {
                         </span>
                       )}
                     </span>
-                    <span className="shrink-0 text-right">
-                      <span className="block text-sm font-bold text-brand-deep">
-                        {brl(r.precoSugerido)}
+                    {r.incompleto ? (
+                      <span className="shrink-0 rounded-full bg-warn-soft px-2 py-0.5 text-[11px] font-bold text-warn">
+                        conta incompleta
                       </span>
-                      <span className="block text-[11px] text-profit">
-                        sobra {brl(r.sobra)}
+                    ) : (
+                      <span className="shrink-0 text-right">
+                        <span className="block text-sm font-bold text-brand-deep">
+                          {brl(r.precoSugerido)}
+                        </span>
+                        <span className="block text-[11px] text-profit">
+                          sobra {brl(r.sobra)}
+                        </span>
                       </span>
-                    </span>
+                    )}
                   </button>
                   <button
                     onClick={() =>
@@ -353,7 +366,7 @@ export default function DashboardPage() {
         </Card>
 
         {/* ============ 5. Simulador de desconto ============ */}
-        {principal && (
+        {principal && !principal.incompleto && (
           <Card>
             <h2 className="text-sm font-bold text-ink">E se eu der desconto no {app}?</h2>
             <SimuladorDesconto
@@ -366,7 +379,7 @@ export default function DashboardPage() {
 
         {/* ============ 6. Levar os preços ============ */}
         <LevarOsPrecos
-          resultados={resultados}
+          resultados={completos}
           nomeLoja={restaurante.nome_loja || restaurante.nome}
           metaLucro={restaurante.meta_lucro}
           taxa={principal?.taxa ?? 0}
@@ -568,6 +581,15 @@ function CampoMeta({
     inicial === null || inicial === undefined ? "" : String(inicial).replace(".", ",")
   );
   const [salvando, setSalvando] = useState(false);
+  const [falha, setFalha] = useState<Extract<LeituraNumero, { ok: false }> | null>(null);
+
+  async function gravar(n: number) {
+    setFalha(null);
+    if (inicial !== null && Math.abs(n - inicial) < 0.005) return;
+    setSalvando(true);
+    await onSalvar(n);
+    setSalvando(false);
+  }
 
   async function salvar() {
     const texto = valor.trim();
@@ -579,30 +601,39 @@ function CampoMeta({
       }
       return;
     }
-    const n = parseDecimalBR(texto);
-    if (Number.isNaN(n) || n < 0) {
-      setValor(inicial === null ? "" : String(inicial).replace(".", ","));
+    const r = lerNumeroBR(texto);
+    if (!r.ok) {
+      setFalha(r);
       return;
     }
-    if (inicial !== null && Math.abs(n - inicial) < 0.005) return;
-    setSalvando(true);
-    await onSalvar(n);
-    setSalvando(false);
+    await gravar(r.valor);
   }
 
   return (
+    <span className="inline-block">
     <Input
       inputMode="decimal"
       className="w-24 font-semibold"
       value={valor}
       disabled={salvando}
       placeholder={placeholder}
-      onChange={(e) => setValor(e.target.value)}
+      onChange={(e) => {
+        setValor(e.target.value);
+        setFalha(null);
+      }}
       onBlur={() => void salvar()}
       onKeyDown={(e) => {
         if (e.key === "Enter") (e.target as HTMLInputElement).blur();
       }}
     />
+    <AvisoNumero
+      falha={falha}
+      onEscolher={(v) => {
+        setValor(numeroParaCampo(v));
+        void gravar(v);
+      }}
+    />
+    </span>
   );
 }
 
@@ -618,6 +649,7 @@ function MetaDoCopo({
   onCancelar: () => void;
 }) {
   const [valor, setValor] = useState(() => String(r.metaLucro).replace(".", ","));
+  const [falha, setFalha] = useState<Extract<LeituraNumero, { ok: false }> | null>(null);
 
   return (
     <div className="mt-3 rounded-xl border border-brand/30 bg-surface p-3">
@@ -632,13 +664,20 @@ function MetaDoCopo({
           inputMode="decimal"
           className="w-24"
           value={valor}
-          onChange={(e) => setValor(e.target.value)}
+          onChange={(e) => {
+            setValor(e.target.value);
+            setFalha(null);
+          }}
           aria-label={`Meta de lucro do ${r.nome}`}
         />
         <button
           onClick={() => {
-            const n = parseDecimalBR(valor);
-            if (!Number.isNaN(n) && n >= 0) void onSalvar(n);
+            const l = lerNumeroBR(valor);
+            if (!l.ok) {
+              setFalha(l);
+              return;
+            }
+            void onSalvar(l.valor);
           }}
           className="rounded-lg bg-brand px-3 py-2 text-sm font-semibold text-white hover:bg-brand-vivid"
         >
@@ -658,6 +697,39 @@ function MetaDoCopo({
         >
           cancelar
         </button>
+      </div>
+      <div>
+        <AvisoNumero
+          falha={falha}
+          onEscolher={(v) => {
+            setValor(numeroParaCampo(v));
+            setFalha(null);
+            void onSalvar(v);
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
+/** Cartão no lugar do preço quando um item do copo não existe mais no estoque. */
+function AvisoIncompleto({ nome }: { nome: string }) {
+  return (
+    <div className="flex items-start gap-3 rounded-2xl border border-warn/30 bg-warn-soft p-5">
+      <TriangleAlert size={20} className="mt-0.5 shrink-0 text-warn" />
+      <div>
+        <p className="text-xs uppercase tracking-wide text-muted">{nome}</p>
+        <p className="mt-1 text-lg font-extrabold text-ink">Conta incompleta</p>
+        <p className="mt-1 text-sm text-ink">
+          Um ingrediente deste copo saiu da sua lista. Sem ele, o preço sairia errado, então
+          a gente não sugere nenhum. Abra o copo e troque ou tire esse item.
+        </p>
+        <Link
+          href="/fichas"
+          className="mt-3 inline-block text-sm font-semibold text-brand underline"
+        >
+          Abrir Meus copos
+        </Link>
       </div>
     </div>
   );

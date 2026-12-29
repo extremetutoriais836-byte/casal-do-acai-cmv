@@ -364,6 +364,27 @@ describe("casos de borda", () => {
     expect(r.custoBase).toBe(0);
   });
 
+  it("ingrediente que não existe deixa a conta incompleta (sem preço confiável)", () => {
+    const completo = calcularCopo(copo300(), INSUMOS, LOJA);
+    expect(completo.incompleto).toBe(false);
+    const r = calcularCopo(
+      copo300({ itens: [...copo300().itens, { insumoId: "fantasma", quantidade: 30, tipo: "adicional_gratis" }] }),
+      INSUMOS,
+      LOJA
+    );
+    expect(r.incompleto).toBe(true);
+  });
+
+  it("copo incompleto fica fora da meta do mês", () => {
+    const bom = calcularCopo(copo300(), INSUMOS, LOJA);
+    const ruim = calcularCopo(
+      copo300({ itens: [{ insumoId: "fantasma", quantidade: 10, tipo: "base" }] }),
+      INSUMOS,
+      LOJA
+    );
+    expect(resumoMeta([bom, ruim], 3000).sobraMedia).toBe(resumoMeta([bom], 3000).sobraMedia);
+  });
+
   it("preço de venda atual gera a diferença do sugerido", () => {
     const r = calcularCopo(copo300({ precoVenda: 18 }), INSUMOS, LOJA);
     expect(r.precoVenda).toBe(18);

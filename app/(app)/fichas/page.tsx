@@ -6,7 +6,11 @@ import { ArrowRight, Check, ClipboardList, Pencil, Plus, Trash2, X } from "lucid
 import { supabase } from "@/lib/supabase";
 import { useApp } from "@/components/AppContext";
 import { traduzErroBanco } from "@/lib/erros";
-import { brl, parseDecimalBR, unidadeDigitacao } from "@/lib/format";
+import { brl, unidadeDigitacao } from "@/lib/format";
+import { lerNumeroBR, numeroParaCampo, type LeituraNumero } from "@/lib/numero";
+import { AvisoNumero } from "@/components/AvisoNumero";
+
+type FalhaNumero = Extract<LeituraNumero, { ok: false }>;
 import { calcularCopo, type LinhaItem, type ResultadoCopo } from "@/lib/calculo";
 import {
   carregarCardapio,
@@ -465,6 +469,12 @@ export default function FichasPage() {
                       <ClipboardList size={14} /> Ver a conta
                     </Link>
                   </div>
+                  {resultado.incompleto && (
+                    <p className="mt-2 rounded-lg bg-white/15 px-3 py-2 text-xs font-semibold text-white">
+                      Conta incompleta: um item deste copo saiu da sua lista de ingredientes.
+                      Tire ou troque esse item para o custo ficar certo.
+                    </p>
+                  )}
                   <p className="mt-2 text-xs text-white/70">
                     Ingredientes {brl(resultado.custoIngredientes)}
                     {resultado.folga > 0 && <> + folga {brl(resultado.folga)}</>}. Ainda
@@ -589,17 +599,27 @@ function LinhaEditavel({
     String(Number(linha.quantidade.toFixed(3))).replace(".", ",")
   );
   const [salvando, setSalvando] = useState(false);
+  const [falha, setFalha] = useState<FalhaNumero | null>(null);
 
-  async function salvar() {
-    const q = parseDecimalBR(valor);
-    if (Number.isNaN(q) || q <= 0) {
-      setValor(String(Number(linha.quantidade.toFixed(3))).replace(".", ","));
+  async function gravar(q: number) {
+    if (q <= 0) {
+      setFalha({ ok: false, motivo: "texto", mensagem: "A quantidade precisa ser maior que zero." });
       return;
     }
+    setFalha(null);
     if (Math.abs(q - linha.quantidade) < 1e-9) return;
     setSalvando(true);
     await onQuantidade(itemId, insumo, q);
     setSalvando(false);
+  }
+
+  async function salvar() {
+    const r = lerNumeroBR(valor);
+    if (!r.ok) {
+      setFalha(r);
+      return;
+    }
+    await gravar(r.valor);
   }
 
   const apagado = mostrarContado && !linha.contado;
@@ -627,12 +647,16 @@ function LinhaEditavel({
           className="w-24 text-right"
           value={valor}
           disabled={salvando}
-          onChange={(e) => setValor(e.target.value)}
+          onChange={(e) => {
+            setValor(e.target.value);
+            setFalha(null);
+          }}
           onBlur={() => void salvar()}
           onKeyDown={(e) => {
             if (e.key === "Enter") (e.target as HTMLInputElement).blur();
           }}
           aria-label={`Quantidade de ${linha.nome}`}
+          aria-invalid={falha ? true : undefined}
         />
         <span className="text-xs text-muted">{unidadeDigitacao(insumo.unidade_medida)}</span>
         <span className="min-w-0 flex-1 truncate text-xs text-muted">
@@ -646,6 +670,13 @@ function LinhaEditavel({
           <Trash2 size={15} />
         </button>
       </div>
+      <AvisoNumero
+        falha={falha}
+        onEscolher={(v) => {
+          setValor(numeroParaCampo(v));
+          void gravar(v);
+        }}
+      />
     </li>
   );
 }
@@ -669,6 +700,7 @@ function SeletorInsumo({
   const [insumoId, setInsumoId] = useState("");
   const [quantidade, setQuantidade] = useState("");
   const [salvando, setSalvando] = useState(false);
+  const [falha, setFalha] = useState<FalhaNumero | null>(null);
 
   const usados = new Set(jaUsados);
   const disponiveis = insumos.filter((i) => !usados.has(i.id));
@@ -687,9 +719,22 @@ function SeletorInsumo({
     );
   }
 
-  async function adicionar() {
-    const q = parseDecimalBR(quantidade);
-    if (!insumoId || Number.isNaN(q) || q <= 0) return;
+  async function adicionar(escolhido?: number) {
+    if (!insumoId) return;
+    let q = escolhido;
+    if (q === undefined) {
+      const r = lerNumeroBR(quantidade);
+      if (!r.ok) {
+        setFalha(r);
+        return;
+      }
+      q = r.valor;
+    }
+    if (q <= 0) {
+      setFalha({ ok: false, motivo: "texto", mensagem: "A quantidade precisa ser maior que zero." });
+      return;
+    }
+    setFalha(null);
     setSalvando(true);
     const ok = await onAdicionar(insumoId, q);
     setSalvando(false);
@@ -722,8 +767,18 @@ function SeletorInsumo({
             inputMode="decimal"
             className="w-28"
             value={quantidade}
-            onChange={(e) => setQuantidade(e.target.value)}
+            onChange={(e) => {
+              setQuantidade(e.target.value);
+              setFalha(null);
+            }}
             placeholder="Ex: 160"
+          />
+          <AvisoNumero
+            falha={falha}
+            onEscolher={(v) => {
+              setQuantidade(numeroParaCampo(v));
+              void adicionar(v);
+            }}
           />
         </label>
         <div className="flex items-end gap-2">
@@ -766,14 +821,20 @@ function FormNovoCopo({
       setErro("Dê um nome ao copo.");
       return;
     }
-    const tamanho = ml.trim() ? Math.trunc(parseDecimalBR(ml)) : null;
-    const p = preco.trim() ? parseDecimalBR(preco) : null;
+    // Campos opcionais: vazio = não informado; preenchido errado = avisa.
+    const lm = ml.trim() ? lerNumeroBR(ml) : null;
+    const lp = preco.trim() ? lerNumeroBR(preco) : null;
+    if (lm && !lm.ok) {
+      setErro(lm.motivo === "ambiguo" ? `Tamanho: ${lm.mensagem} Escreva sem ponto, como 400.` : `Tamanho: ${lm.mensagem}`);
+      return;
+    }
+    if (lp && !lp.ok) {
+      setErro(lp.motivo === "ambiguo" ? `Preço: ${lp.mensagem} Escreva com vírgula, como 18,00.` : `Preço: ${lp.mensagem}`);
+      return;
+    }
+    setErro(null);
     setSalvando(true);
-    await onCriar(
-      nome.trim(),
-      tamanho !== null && !Number.isNaN(tamanho) ? tamanho : null,
-      p !== null && !Number.isNaN(p) ? p : null
-    );
+    await onCriar(nome.trim(), lm ? Math.trunc(lm.valor) || null : null, lp ? lp.valor || null : null);
     setSalvando(false);
   }
 

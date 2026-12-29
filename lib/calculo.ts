@@ -213,6 +213,12 @@ export interface ResultadoCopo {
   /** Quantos adicionais grátis entraram de fato na conta. */
   adicionaisContados: number;
   adicionaisGratisMax: number;
+  /**
+   * Algum item aponta para um ingrediente que não existe mais. Esse item
+   * entraria como custo ZERO e o preço sairia baixo demais, então o
+   * produto não tem preço sugerido: as telas mostram "conta incompleta".
+   */
+  incompleto: boolean;
 }
 
 /* ------------------------------------------------------------------ *
@@ -345,6 +351,7 @@ export function calcularCopo(
     adicionais,
     adicionaisContados,
     adicionaisGratisMax: max,
+    incompleto: [...itensBase, ...adicionais].some((l) => l.orfao),
   };
 }
 
@@ -375,7 +382,11 @@ export function resumoMeta(
   resultados: ResultadoCopo[],
   metaMensal: number | null
 ): ResumoMeta {
-  const sobras = resultados.map((r) => r.sobra).filter((s) => Number.isFinite(s));
+  // Produto com conta incompleta não tem preço confiável: fica de fora.
+  const sobras = resultados
+    .filter((r) => !r.incompleto)
+    .map((r) => r.sobra)
+    .filter((s) => Number.isFinite(s));
   const sobraMedia =
     sobras.length > 0 ? sobras.reduce((a, b) => a + b, 0) / sobras.length : 0;
 

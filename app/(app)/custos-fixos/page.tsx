@@ -6,7 +6,11 @@ import { ArrowRight, Bike, ChevronDown, Plus, Smartphone, Trash2 } from "lucide-
 import { supabase } from "@/lib/supabase";
 import { useApp } from "@/components/AppContext";
 import { traduzErroBanco } from "@/lib/erros";
-import { brl, parseDecimalBR } from "@/lib/format";
+import { brl } from "@/lib/format";
+import { lerNumeroBR, numeroParaCampo, type LeituraNumero } from "@/lib/numero";
+import { AvisoNumero } from "@/components/AvisoNumero";
+
+type FalhaNumero = Extract<LeituraNumero, { ok: false }>;
 import { taxaEntrega, type ModeloEntrega } from "@/lib/calculo";
 import { paraLojaCalc } from "@/lib/restaurante";
 import {
@@ -324,6 +328,7 @@ function SeletorEntrega({
     taxaGravada !== null ? String(taxaGravada).replace(".", ",") : ""
   );
   const [aviso, setAviso] = useState<string | null>(null);
+  const [falhaTaxa, setFalhaTaxa] = useState<FalhaNumero | null>(null);
 
   async function aplicar(id: PlataformaId, m: ModeloEntrega) {
     setApp(id);
@@ -334,11 +339,20 @@ function SeletorEntrega({
     await onSalvar({ plataforma: id, modelo_entrega: m, taxa_entrega: ref });
   }
 
-  async function salvarTaxa() {
+  async function salvarTaxa(escolhida?: number) {
     if (!app) return;
-    const t = parseDecimalBR(taxa);
-    if (taxa.trim() === "") return;
-    if (Number.isNaN(t) || t < 0 || t > 60) {
+    if (escolhida === undefined && taxa.trim() === "") return;
+    let t = escolhida;
+    if (t === undefined) {
+      const r = lerNumeroBR(taxa);
+      if (!r.ok) {
+        setFalhaTaxa(r);
+        return;
+      }
+      t = r.valor;
+    }
+    setFalhaTaxa(null);
+    if (t > 60) {
       setAviso("Digite uma taxa entre 0 e 60 %.");
       return;
     }
@@ -439,6 +453,13 @@ function SeletorEntrega({
             )}
             {plano?.aviso && <p className="mt-1 text-[11px] text-muted">{plano.aviso}</p>}
             {aviso && <p className="mt-1 text-xs font-medium text-loss">{aviso}</p>}
+            <AvisoNumero
+              falha={falhaTaxa}
+              onEscolher={(v) => {
+                setTaxa(numeroParaCampo(v));
+                void salvarTaxa(v);
+              }}
+            />
           </div>
         </>
       )}
@@ -513,6 +534,7 @@ function CampoNumero({
   const [valor, setValor] = useState(() =>
     inicial === null || inicial === undefined ? "" : String(inicial).replace(".", ",")
   );
+  const [falha, setFalha] = useState<FalhaNumero | null>(null);
 
   async function salvar() {
     const texto = valor.trim();
@@ -521,18 +543,24 @@ function CampoNumero({
       if (inicial !== null) await onSalvar(0);
       return;
     }
-    const n = parseDecimalBR(texto);
-    if (Number.isNaN(n) || n < 0) {
-      setValor(inicial === null ? "" : String(inicial).replace(".", ","));
+    const r = lerNumeroBR(texto);
+    if (!r.ok) {
+      setFalha(r);
       return;
     }
+    await gravar(r.valor);
+  }
+
+  async function gravar(n: number) {
+    setFalha(null);
     const final = inteiro ? Math.trunc(n) : n;
     if (inicial !== null && Math.abs(final - inicial) < 0.005) return;
     await onSalvar(final);
   }
 
   return (
-    <div className="mt-3 flex items-center gap-2">
+    <div className="mt-3">
+    <div className="flex items-center gap-2">
       {prefixo && <span className="text-sm font-semibold text-muted">{prefixo}</span>}
       <Input
         inputMode={inteiro ? "numeric" : "decimal"}
@@ -541,7 +569,10 @@ function CampoNumero({
         disabled={ocupado}
         placeholder={placeholder}
         aria-label={rotuloAria}
-        onChange={(e) => setValor(e.target.value)}
+        onChange={(e) => {
+          setValor(e.target.value);
+          setFalha(null);
+        }}
         onBlur={() => void salvar()}
         onKeyDown={(e) => {
           if (e.key === "Enter") (e.target as HTMLInputElement).blur();
@@ -549,6 +580,14 @@ function CampoNumero({
       />
       {sufixo && <span className="text-sm text-muted">{sufixo}</span>}
       {ocupado && <span className="text-xs text-muted">salvando…</span>}
+    </div>
+    <AvisoNumero
+      falha={falha}
+      onEscolher={(v) => {
+        setValor(numeroParaCampo(v));
+        void gravar(v);
+      }}
+    />
     </div>
   );
 }
@@ -576,9 +615,14 @@ function ListaDetalhada({
   async function adicionar(e: React.FormEvent) {
     e.preventDefault();
     onErro(null);
-    const v = parseDecimalBR(valor);
     if (!descricao.trim()) return onErro("Descreva o gasto (ex: aluguel).");
-    if (Number.isNaN(v) || v < 0) return onErro("Valor inválido.");
+    const r = lerNumeroBR(valor);
+    if (!r.ok) {
+      return onErro(
+        r.motivo === "ambiguo" ? `Valor: ${r.mensagem} Escreva com vírgula, como 1.500,00 ou 1,50.` : `Valor: ${r.mensagem}`
+      );
+    }
+    const v = r.valor;
 
     setSalvando(true);
     const { error } = await supabase.from("custos_fixos").insert({
