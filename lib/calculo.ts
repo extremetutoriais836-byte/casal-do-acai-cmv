@@ -14,7 +14,8 @@
  *   custoTotal      = custoCopo + fixoPorCopo
  *   entrega         = custo de entrega por pedido / itens por pedido (só 99Food com entrega da 99)
  *   precoIdealBruto = (custoTotal + entrega + meta) / fator
- *   precoSugerido   = arredondar90(precoIdealBruto)
+ *   precoTabela     = arredondar90(precoIdealBruto / (1 − desconto habitual)): o que se digita no app
+ *   precoSugerido   = precoTabela com o desconto: o que o cliente paga (sem desconto, os dois são iguais)
  *   sobra(p)        = p × fator − custoTotal − entrega
  *   cmvPct(p)       = custoCopo / p × 100
  *   piso            = (custoTotal + entrega) / fator
@@ -40,6 +41,8 @@ export const TAXA_PROPRIA = 15.5;
 export const TAXA_PLATAFORMA_PADRAO = 30.0;
 export const FOLGA_PADRAO_PCT = 10;
 export const META_LUCRO_PADRAO = 4.0;
+/** Teto do desconto, no simulador e no desconto habitual, em %. */
+export const DESCONTO_MAXIMO = 50;
 
 export type ModeloEntrega = "propria" | "plataforma";
 export type RegraCmv = 1 | 2;
@@ -146,6 +149,8 @@ export interface LojaCalc {
   taxaApp?: number | null;
   /** Entrega cobrada da loja, já dividida pelos itens do pedido, em R$. */
   entregaPorItem?: number;
+  /** Desconto que a loja costuma dar neste lugar, em %. */
+  descontoPct?: number;
   metaLucro: number;
   /** Ausente = 1. */
   regraCmv?: RegraCmv;
@@ -232,6 +237,14 @@ export interface ResultadoCopo {
   metaPropria: boolean;
 
   precoIdealBruto: number;
+  /** Desconto habitual do lugar, em % (0 = sem promoção). */
+  descontoPct: number;
+  /** O preço para digitar no cardápio. */
+  precoTabela: number;
+  /**
+   * O que o cliente paga: a tabela já com o desconto. Sobra, CMV e divisão do
+   * preço são sobre ele. Sem desconto, é o próprio preço da tabela.
+   */
   precoSugerido: number;
   /** Quanto sobra no bolso no preço sugerido. */
   sobra: number;
@@ -240,9 +253,9 @@ export interface ResultadoCopo {
   /** Abaixo disso, cada venda dá prejuízo. */
   piso: number;
 
-  /** Preço cobrado hoje, se houver. */
+  /** Preço de tabela de hoje, se houver. */
   precoVenda: number | null;
-  /** precoVenda − precoSugerido (negativo = está vendendo barato). */
+  /** precoVenda − precoTabela (negativo = está vendendo barato). */
   diferencaDoSugerido: number | null;
   sobraAtual: number | null;
 
@@ -439,7 +452,10 @@ export function calcularCopo(
 
   const entrega = Math.max(0, loja.entregaPorItem ?? 0);
   const precoIdealBruto = fator > 0 ? (custoTotal + entrega + metaLucro) / fator : NaN;
-  const precoSugerido = arredondar90(precoIdealBruto);
+  const descontoPct = Math.min(DESCONTO_MAXIMO, Math.max(0, loja.descontoPct ?? 0));
+  const pago = 1 - descontoPct / 100;
+  const precoTabela = arredondar90(precoIdealBruto / pago);
+  const precoSugerido = descontoPct > 0 ? emCentavos(precoTabela * pago) : precoTabela;
   const piso = fator > 0 ? (custoTotal + entrega) / fator : NaN;
 
   const sobra = precoSugerido * fator - custoTotal - entrega;
@@ -476,14 +492,16 @@ export function calcularCopo(
     metaLucro,
     metaPropria,
     precoIdealBruto,
+    descontoPct,
+    precoTabela,
     precoSugerido,
     sobra,
     margemPct,
     cmvPct,
     piso,
     precoVenda,
-    diferencaDoSugerido: precoVenda === null ? null : precoVenda - precoSugerido,
-    sobraAtual: precoVenda === null ? null : precoVenda * fator - custoTotal - entrega,
+    diferencaDoSugerido: precoVenda === null ? null : precoVenda - precoTabela,
+    sobraAtual: precoVenda === null ? null : precoVenda * pago * fator - custoTotal - entrega,
     itensBase,
     adicionais,
     regraCmv,
@@ -507,7 +525,7 @@ export type SituacaoPreco = "sem_preco" | "prejuizo" | "abaixo" | "cobre";
  */
 export function situacaoDoPreco(r: ResultadoCopo): SituacaoPreco {
   if (r.precoVenda === null || r.sobraAtual === null || r.incompleto) return "sem_preco";
-  if (r.precoVenda >= r.precoIdealBruto - 0.005) return "cobre";
+  if (r.precoVenda * (1 - r.descontoPct / 100) >= r.precoIdealBruto - 0.005) return "cobre";
   return r.sobraAtual < -0.005 ? "prejuizo" : "abaixo";
 }
 
@@ -645,8 +663,8 @@ export interface ResultadoDesconto {
  * verdade: é o que o cliente paga e o que o iFood repassa.
  */
 export function simularDesconto(r: ResultadoCopo, descontoPct: number): ResultadoDesconto {
-  const d = Math.min(50, Math.max(0, descontoPct));
-  const preco = emCentavos(r.precoSugerido * (1 - d / 100));
+  const d = Math.min(DESCONTO_MAXIMO, Math.max(0, descontoPct));
+  const preco = emCentavos(r.precoTabela * (1 - d / 100));
   const sobra = sobraNoPreco(r, preco);
   const situacao: Situacao = sobra > 0.01 ? "ganha" : sobra >= -0.01 ? "empata" : "perde";
   return { descontoPct: d, preco, sobra, situacao };

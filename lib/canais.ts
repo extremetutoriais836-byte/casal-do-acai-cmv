@@ -25,6 +25,8 @@ export interface Canal {
   taxa: number | null;
   custoPorPedido: number;
   itensPorPedido: number;
+  /** Desconto que a loja costuma dar aqui, em % (só a parte que ela paga). */
+  descontoPct: number;
 }
 
 /** Linha de `canais_venda`. */
@@ -35,6 +37,7 @@ export interface LinhaCanal {
   taxa_pct: number | string | null;
   custo_por_pedido: number | string;
   itens_por_pedido: number | string;
+  desconto_pct: number | string;
 }
 
 /** O que a conta já tinha antes de existir preço por canal. */
@@ -76,7 +79,7 @@ export function faltaEntrega(c: Canal): boolean {
 
 /** O canal como ele começa quando ninguém mexeu nele. */
 function canalInicial(id: CanalId, ativo: boolean, modelo: ModeloEntrega, taxas: TaxasPlataformas): Canal {
-  if (id === "balcao") return { id, ativo, modelo: "propria", taxa: 0, custoPorPedido: 0, itensPorPedido: 1 };
+  if (id === "balcao") return { id, ativo, modelo: "propria", taxa: 0, custoPorPedido: 0, itensPorPedido: 1, descontoPct: 0 };
   return {
     id,
     ativo,
@@ -84,6 +87,7 @@ function canalInicial(id: CanalId, ativo: boolean, modelo: ModeloEntrega, taxas:
     taxa: taxas[id][modelo],
     custoPorPedido: cobraEntrega({ id, modelo }) ? ENTREGA_99_PADRAO : 0,
     itensPorPedido: 1,
+    descontoPct: 0,
   };
 }
 
@@ -110,6 +114,7 @@ export function canaisDaLoja(r: LojaAntiga, taxas: TaxasPlataformas): Canal[] {
         taxa: l.taxa_pct === null ? null : Number(l.taxa_pct),
         custoPorPedido: Number(l.custo_por_pedido),
         itensPorPedido: Number(l.itens_por_pedido),
+        descontoPct: Number(l.desconto_pct ?? 0),
       };
     }
     if (linhas.length > 0) return canalInicial(id, false, r.modelo_entrega, taxas);
@@ -173,6 +178,7 @@ export function paraLinha(c: Canal): LinhaCanal {
     taxa_pct: c.taxa,
     custo_por_pedido: c.custoPorPedido,
     itens_por_pedido: c.itensPorPedido,
+    desconto_pct: c.descontoPct,
   };
 }
 
@@ -180,7 +186,7 @@ export function paraLinha(c: Canal): LinhaCanal {
 export async function carregarCanais(client: SupabaseClient, restauranteId: string): Promise<LinhaCanal[] | null> {
   const { data, error } = await client
     .from("canais_venda")
-    .select("canal, ativo, modelo, taxa_pct, custo_por_pedido, itens_por_pedido")
+    .select("canal, ativo, modelo, taxa_pct, custo_por_pedido, itens_por_pedido, desconto_pct")
     .eq("restaurante_id", restauranteId);
   if (error) {
     console.error("[canais] não carregou:", error);

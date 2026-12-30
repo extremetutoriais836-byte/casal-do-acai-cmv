@@ -146,5 +146,6 @@ body {
   .so-impressao th:first-child { text-align: left; }
   .so-impressao tbody th { font-weight: 500; }
   .so-impressao td { font-weight: 700; white-space: nowrap; }
+  .so-impressao td small { display: block; font-size: 9pt; font-weight: 400; }
   .so-impressao tr { break-inside: avoid; }
 }

@@ -12,6 +12,7 @@ import { contaDaVenda, contaDoCusto, textoAdicionais, type LinhaItem, type Parte
 import { noCanal, tituloCanal, type Canal, type CanalId } from "@/lib/canais";
 import type { CardapioVisual as Dados, ItemCardapio } from "@/lib/cardapioVisual";
 import { brl, num, pct } from "@/lib/format";
+import { textoNumero } from "@/lib/numero";
 import type { PrecosDoCanal } from "@/lib/precos";
 import { TEXTO_PENDENCIA } from "@/lib/progresso";
 
@@ -424,6 +425,11 @@ function Venda({ i, filtro }: { i: ItemCardapio; filtro: CanalId | null }) {
       )}
       <p className="text-sm text-ink">
         <strong className="text-lg tabular-nums text-brand-deep">{brl(r.precoSugerido)}</strong> {noCanal(id)}
+        {r.descontoPct > 0 && (
+          <span className="block text-xs text-muted">
+            É o que o cliente paga: {brl(r.precoTabela)} na tabela, com {textoNumero(r.descontoPct)} % de desconto.
+          </span>
+        )}
       </p>
       <div className="mt-2 flex h-4 w-full overflow-hidden rounded-full bg-line" aria-hidden="true">
         {partes.map((p) => (

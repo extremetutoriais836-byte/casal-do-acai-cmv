@@ -1,5 +1,6 @@
 import { noCanal, tituloCanal, type CanalId } from "./canais";
 import { brl, num } from "./format";
+import { textoNumero } from "./numero";
 import type { ResultadoCopo } from "./calculo";
 
 /**
@@ -39,11 +40,16 @@ export interface PrecosDoCanal {
   resultados: ResultadoCopo[];
 }
 
+/** "com 20 % de desconto, R$ 20,72; ", ou nada. */
+function comDesconto(r: ResultadoCopo): string {
+  return r.descontoPct > 0 ? `com ${textoNumero(r.descontoPct)} % de desconto, ${brl(r.precoSugerido)}; ` : "";
+}
+
 export function textoDaLista(canais: PrecosDoCanal[], nomeLoja: string): string {
   // A sobra REAL de cada copo: o preço sobe até terminar em ,90, então sobra
   // um pouco mais do que o lucro pedido.
   const linhas = (c: PrecosDoCanal) =>
-    c.resultados.map((r) => `${r.nome}: ${brl(r.precoSugerido)} (sobram ${brl(r.sobra)})`);
+    c.resultados.map((r) => `${r.nome}: ${brl(r.precoTabela)} (${comDesconto(r)}sobram ${brl(r.sobra)})`);
   if (canais.length !== 1) {
     return [
       `Preços — ${nomeLoja}`,
@@ -64,7 +70,7 @@ export function textoDaLista(canais: PrecosDoCanal[], nomeLoja: string): string 
 /** "Copiar lista": uma coluna por lugar, para colar em planilha ou nas notas. */
 export function textoEmColunas(canais: PrecosDoCanal[]): string {
   const linhas = (canais[0]?.resultados ?? []).map((r, k) =>
-    [r.nome, ...canais.map((c) => brl(c.resultados[k].precoSugerido))].join("\t")
+    [r.nome, ...canais.map((c) => brl(c.resultados[k].precoTabela))].join("\t")
   );
   return [["Item", ...canais.map((c) => tituloCanal(c.id))].join("\t"), ...linhas].join("\n");
 }
@@ -76,11 +82,12 @@ export function linkWhatsApp(texto: string): string {
 
 /**
  * Uma linha por copo, com a conta do lugar principal. Vendendo em mais de um
- * (ou pagando entrega por pedido), cada lugar ganha as suas colunas no fim.
+ * (ou com entrega ou promoção), cada lugar ganha as suas colunas no fim.
  */
 export function csvDosPrecos(canais: PrecosDoCanal[]): string {
   const resultados = canais[0]?.resultados ?? [];
-  const varios = canais.length > 1 || resultados.some((r) => r.entrega > 0) ? canais : [];
+  const varios = canais.length > 1 || resultados.some((r) => r.entrega > 0 || r.descontoPct > 0) ? canais : [];
+  const promocao = canais.some((c) => c.resultados.some((r) => r.descontoPct > 0));
   const cabecalho = [
     "copo",
     "custo_ingredientes",
@@ -94,7 +101,7 @@ export function csvDosPrecos(canais: PrecosDoCanal[]): string {
     "sobra",
     "cmv_pct",
     "piso",
-    ...varios.flatMap(({ id }) => [`taxa_${id}`, `entrega_${id}`, `preco_${id}`, `sobra_${id}`]),
+    ...varios.flatMap(({ id }) => [`taxa_${id}`, `entrega_${id}`, `preco_${id}`, `sobra_${id}`, ...(promocao ? [`desconto_${id}`, `preco_com_desconto_${id}`] : [])]),
   ].join(";");
 
   const linhas = resultados.map((r, k) =>
@@ -107,15 +114,16 @@ export function csvDosPrecos(canais: PrecosDoCanal[]): string {
       csvNum(r.custoTotal),
       csvNum(r.taxa, 1),
       csvNum(r.metaLucro),
-      csvNum(r.precoSugerido),
+      csvNum(r.precoTabela),
       csvNum(r.sobra),
       csvNum(r.cmvPct, 1),
       csvNum(r.piso),
       ...varios.flatMap(({ resultados: x }) => [
         csvNum(x[k].taxa, 1),
         csvNum(x[k].entrega),
-        csvNum(x[k].precoSugerido),
+        csvNum(x[k].precoTabela),
         csvNum(x[k].sobra),
+        ...(promocao ? [csvNum(x[k].descontoPct, 1), csvNum(x[k].precoSugerido)] : []),
       ]),
     ].join(";")
   );

@@ -13,6 +13,7 @@ import { AvisoNumero } from "@/components/AvisoNumero";
 import {
   calcularCopo,
   contaDaVenda,
+  DESCONTO_MAXIMO,
   resumoMeta,
   simularDesconto,
   type ResultadoCopo,
@@ -80,7 +81,8 @@ function Dashboard() {
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
   const [abrirConta, setAbrirConta] = useState(false);
-  const [desconto, setDesconto] = useState(DESCONTO_PADRAO);
+  // null = ninguém mexeu: começa no desconto habitual do lugar.
+  const [desconto, setDesconto] = useState<number | null>(null);
   const [editandoMeta, setEditandoMeta] = useState<string | null>(null);
 
   const carregar = useCallback(async () => {
@@ -337,8 +339,14 @@ function Dashboard() {
                 {principal.nome}
               </p>
               <p className="mt-1 text-3xl font-extrabold leading-tight sm:text-4xl">
-                Coloque a {brl(principal.precoSugerido)} {onde}.
+                Coloque a {brl(principal.precoTabela)} {onde}.
               </p>
+              {principal.descontoPct > 0 && (
+                <p className="mt-3 text-sm leading-relaxed text-white/85">
+                  Com os seus {num(principal.descontoPct, principal.descontoPct % 1 === 0 ? 0 : 1)} % de desconto, o cliente paga{" "}
+                  <strong className="text-white">{brl(principal.precoSugerido)}</strong>.
+                </p>
+              )}
               <p className="mt-3 text-sm leading-relaxed text-white/85">
                 Depois {principal.taxa > 0 && <>da taxa {canal.id === "balcao" ? "da maquininha" : "do app"}, </>}
                 {principal.entrega > 0 && <>da entrega, </>}do custo do copo
@@ -457,7 +465,7 @@ function Dashboard() {
             <h2 className="text-sm font-bold text-ink">E se eu der desconto {onde}?</h2>
             <SimuladorDesconto
               r={principal}
-              desconto={desconto}
+              desconto={desconto ?? (principal.descontoPct || DESCONTO_PADRAO)}
               onDesconto={setDesconto}
             />
           </Card>
@@ -504,6 +512,12 @@ function ContaAberta({ r }: { r: ResultadoCopo }) {
   return (
     <div className="border-t border-white/15 bg-black/15 px-5 py-4 text-sm">
       <dl className="space-y-1.5">
+        {r.descontoPct > 0 && (
+          <>
+            <Linha rotulo="Preço da tabela" valor={brl(r.precoTabela)} />
+            <Linha rotulo="O cliente paga, com o desconto" valor={brl(r.precoSugerido)} forte />
+          </>
+        )}
         <Linha rotulo="Custo do copo" valor={brl(r.custoCopo)} />
         <Linha
           rotulo="Sua parte dos gastos fixos"
@@ -571,8 +585,8 @@ function SimuladorDesconto({
         <input
           type="range"
           min={0}
-          max={50}
-          step={5}
+          max={DESCONTO_MAXIMO}
+          step={r.descontoPct % 5 === 0 ? 5 : 1}
           value={desconto}
           onChange={(e) => onDesconto(Number(e.target.value))}
           aria-label="Desconto, em porcentagem"
