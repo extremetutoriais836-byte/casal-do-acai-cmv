@@ -256,9 +256,11 @@ interface FotoItem {
   quantidade: number;
 }
 interface Foto {
+  /** Troca da conta do CMV (1 ou 2): não mexe em ingrediente. */
+  regra?: number;
   insumo?: InsumoRow;
   troca?: { de: string; para: string };
-  itens: FotoItem[] | null;
+  itens?: FotoItem[] | null;
 }
 export interface LinhaHistorico {
   id: string;
@@ -270,7 +272,8 @@ export interface LinhaHistorico {
 
 export type Desfazer =
   | { funcao: "corrigir_insumo"; args: { p_insumo_id: string; p_dados: Record<string, unknown>; p_itens: FotoItem[] } }
-  | { funcao: "trocar_insumo"; args: { p_de: string; p_para: string; p_itens: FotoItem[]; p_motivo: "desfazer" } };
+  | { funcao: "trocar_insumo"; args: { p_de: string; p_para: string; p_itens: FotoItem[]; p_motivo: "desfazer" } }
+  | { funcao: "trocar_regra_cmv"; args: { p_regra: number } };
 
 function insumosDa(h: LinhaHistorico): string[] {
   if (h.antes.troca) return [h.antes.troca.de, h.antes.troca.para];
@@ -287,8 +290,14 @@ const igual = (a: unknown, b: unknown) => Math.abs(Number(a) - Number(b)) < 1e-9
 export function comoDesfazer(
   h: LinhaHistorico,
   todas: LinhaHistorico[],
-  atual: { insumos: InsumoRow[]; fichas: FichaRow[] }
+  atual: { insumos: InsumoRow[]; fichas: FichaRow[]; regra?: number }
 ): Desfazer | null {
+  if (h.motivo === "regra_cmv") {
+    const maisNova = !todas.some((o) => o.antes.regra !== undefined && o.criado_em > h.criado_em);
+    return maisNova && atual.regra === h.depois.regra && h.antes.regra
+      ? { funcao: "trocar_regra_cmv", args: { p_regra: h.antes.regra } }
+      : null;
+  }
   if (!["edicao", "revisao", "confirmou", "troca"].includes(h.motivo)) return null;
   const meus = insumosDa(h);
   if (meus.length === 0 || todas.some((o) => o.criado_em > h.criado_em && insumosDa(o).some((i) => meus.includes(i)))) return null;
@@ -328,6 +337,7 @@ export function comoDesfazer(
 
 /** "Banana: R$ 832,50 o quilo → R$ 11,10 o quilo", "Banana → Banana prata, em 3 copos". */
 export function textoHistorico(h: LinhaHistorico, nomes: Map<string, string>): string {
+  if (h.depois.regra) return h.depois.regra === 2 ? "Nova conta do CMV ligada, na loja toda" : "Voltou para a conta do CMV de antes";
   if (h.antes.troca) {
     const n = h.antes.itens?.length ?? 0;
     const t = `${nomes.get(h.antes.troca.de) ?? "Ingrediente"} → ${nomes.get(h.antes.troca.para) ?? "outro"}, em ${n} ${n === 1 ? "copo" : "copos"}`;

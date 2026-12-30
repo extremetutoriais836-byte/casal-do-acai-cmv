@@ -462,6 +462,17 @@ function Dashboard() {
             />
           </Card>
         )}
+
+        {/* ============ 6. A conta nova, para quem ainda não usa ============ */}
+        {restaurante.regra_cmv !== 2 && contadores.paraRevisar === 0 && comPreco.length > 0 && (
+          <Link href="/nova-conta" className="block rounded-2xl border border-line bg-card p-5 hover:bg-line/20">
+            <span className="block text-sm font-bold text-ink">Tem uma conta nova para o seu custo</span>
+            <span className="mt-1 block text-sm text-muted">
+              Ela olha o que o cliente costuma pegar, e não só os adicionais mais caros.{" "}
+              <span className="font-semibold text-brand underline">Comparar copo por copo</span>
+            </span>
+          </Link>
+        )}
       </div>
     </>
   );

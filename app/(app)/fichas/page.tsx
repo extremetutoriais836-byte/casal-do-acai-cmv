@@ -36,6 +36,7 @@ import {
   Dica,
   Interruptor,
 } from "@/components/ui";
+import { comMudanca, PreferenciasAdicionais, type MudancaAdicionais } from "@/components/PreferenciasAdicionais";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { ContadorItens } from "@/components/ContadorItens";
 import { CopiarItem, type ItemCopiado } from "@/components/CopiarItem";
@@ -80,6 +81,7 @@ function Fichas() {
   const [erro, setErro] = useState<string | null>(null);
   const [excluir, setExcluir] = useState<FichaRow | null>(null);
   const [criandoCopo, setCriandoCopo] = useState(false);
+  const [salvandoPreferencia, setSalvandoPreferencia] = useState(false);
   const [salvandoFolga, setSalvandoFolga] = useState(false);
   // Só para quem disse quantos itens tem no cardápio.
   const [planejados, setPlanejados] = useState<ItemPlanejado[]>([]);
@@ -198,6 +200,17 @@ function Fichas() {
         .update({ adicionais_gratis_max: n })
         .eq("id", ficha.id)
     );
+  }
+
+  async function mudarPreferencia(ficha: FichaRow, m: MudancaAdicionais) {
+    setSalvandoPreferencia(true);
+    setDados((d) => d && comMudanca(d, ficha.id, m));
+    await comErro("salvar o que o cliente costuma pegar", () =>
+      m.item
+        ? supabase.from("ingredientes_ficha").update({ quase_sempre: m.item.quase_sempre }).eq("id", m.item.id)
+        : supabase.from("fichas_tecnicas").update(m.ficha ?? {}).eq("id", ficha.id)
+    );
+    setSalvandoPreferencia(false);
   }
 
   async function mudarFolga(ligada: boolean) {
@@ -554,6 +567,17 @@ function Fichas() {
                       pelaMedia={resultado.regraCmv === 2}
                       vazio=""
                     />
+                  )}
+
+                  {resultado.regraCmv === 2 && (
+                    <div className="mb-4 mt-2">
+                      <PreferenciasAdicionais
+                        ficha={selecionada}
+                        insumoPorId={dados.insumoPorId}
+                        ocupado={salvandoPreferencia}
+                        onMudar={(m) => void mudarPreferencia(selecionada, m)}
+                      />
+                    </div>
                   )}
 
                   <SeletorInsumo

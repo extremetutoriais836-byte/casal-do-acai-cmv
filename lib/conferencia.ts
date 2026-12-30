@@ -60,7 +60,7 @@ export function faltaParaConcluir(c: Conferencia): string | null {
 }
 
 /** Telas que só abrem com a etapa 1 concluída. */
-export const ROTAS_DEPOIS_DOS_INGREDIENTES = ["/fichas", "/ficha-tecnica", "/custos-fixos", "/dashboard"];
+export const ROTAS_DEPOIS_DOS_INGREDIENTES = ["/fichas", "/ficha-tecnica", "/custos-fixos", "/dashboard", "/nova-conta"];
 
 /** Sem a data de corte (migração pendente), ninguém é trancado. */
 export function etapasFechadas(

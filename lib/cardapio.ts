@@ -44,7 +44,7 @@ export interface ItemRow {
   insumo_id: string;
   quantidade_utilizada: number;
   tipo: TipoItem;
-  /** "Quase todo mundo pega". Coluna da Etapa 3B; ausente = não marcado. */
+  /** "Quase todo mundo pega" (regra 2). */
   quase_sempre?: boolean;
 }
 
@@ -54,7 +54,7 @@ export interface FichaRow {
   preco_venda: number;
   tamanho_ml: number | null;
   adicionais_gratis_max: number;
-  /** Colunas da Etapa 3B; ausentes = o máximo, sem repetir. */
+  /** Regra 2: quantos o cliente costuma pegar (null = o máximo) e se pode repetir. */
   adicionais_media_qtd?: number | null;
   adicional_repete?: boolean;
   meta_lucro: number | null;
@@ -142,7 +142,8 @@ const COLUNAS_INSUMO =
   "id, nome, unidade_medida, custo_por_unidade, preco_pago, quantidade_embalagem, como_compra, " +
   "categoria, compra_quantidade, compra_unidade, rendimento_origem, conferido_em, oculto, alertas_confirmados";
 const COLUNAS_FICHA =
-  "id, nome_prato, preco_venda, tamanho_ml, adicionais_gratis_max, meta_lucro, ordem, origem_template, alertas_confirmados";
+  "id, nome_prato, preco_venda, tamanho_ml, adicionais_gratis_max, meta_lucro, ordem, origem_template, alertas_confirmados, " +
+  "adicionais_media_qtd, adicional_repete";
 
 export interface DadosCardapio {
   insumos: InsumoRow[];
@@ -186,7 +187,7 @@ export async function carregarCardapio(
   if (base.length > 0) {
     const { data: itens, error } = await supabase
       .from("ingredientes_ficha")
-      .select("id, ficha_tecnica_id, insumo_id, quantidade_utilizada, tipo")
+      .select("id, ficha_tecnica_id, insumo_id, quantidade_utilizada, tipo, quase_sempre")
       .in(
         "ficha_tecnica_id",
         base.map((f) => f.id)
