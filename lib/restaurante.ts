@@ -174,6 +174,7 @@ export function paraLojaCalc(r: Restaurante, gastoFixoMes: number, canal: Canal)
     taxaPlataforma: r.taxa_plataforma,
     taxaApp: canal.taxa,
     entregaPorItem: entregaPorItem(canal),
+    descontoPct: canal.descontoPct,
     metaLucro: r.meta_lucro,
     regraCmv: r.regra_cmv === 2 ? 2 : 1,
     folgaPct: r.folga_pct,

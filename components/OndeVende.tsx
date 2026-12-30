@@ -18,6 +18,7 @@ import {
   TAXA_MAXIMA,
   type Canal,
 } from "@/lib/canais";
+import { DESCONTO_MAXIMO } from "@/lib/calculo";
 import { traduzErroBanco } from "@/lib/erros";
 import { brl } from "@/lib/format";
 import { plataformaPorId, textoTaxa } from "@/lib/plataformas";
@@ -120,10 +121,36 @@ export function OndeVende({ onErro }: { onErro: (m: string | null) => void }) {
               ) : (
                 <AppLigado c={c} ocupado={salvando !== null} onSalvar={salvar} />
               ))}
+            {c.ativo && c.taxa !== null && <Desconto c={c} ocupado={salvando !== null} onSalvar={salvar} />}
           </li>
         ))}
       </ul>
     </Card>
+  );
+}
+
+function Desconto({ c, ocupado, onSalvar }: { c: Canal; ocupado: boolean; onSalvar: (c: Canal) => Promise<boolean> }) {
+  return (
+    <div className="mt-2 rounded-xl bg-surface p-3 ring-1 ring-line">
+      <p className="mb-1 text-xs font-semibold text-ink">Costuma dar desconto {noCanal(c.id)}? (se quiser)</p>
+      <CampoNumero
+        key={`desconto-${c.id}-${c.descontoPct}`}
+        inicial={c.descontoPct || null}
+        sufixo="% de desconto"
+        placeholder="Ex: 20"
+        largura="w-24"
+        rotuloAria={`Desconto habitual ${noCanal(c.id)}, em porcentagem`}
+        ocupado={ocupado}
+        validar={(n) => (n > DESCONTO_MAXIMO ? `Digite um desconto de até ${DESCONTO_MAXIMO} %.` : null)}
+        onSalvar={(n) => onSalvar({ ...c, descontoPct: n })}
+      />
+      <p className="mt-1 text-[11px] text-muted">
+        {c.descontoPct > 0
+          ? "O preço da tabela sobe para ainda sobrar o que você quer depois do desconto."
+          : "Deixe em branco se não dá desconto sempre."}
+        {c.id !== "balcao" && " Conte só a parte que sai do seu bolso."}
+      </p>
+    </div>
   );
 }
 

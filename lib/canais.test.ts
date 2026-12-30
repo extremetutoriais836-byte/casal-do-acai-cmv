@@ -19,7 +19,7 @@ const NOVA: LojaAntiga = { plataforma: null, modelo_entrega: "plataforma", taxa_
 const nova = () => canaisDaLoja(NOVA, TAXAS);
 const pegar = (l: Canal[], id: Canal["id"]) => l.find((c) => c.id === id)!;
 const linha = (canal: Canal["id"], x: Partial<LinhaCanal> = {}): LinhaCanal => ({
-  canal, ativo: true, modelo: canal === "balcao" ? null : "plataforma", taxa_pct: 0, custo_por_pedido: 0, itens_por_pedido: 1, ...x,
+  canal, ativo: true, modelo: canal === "balcao" ? null : "plataforma", taxa_pct: 0, custo_por_pedido: 0, itens_por_pedido: 1, desconto_pct: 0, ...x,
 });
 
 describe("preço por canal: os números do plano", () => {

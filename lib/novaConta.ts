@@ -63,7 +63,7 @@ export function compararContas(p: {
         nova,
         mudaPreco: antes.precos.some((a, k) => {
           const b = nova.precos[k]?.r;
-          return Boolean(a.r && b && Math.abs(a.r.precoSugerido - b.precoSugerido) > 0.005);
+          return Boolean(a.r && b && Math.abs(a.r.precoTabela - b.precoTabela) > 0.005);
         }),
       };
     })

@@ -197,6 +197,8 @@ Os `.sql` na raiz são migrações idempotentes:
     colunas). `restaurantes.regra_cmv` (todas em 1), `fichas_tecnicas.adicionais_media_qtd` e `adicional_repete`,
     `ingredientes_ficha.quase_sempre` e RPC `trocar_regra_cmv`. Mudar o padrão das contas novas para 2 é outro
     comando, com aprovação própria.
+36. `schema_desconto_canal.sql` — **só aditiva**, rodar ANTES de publicar o app (a leitura dos canais pede a
+    coluna). `canais_venda.desconto_pct`, 0 em todos: com 0 o preço é o mesmo de antes.
 
 > **Dois formatos em `templates_ficha`.** Os 5 modelos da v1 têm `insumos` como
 > **array**; os 4 da v2, como **objeto** com `catalogo` e `itens`. Os antigos ficam
@@ -291,6 +293,10 @@ public/locus-logo-escuro.svg · locus-logo-claro.svg · locus-simbolo.svg   a ma
   (Keeta) nunca mostra preço. O app principal é espelhado em `restaurantes.plataforma`,
   `modelo_entrega` e `taxa_entrega`: é o caminho de volta. 99Food com entrega da 99 soma
   `custo_por_pedido / itens_por_pedido` antes de dividir pela taxa.
+- **Preço de tabela com promoção** (`canais_venda.desconto_pct`, 0 a 50): `precoTabela` é o que se DIGITA
+  no cardápio; `precoSugerido` é o que o cliente PAGA, já com o desconto. Sem desconto os dois são iguais.
+  Tela, lista, papel e planilha mostram `precoTabela`; sobra, CMV e divisão do preço são sobre
+  `precoSugerido`. `preco_venda` ("Quanto você cobra hoje?") é preço de tabela.
 - **Duas regras de CMV** (`LojaCalc.regraCmv`, em `calcularCopo`). Regra 1, a de sempre: os N adicionais
   mais caros e folga sobre tudo. Contas antigas dependem dela, centavo por centavo: **não mexer**. Regra 2:
   adicional "quase sempre" inteiro + média dos demais nas vagas que sobram; folga só em comida medida em g

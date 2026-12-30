@@ -6,7 +6,7 @@ import { Card, Input } from "@/components/ui";
 import { noCanal, type CanalId } from "@/lib/canais";
 import { situacaoDoPreco, type ResultadoCopo } from "@/lib/calculo";
 import { brl } from "@/lib/format";
-import { lerNumeroBR, numeroParaCampo, type LeituraNumero } from "@/lib/numero";
+import { lerNumeroBR, numeroParaCampo, textoNumero, type LeituraNumero } from "@/lib/numero";
 
 /** "Quanto você cobra hoje?" e o que sobra nesse preço. */
 export function PrecoDeHoje({
@@ -48,7 +48,7 @@ export function PrecoDeHoje({
       <label className="flex flex-wrap items-center justify-between gap-3">
         <span>
           <span className="block text-sm font-semibold text-ink">Quanto você cobra hoje?</span>
-          <span className="block text-xs text-muted">O preço deste copo {noCanal(canal)}. Se ainda não vende, deixe em branco.</span>
+          <span className="block text-xs text-muted">O preço deste copo {noCanal(canal)}{r.descontoPct > 0 && ", sem o desconto"}. Se ainda não vende, deixe em branco.</span>
         </span>
         <span className="flex items-center gap-1">
           <span className="text-sm font-semibold text-muted">R$</span>
@@ -95,23 +95,24 @@ export function TextoPrecoAtual({
 }) {
   const s = situacaoDoPreco(r);
   if (s === "sem_preco" || r.precoVenda === null || r.sobraAtual === null) return null;
+  const promocao = r.descontoPct > 0 ? ` com ${textoNumero(r.descontoPct)} % de desconto` : "";
   const cor = s === "cobre" ? "bg-profit-soft" : s === "prejuizo" ? "bg-loss-soft" : "bg-warn-soft";
   return (
     <p className={`rounded-lg px-3 py-2 text-sm text-ink ${cor} ${className}`}>
       {s === "cobre" ? (
         <>
-          Seu preço atual {noCanal(canal)}, {brl(r.precoVenda)}, já deixa <strong>{brl(r.sobraAtual)}</strong> em cada copo. Não precisa
+          Seu preço atual {noCanal(canal)}, {brl(r.precoVenda)}{promocao}, já deixa <strong>{brl(r.sobraAtual)}</strong> em cada copo. Não precisa
           baixar.
         </>
       ) : s === "prejuizo" ? (
         <>
-          A {brl(r.precoVenda)} {noCanal(canal)}, você <strong>perde {brl(-r.sobraAtual)}</strong> em cada copo vendido.
-          {!semSugestao && <> Para sobrar {brl(r.metaLucro)}, cobre {brl(r.precoSugerido)}.</>}
+          A {brl(r.precoVenda)} {noCanal(canal)}{promocao}, você <strong>perde {brl(-r.sobraAtual)}</strong> em cada copo vendido.
+          {!semSugestao && <> Para sobrar {brl(r.metaLucro)}, cobre {brl(r.precoTabela)}.</>}
         </>
       ) : (
         <>
-          A {brl(r.precoVenda)} {noCanal(canal)}, sobram <strong>{brl(r.sobraAtual)}</strong> em cada copo.
-          {!semSugestao && <> Para sobrar {brl(r.metaLucro)}, cobre {brl(r.precoSugerido)}.</>}
+          A {brl(r.precoVenda)} {noCanal(canal)}{promocao}, sobram <strong>{brl(r.sobraAtual)}</strong> em cada copo.
+          {!semSugestao && <> Para sobrar {brl(r.metaLucro)}, cobre {brl(r.precoTabela)}.</>}
         </>
       )}
     </p>

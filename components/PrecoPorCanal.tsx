@@ -73,8 +73,13 @@ export function PrecoPorCanal({
           ) : (
             <>
               <span className={`block text-sm font-bold tabular-nums ${escuro ? "text-white" : "text-brand-deep"}`}>
-                {brl(r.precoSugerido)}
+                {brl(r.precoTabela)}
               </span>
+              {r.descontoPct > 0 && (
+                <span className={`block text-[11px] tabular-nums ${apagado}`}>
+                  paga {brl(r.precoSugerido)}
+                </span>
+              )}
               <span className={`block text-[11px] tabular-nums ${escuro ? "text-white/85" : "text-profit"}`}>
                 sobra {brl(r.sobra)}
               </span>

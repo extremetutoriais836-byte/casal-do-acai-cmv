@@ -336,7 +336,7 @@ function Preco({ lado, canalId, forte = false }: { lado: LadoDaConta; canalId: s
     <td className={`py-2 text-right ${forte ? "font-bold text-brand-deep" : "text-ink"}`}>
       {r ? (
         <>
-          {brl(r.precoSugerido)}
+          {brl(r.precoTabela)}
           <span className="block text-[11px] font-normal text-profit">sobra {brl(r.sobra)}</span>
         </>
       ) : (

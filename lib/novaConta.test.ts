@@ -24,7 +24,7 @@ const ficha = (id: string, itens: I[], x: Partial<FichaRow> = {}): FichaRow => (
   id, nome_prato: id, preco_venda: 0, tamanho_ml: 500, adicionais_gratis_max: 3, meta_lucro: null, ordem: 1, origem_template: null,
   itens: itens.map(([insumo_id, quantidade_utilizada, tipo, quase_sempre], k) => ({ id: `${id}${k}`, insumo_id, quantidade_utilizada, tipo, quase_sempre })), ...x,
 });
-const canal = (id: Canal["id"], taxa: number | null): Canal => ({ id, ativo: true, modelo: "plataforma", taxa, custoPorPedido: 0, itensPorPedido: 1 });
+const canal = (id: Canal["id"], taxa: number | null): Canal => ({ id, ativo: true, modelo: "plataforma", taxa, custoPorPedido: 0, itensPorPedido: 1, descontoPct: 0 });
 const LOJA: LojaCalc = { modeloEntrega: "plataforma", taxaPlataforma: 30, metaLucro: 4, folgaPct: 10, gastoFixoMes: 0, coposMes: null, metaMensal: null };
 const comparar = (fichas: FichaRow[], canais = [canal("ifood", 26.2), canal("balcao", 0)]) => {
   const insumoPorId = new Map(INSUMOS.map((i) => [i.id, i]));

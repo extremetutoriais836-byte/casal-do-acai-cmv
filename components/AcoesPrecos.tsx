@@ -135,7 +135,10 @@ function TabelaImpressa({ canais, nomeLoja }: { canais: PrecosDoCanal[]; nomeLoj
             <tr key={r.fichaId}>
               <th scope="row">{r.nome}</th>
               {canais.map((c) => (
-                <td key={c.id}>{brl(c.resultados[k].precoSugerido)}</td>
+                <td key={c.id}>
+                  {brl(c.resultados[k].precoTabela)}
+                  {c.resultados[k].descontoPct > 0 && <small>com desconto {brl(c.resultados[k].precoSugerido)}</small>}
+                </td>
               ))}
             </tr>
           ))}
