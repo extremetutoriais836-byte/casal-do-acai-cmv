@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Plus, TriangleAlert } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { AvisoNumero } from "@/components/AvisoNumero";
+import { Ajuda } from "@/components/Ajuda";
 import { Botao, Card, Input, Rotulo, Select } from "@/components/ui";
 import { quantidadeArmazenada, quantidadeBase, type InsumoRow } from "@/lib/cardapio";
 import { categoriaPeloNome, NOME_CATEGORIA, type Categoria } from "@/lib/categorias";
@@ -418,9 +419,12 @@ export function FormIngrediente({
           </label>
 
           <div role="group" aria-labelledby="como-comprou">
-            <span id="como-comprou">
-              <Rotulo ajuda="O que veio da loja, na última vez">Como você comprou?</Rotulo>
-            </span>
+            <div className="flex items-start justify-between gap-2">
+              <span id="como-comprou">
+                <Rotulo ajuda="O que veio da loja, na última vez">Como você comprou?</Rotulo>
+              </span>
+              <Ajuda sobre="pacote" />
+            </div>
             <div className="flex gap-2">
               <Input
                 aria-label="Quantidade comprada"

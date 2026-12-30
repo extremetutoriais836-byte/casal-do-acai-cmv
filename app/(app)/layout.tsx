@@ -12,10 +12,11 @@ import { LiberarAcesso } from "@/components/LiberarAcesso";
 import { AvisoVencimento } from "@/components/AvisoVencimento";
 import { LembreteCardapio } from "@/components/LembreteCardapio";
 import { FaixaCardapio, PerguntaCardapio } from "@/components/PerguntaCardapio";
-import { EtapaFechada, FaixaExemplos, FaixaRevisar } from "@/components/EtapaFechada";
+import { FalarComLocus } from "@/components/FalarComLocus";
+import { EtapaFechada, FaixaExemplos, FaixaPrecosAntigos, FaixaRevisar } from "@/components/EtapaFechada";
 import { NAV_ITENS } from "@/components/nav";
 import { temAcesso } from "@/lib/acesso";
-import { ROTAS_DEPOIS_DOS_INGREDIENTES } from "@/lib/conferencia";
+import { DIAS_PRECO_ANTIGO, ROTAS_DEPOIS_DOS_INGREDIENTES } from "@/lib/conferencia";
 import { comoPerguntar } from "@/lib/progresso";
 
 function Shell({ children }: { children: React.ReactNode }) {
@@ -46,6 +47,14 @@ function Shell({ children }: { children: React.ReactNode }) {
     contadores.paraRevisar > 0 &&
     (pathname === "/insumos" || (pathname === "/dashboard" && !fechadas)) &&
     !avisarExemplos &&
+    pergunta !== "faixa";
+  // Com preço de exemplo ou alerta aberto, o aviso certo é o outro.
+  const avisarAntigos =
+    !fechadas &&
+    (contadores.diasSemConferir ?? 0) >= DIAS_PRECO_ANTIGO &&
+    contadores.precosDeExemplo === 0 &&
+    ["/insumos", "/dashboard"].includes(pathname) &&
+    !avisarRevisao &&
     pergunta !== "faixa";
   const [drawer, setDrawer] = useState(false);
   const [admin, setAdmin] = useState(false);
@@ -120,10 +129,12 @@ function Shell({ children }: { children: React.ReactNode }) {
               {pergunta === "faixa" && NAV_ITENS.some((i) => i.href === pathname) && <FaixaCardapio />}
               {avisarExemplos && <FaixaExemplos quantos={contadores.precosDeExemplo} />}
               {avisarRevisao && <FaixaRevisar quantos={contadores.paraRevisar} />}
+              {avisarAntigos && <FaixaPrecosAntigos dias={contadores.diasSemConferir!} />}
               {etapaTrancada ? <EtapaFechada /> : children}
               {!etapaTrancada && <NavegacaoEtapas />}
             </>
           )}
+          {!carregando && <FalarComLocus onde="pagina" />}
         </main>
       </div>
 

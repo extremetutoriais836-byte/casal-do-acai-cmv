@@ -199,6 +199,9 @@ Os `.sql` na raiz são migrações idempotentes:
     comando, com aprovação própria.
 36. `schema_desconto_canal.sql` — **só aditiva**, rodar ANTES de publicar o app (a leitura dos canais pede a
     coluna). `canais_venda.desconto_pct`, 0 em todos: com 0 o preço é o mesmo de antes.
+37. `schema_ajuda.sql` — **só aditiva**. Gatilho `marcar_alteracao` em `insumos` e `fichas_tecnicas`:
+    `updated_at` vira agora quando algo muda de verdade (antes nunca mudava). Config `whatsapp_ajuda` e
+    `convite_gestao`, preenchidas no `/admin`.
 
 > **Dois formatos em `templates_ficha`.** Os 5 modelos da v1 têm `insumos` como
 > **array**; os 4 da v2, como **objeto** com `catalogo` e `itens`. Os antigos ficam
@@ -293,6 +296,11 @@ public/locus-logo-escuro.svg · locus-logo-claro.svg · locus-simbolo.svg   a ma
   (Keeta) nunca mostra preço. O app principal é espelhado em `restaurantes.plataforma`,
   `modelo_entrega` e `taxa_entrega`: é o caminho de volta. 99Food com entrega da 99 soma
   `custo_por_pedido / itens_por_pedido` antes de dividir pela taxa.
+- **Ajuda no campo** (`lib/ajuda.ts`): textos do "?" e a chave do vídeo de cada um em `tutorial_videos`.
+  `<Ajuda sobre="…">` fica FORA do `<label>` e nunca dentro de `<p>` (é um `<dialog>`). O vídeo toca na página,
+  por `youtube-nocookie.com`: se entrar uma CSP (está na branch da Etapa 1), incluir em
+  `frame-src https://www.youtube-nocookie.com`. WhatsApp de ajuda e convite da gestão vêm do `/admin`; vazios,
+  não aparecem. "Faz N dias que você não confere seus preços" usa `diasSemConferir()`.
 - **Preço de tabela com promoção** (`canais_venda.desconto_pct`, 0 a 50): `precoTabela` é o que se DIGITA
   no cardápio; `precoSugerido` é o que o cliente PAGA, já com o desconto. Sem desconto os dois são iguais.
   Tela, lista, papel e planilha mostram `precoTabela`; sobra, CMV e divisão do preço são sobre

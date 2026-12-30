@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { TriangleAlert } from "lucide-react";
 import { AvisoNumero } from "@/components/AvisoNumero";
-import { Botao, Card, Dica, Input } from "@/components/ui";
+import { Ajuda } from "@/components/Ajuda";
+import { Botao, Card, Input } from "@/components/ui";
 import { noCanal, type CanalId } from "@/lib/canais";
 import { divisaoDoPreco, type ResultadoCopo } from "@/lib/calculo";
 import { brl } from "@/lib/format";
@@ -51,9 +52,7 @@ export function LucroPorCopo({
     <Card tour="meta-copo">
       <h2 className="text-sm font-semibold text-ink">
         Quantos reais você quer que sobrem em cada copo vendido?
-        <Dica>
-          É o que fica no seu bolso, já pagos o copo, a taxa do app e a parte do aluguel. Não é o preço do copo.
-        </Dica>
+        <Ajuda sobre="lucro" />
       </h2>
       <div className="mt-3 flex flex-wrap items-center gap-2" role="radiogroup" aria-label="Quanto sobra por copo">
         {OPCOES.map((v) => (

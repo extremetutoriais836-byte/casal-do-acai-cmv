@@ -10,6 +10,7 @@ import type { InsumoRow } from "./cardapio";
 import { papelDoInsumo } from "./papel";
 import { conferirInsumo, deInsumoSalvo } from "./sanidade";
 import { ehPrecoDeExemplo } from "./templates";
+import { diasDesdeVisita } from "./visita";
 
 /** Preço que veio do cardápio padrão e ninguém trocou nem confirmou. */
 export function precoPorConferir(i: InsumoRow, exemplos: Map<string, number>): boolean {
@@ -57,6 +58,22 @@ export function faltaParaConcluir(c: Conferencia): string | null {
   if (!c.temComida) return "Falta a comida: açaí, fruta, leite em pó… Cadastre pelo menos uma.";
   if (!c.temEmbalagem) return "Falta a embalagem: copo, tampa, colher… Ela também entra no custo.";
   return null;
+}
+
+/** Depois disto, vale lembrar de conferir os preços de compra. */
+export const DIAS_PRECO_ANTIGO = 30;
+
+/**
+ * Há quantos dias o lojista não mexe em nenhum preço de compra nem confirma
+ * um. null = não há o que conferir. Um preço conferido ontem já basta: o
+ * aviso é para quem esqueceu, não para quem está em dia.
+ */
+export function diasSemConferir(insumos: InsumoRow[], agora: Date): number | null {
+  const datas = insumos
+    .filter((i) => !i.oculto)
+    .flatMap((i) => [i.updated_at, i.conferido_em])
+    .flatMap((d) => (d && !Number.isNaN(Date.parse(d)) ? [Date.parse(d)] : []));
+  return datas.length === 0 ? null : diasDesdeVisita(new Date(Math.max(...datas)).toISOString(), agora);
 }
 
 /** Telas que só abrem com a etapa 1 concluída. */

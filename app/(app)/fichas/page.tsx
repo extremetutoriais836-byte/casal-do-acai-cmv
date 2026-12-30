@@ -37,6 +37,7 @@ import {
   Interruptor,
 } from "@/components/ui";
 import { comMudanca, PreferenciasAdicionais, type MudancaAdicionais } from "@/components/PreferenciasAdicionais";
+import { Ajuda } from "@/components/Ajuda";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { ContadorItens } from "@/components/ContadorItens";
 import { CopiarItem, type ItemCopiado } from "@/components/CopiarItem";
@@ -471,12 +472,14 @@ function Fichas() {
 
                 {/* ---------- O QUE SEMPRE VAI ---------- */}
                 <Card tour="copo-sempre-vai">
-                  <h2 className="mb-1 text-xs font-bold uppercase tracking-wide text-brand">
+                  <h2 className="mb-1 flex items-center text-xs font-bold uppercase tracking-wide text-brand">
                     O que sempre vai
+                    <Ajuda sobre="gramas" />
                   </h2>
-                  <p className="mb-4 text-xs text-muted">
-                    Açaí, leite, embalagem — tudo que entra em todo copo deste tamanho.
-                  </p>
+                  <div className="mb-4 text-xs text-muted">
+                    Açaí, leite, embalagem — tudo que entra em todo copo deste tamanho.{" "}
+                    <Ajuda sobre="embalagem" texto="O que entra de embalagem?" />
+                  </div>
 
                   <ListaItens
                     linhas={resultado.itensBase}

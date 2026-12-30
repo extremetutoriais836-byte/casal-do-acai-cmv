@@ -1,6 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { FaixaCmv } from "./calculo";
 import { diasTesteDe } from "./acesso";
+import { lerConvite, type ConviteGestao } from "./ajuda";
+import { numeroWhatsApp } from "./lembrete";
 import { mesclarTaxas, TAXAS_PLATAFORMAS_PADRAO, type TaxasPlataformas } from "./plataformas";
 import { mesclarPesos, PESOS_MEDIOS_PADRAO, type PesoMedio } from "./compra";
 import { FAIXAS_INSUMO_PADRAO, mesclarFaixas, type FaixaInsumo } from "./sanidade";
@@ -15,6 +17,13 @@ export interface TutorialVideos {
   passo_4: string | null;
   /** Slide dos bônus. Pode faltar em config gravada antes dele existir. */
   bonus?: string | null;
+  /** Vídeos do "?" ao lado dos campos (lib/ajuda.ts). */
+  ajuda_pacote?: string | null;
+  ajuda_gramas?: string | null;
+  ajuda_embalagem?: string | null;
+  ajuda_lucro?: string | null;
+  ajuda_balcao?: string | null;
+  ajuda_gastos?: string | null;
 }
 
 export interface TaxasEntrega {
@@ -47,6 +56,10 @@ export interface ConfigApp {
   etapasEmOrdemDesde: string | null;
   /** "Faltam 8 dos seus 10 itens" nos dias 2, 5 e 10. */
   lembretesAtivos: boolean;
+  /** WhatsApp da Locus, só dígitos com 55; null = sem botão de ajuda. */
+  whatsappAjuda: string | null;
+  /** Convite para a gestão da Locus, em Seus preços; null = não aparece. */
+  conviteGestao: ConviteGestao | null;
 }
 
 export const CONFIG_PADRAO: ConfigApp = {
@@ -77,6 +90,8 @@ export const CONFIG_PADRAO: ConfigApp = {
   itensCardapioDesde: null,
   etapasEmOrdemDesde: null,
   lembretesAtivos: false,
+  whatsappAjuda: null,
+  conviteGestao: null,
 };
 
 /**
@@ -111,6 +126,8 @@ export async function getConfigApp(client: SupabaseClient): Promise<ConfigApp> {
       itensCardapioDesde: dataOuNull(map.get("itens_cardapio_desde")),
       etapasEmOrdemDesde: dataOuNull(map.get("etapas_em_ordem_desde")),
       lembretesAtivos: map.get("lembretes_ativos") === true,
+      whatsappAjuda: numeroWhatsApp(typeof map.get("whatsapp_ajuda") === "string" ? (map.get("whatsapp_ajuda") as string) : null),
+      conviteGestao: lerConvite(map.get("convite_gestao")),
     };
   } catch {
     return CONFIG_PADRAO;

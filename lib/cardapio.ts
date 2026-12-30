@@ -35,6 +35,8 @@ export interface InsumoRow {
   alertas_confirmados?: string[];
   /** Última vez que o lojista viu a conta e disse "está certo". */
   conferido_em?: string | null;
+  /** Última alteração de verdade (gatilho no banco). */
+  updated_at?: string | null;
   /** "Não uso": some das listas e do seletor, mas continua no banco. */
   oculto?: boolean;
 }
@@ -140,7 +142,7 @@ export function paraFichaCalc(f: FichaRow, porId: Map<string, InsumoRow>): Ficha
 
 const COLUNAS_INSUMO =
   "id, nome, unidade_medida, custo_por_unidade, preco_pago, quantidade_embalagem, como_compra, " +
-  "categoria, compra_quantidade, compra_unidade, rendimento_origem, conferido_em, oculto, alertas_confirmados";
+  "categoria, compra_quantidade, compra_unidade, rendimento_origem, conferido_em, oculto, alertas_confirmados, updated_at";
 const COLUNAS_FICHA =
   "id, nome_prato, preco_venda, tamanho_ml, adicionais_gratis_max, meta_lucro, ordem, origem_template, alertas_confirmados, " +
   "adicionais_media_qtd, adicional_repete";

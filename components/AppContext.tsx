@@ -12,7 +12,7 @@ import {
 import { canaisDaLoja, canalPrincipal, type Canal } from "@/lib/canais";
 import { getConfigApp, CONFIG_PADRAO, type ConfigApp } from "@/lib/config";
 import { carregarCardapio } from "@/lib/cardapio";
-import { etapasFechadas, precoPorConferir } from "@/lib/conferencia";
+import { diasSemConferir, etapasFechadas, precoPorConferir } from "@/lib/conferencia";
 import { traduzErroBanco } from "@/lib/erros";
 import { amanha, deveLembrar, DIAS_LEMBRETE } from "@/lib/lembrete";
 import { diasDesdeVisita } from "@/lib/visita";
@@ -39,6 +39,8 @@ export interface Contadores {
   precosDeExemplo: number;
   /** Quantos cartões há em "Revisar meu cadastro". */
   paraRevisar: number;
+  /** Dias sem mexer em nenhum preço de compra; null = nada cadastrado. */
+  diasSemConferir: number | null;
 }
 
 interface AppState {
@@ -112,11 +114,12 @@ async function carregarContadores(
       cardapio,
       precosDeExemplo: insumos.filter((i) => precoPorConferir(i, exemplos)).length,
       paraRevisar: revisar({ insumos, fichas, faixas, exemplos }).total,
+      diasSemConferir: diasSemConferir(insumos, new Date()),
     };
   } catch (e) {
     // São só os números do menu: falhar aqui não pode travar o app.
     console.error("[contadores] não carregou:", e);
-    return { insumos: 0, fichas: 0, fichasMontadas: 0, custos: await custosFixos, cardapio: null, precosDeExemplo: 0, paraRevisar: 0 };
+    return { insumos: 0, fichas: 0, fichasMontadas: 0, custos: await custosFixos, cardapio: null, precosDeExemplo: 0, paraRevisar: 0, diasSemConferir: null };
   }
 }
 
@@ -133,6 +136,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     cardapio: null,
     precosDeExemplo: 0,
     paraRevisar: 0,
+    diasSemConferir: null,
   });
   const [carregando, setCarregando] = useState(true);
   const [tutorialAberto, setTutorialAberto] = useState(false);

@@ -38,6 +38,8 @@ import {
 } from "@/lib/cardapio";
 import { paraLojaCalc } from "@/lib/restaurante";
 import { PageTitulo, Card, Input, Vazio } from "@/components/ui";
+import { Ajuda } from "@/components/Ajuda";
+import { ConviteGestao } from "@/components/FalarComLocus";
 import { PiorCaso, PrecoPorCanal } from "@/components/PrecoPorCanal";
 import { CardapioVisual } from "@/components/CardapioVisual";
 import { MetaDoCopo } from "@/components/MetaDoCopo";
@@ -367,6 +369,11 @@ function Dashboard() {
 
               {varios && <PrecoPorCanal precos={destaque.precos} escuro className="mt-4" />}
               <PiorCaso precos={destaque.precos} escuro className="mt-2" />
+              {varios && canais.some((c) => c.ativo && c.id === "balcao") && (
+                <div className="mt-2">
+                  <Ajuda sobre="balcao" escuro texto="Por que o preço do aplicativo é maior?" />
+                </div>
+              )}
 
               {destaque.precos.map(
                 ({ canal: c, r }) =>
@@ -481,6 +488,8 @@ function Dashboard() {
             </span>
           </Link>
         )}
+
+        <ConviteGestao />
       </div>
     </>
   );

@@ -1,0 +1,12 @@
+select pg_temp.confere(not exists (select to_jsonb(i) from public.insumos i except select to_jsonb(f) from public.foto_insumos_4 f), 'nenhum ingrediente mudou');
+select pg_temp.confere(not exists (select to_jsonb(i) from public.fichas_tecnicas i except select to_jsonb(f) from public.foto_fichas_4 f), 'nenhum copo mudou');
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+update public.insumos set preco_pago = preco_pago where id = '10000000-0000-0000-0000-000000000002';
+select pg_temp.confere((select updated_at = '2026-01-01' from public.insumos where id = '10000000-0000-0000-0000-000000000002'), 'gravar igual não conta como alteração');
+update public.insumos set preco_pago = preco_pago + 1 where id = '10000000-0000-0000-0000-000000000002';
+select pg_temp.confere((select updated_at > now() - interval '1 minute' and custo_por_unidade = preco_pago / quantidade_embalagem from public.insumos where id = '10000000-0000-0000-0000-000000000002'), 'preço novo: data de hoje e custo certo');
+update public.fichas_tecnicas set nome_prato = 'Copo 300 novo' where id = '20000000-0000-0000-0000-000000000001';
+select pg_temp.confere((select updated_at > now() - interval '1 minute' from public.fichas_tecnicas where id = '20000000-0000-0000-0000-000000000001'), 'copo alterado: data de hoje');
+reset role;
+select pg_temp.confere((select updated_at = '2026-01-01' from public.insumos where id = '10000000-0000-0000-0000-000000000003'), 'ingrediente de outra loja não mudou');
