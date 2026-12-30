@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { ArrowDown, ArrowUp, PlayCircle, X } from "lucide-react";
+import { idDoVideo } from "@/lib/ajuda";
 import { useApp } from "@/components/AppContext";
 import { marcarOnboardingOk } from "@/lib/restaurante";
 import { passosDoTour, posicionar, type Posicao } from "@/lib/tour";
@@ -162,7 +163,7 @@ export function TourGuiado() {
 
   const pronta = medida !== null && medida.passo === passo;
   const pos = pronta ? medida.pos : null;
-  const videoId = atual.video ? config.tutorialVideos[atual.video] : null;
+  const videoId = atual.video ? idDoVideo(config.tutorialVideos[atual.video]) : null;
 
   return (
     <div className="fixed inset-0 z-[70]" role="dialog" aria-modal="true" aria-labelledby="tour-titulo">
@@ -222,7 +223,7 @@ export function TourGuiado() {
           <p className="mt-1.5 text-sm leading-relaxed text-ink">{medida.texto ?? atual.texto}</p>
           {videoId && (
             <a
-              href={`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`}
+              href={`https://www.youtube.com/watch?v=${videoId}`}
               target="_blank"
               rel="noopener noreferrer"
               className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-brand hover:text-brand-vivid"

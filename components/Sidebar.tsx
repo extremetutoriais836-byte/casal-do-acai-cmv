@@ -8,6 +8,7 @@ import { supabase } from "@/lib/supabase";
 import { Logo } from "./Logo";
 import { NAV_ITENS, type NavItem } from "./nav";
 import { ROTAS_DEPOIS_DOS_INGREDIENTES } from "@/lib/conferencia";
+import { FalarComLocus } from "./FalarComLocus";
 import { useApp, type Contadores } from "./AppContext";
 import type { Restaurante } from "@/lib/restaurante";
 
@@ -274,6 +275,7 @@ export function Sidebar({
           <PlayCircle size={16} />
           Ver o tour guiado
         </button>
+        <FalarComLocus onde="menu" />
         <button
           onClick={sair}
           className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-muted hover:bg-line/50"

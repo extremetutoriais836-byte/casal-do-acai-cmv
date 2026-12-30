@@ -1,5 +1,11 @@
+"use client";
+
+import { useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Lock, TriangleAlert } from "lucide-react";
+import { useApp } from "@/components/AppContext";
+import { traduzErroBanco } from "@/lib/erros";
+import { supabase } from "@/lib/supabase";
 
 /** No lugar das etapas 2, 3 e 4 enquanto os ingredientes não terminam. */
 export function EtapaFechada() {
@@ -34,6 +40,50 @@ export function FaixaRevisar({ quantos }: { quantos: number }) {
           Revisar
         </Link>
       </p>
+    </div>
+  );
+}
+
+/** Ninguém mexeu nos preços de compra há um mês: o custo pode ter envelhecido. */
+export function FaixaPrecosAntigos({ dias }: { dias: number }) {
+  const { restaurante, recarregarContadores } = useApp();
+  const [salvando, setSalvando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+
+  async function continuamIguais() {
+    if (!restaurante) return;
+    setSalvando(true);
+    // Só anota a data; nenhum preço muda.
+    const { error } = await supabase
+      .from("insumos")
+      .update({ conferido_em: new Date().toISOString() })
+      .eq("restaurante_id", restaurante.id)
+      .eq("oculto", false);
+    if (error) {
+      console.error("[preços antigos] não gravou:", error);
+      setErro(traduzErroBanco(error, "salvar"));
+    }
+    await recarregarContadores();
+    setSalvando(false);
+  }
+
+  return (
+    <div className="mb-6 flex items-start gap-3 rounded-2xl border border-warn/30 bg-warn-soft p-4">
+      <TriangleAlert size={18} className="mt-0.5 shrink-0 text-warn" />
+      <div className="text-sm text-ink">
+        <p>
+          Faz <strong>{dias} dias</strong> que você não confere seus preços de compra.
+        </p>
+        <p className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1">
+          <Link href="/insumos" className="font-semibold text-brand underline">
+            Conferir agora
+          </Link>
+          <button type="button" disabled={salvando} onClick={() => void continuamIguais()} className="font-semibold text-brand underline disabled:opacity-60">
+            {salvando ? "Salvando…" : "Continuam iguais"}
+          </button>
+        </p>
+        {erro && <p className="mt-1 font-medium text-loss">{erro}</p>}
+      </div>
     </div>
   );
 }

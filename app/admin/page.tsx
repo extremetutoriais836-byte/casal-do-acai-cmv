@@ -6,6 +6,9 @@ import { ShieldCheck, Search, Ban, RotateCcw, Download, MessageCircle } from "lu
 import { Logo } from "@/components/Logo";
 import { AdminMateriais } from "@/components/AdminMateriais";
 import { AdminFaixas } from "@/components/AdminFaixas";
+import { AdminAjuda } from "@/components/AdminAjuda";
+import { AJUDAS, idDoVideo, lerConvite, type ConviteGestao } from "@/lib/ajuda";
+import { numeroWhatsApp } from "@/lib/lembrete";
 import { AdminParados, type LojaParadaAdmin } from "@/components/AdminParados";
 import { AdminPesos } from "@/components/AdminPesos";
 import { mesclarPesos, PESOS_MEDIOS_PADRAO, type PesoMedio } from "@/lib/compra";
@@ -56,6 +59,21 @@ interface Contadores {
   vendas: number;
 }
 
+const GRUPOS_VIDEO: { titulo: string; videos: [keyof TutorialVideos, string][] }[] = [
+  {
+    titulo: "Tour guiado",
+    videos: [
+      ["boas_vindas", "Boas-vindas"],
+      ["passo_1", "Passo 1 — ingredientes"],
+      ["passo_2", "Passo 2 — copos"],
+      ["passo_3", "Passo 3 — onde vende e gastos"],
+      ["passo_4", "Passo 4 — seus preços"],
+      ["bonus", "Seus bônus"],
+    ],
+  },
+  { titulo: "No “?” ao lado do campo", videos: Object.values(AJUDAS).map((a) => [a.video, a.onde]) },
+];
+
 export default function AdminPage() {
   const [carregando, setCarregando] = useState(true);
   const [negado, setNegado] = useState(false);
@@ -86,6 +104,7 @@ export default function AdminPage() {
   const [precoRenovacao, setPrecoRenovacao] = useState("");
   const [parados, setParados] = useState<LojaParadaAdmin[] | null>(null);
   const [lembretes, setLembretes] = useState(false);
+  const [ajuda, setAjuda] = useState<{ numero: string | null; convite: ConviteGestao | null }>({ numero: null, convite: null });
   const [msgCobranca, setMsgCobranca] = useState<string | null>(null);
 
   async function carregar() {
@@ -117,6 +136,8 @@ export default function AdminPage() {
       if (ml != null) setMeta(String(ml));
       setCobrancaAtiva(map.get("cobranca_ativa") === true);
       setLembretes(map.get("lembretes_ativos") === true);
+      const fone = map.get("whatsapp_ajuda");
+      setAjuda({ numero: typeof fone === "string" ? numeroWhatsApp(fone) : null, convite: lerConvite(map.get("convite_gestao")) });
       const dt = map.get("dias_teste");
       const p2 = map.get("preco_renovacao");
       setDiasTeste(dt != null ? String(dt) : "7");
@@ -281,16 +302,6 @@ export default function AdminPage() {
     );
   }
 
-  const videoKeys: (keyof TutorialVideos)[] = ["boas_vindas", "passo_1", "passo_2", "passo_3", "passo_4", "bonus"];
-  const videoLabels: Record<keyof TutorialVideos, string> = {
-    boas_vindas: "Boas-vindas",
-    passo_1: "Passo 1 — ingredientes",
-    passo_2: "Passo 2 — copos",
-    passo_3: "Passo 3 — custos e entrega",
-    passo_4: "Passo 4 — lucro",
-    bonus: "Seus bônus",
-  };
-
   return (
     <div className="mx-auto min-h-screen w-full max-w-5xl px-4 py-8 md:px-8">
       <header className="mb-8 flex items-center justify-between">
@@ -416,38 +427,45 @@ export default function AdminPage() {
         </p>
 
         <div className="mt-4">
-          <p className="mb-2 text-sm font-semibold text-brand-deep">Vídeos do tour guiado</p>
+          <p className="mb-2 text-sm font-semibold text-brand-deep">Vídeos</p>
           <p className="mb-3 text-xs text-muted">
-            Cole o ID do vídeo do YouTube (ex.: em <code>youtu.be/AbCdEf123</code>, o ID é{" "}
-            <code>AbCdEf123</code>). Com vídeo, o passo do tour ganha o link “Ver em vídeo”; vazio, não
-            aparece nada.
+            Cole o endereço do vídeo no YouTube (ou só o ID). Vazio, o “Ver em vídeo” não aparece. O vídeo pode ser “não
+            listado”, mas não “privado”.
           </p>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {videoKeys.map((k) => (
-              <label key={k}>
-                <Rotulo>{videoLabels[k]}</Rotulo>
-                <Input
-                  value={videos[k] ?? ""}
-                  onChange={(e) => setVideos({ ...videos, [k]: e.target.value })}
-                  placeholder="ID do vídeo"
-                />
-              </label>
-            ))}
-          </div>
+          {GRUPOS_VIDEO.map((g) => (
+            <div key={g.titulo} className="mb-4">
+              <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">{g.titulo}</p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {g.videos.map(([k, rotulo]) => (
+                  <label key={k}>
+                    <Rotulo>{rotulo}</Rotulo>
+                    <Input
+                      value={videos[k] ?? ""}
+                      onChange={(e) => setVideos({ ...videos, [k]: e.target.value })}
+                      placeholder="https://youtu.be/…"
+                    />
+                    {videos[k]?.trim() && !idDoVideo(videos[k]) && (
+                      <span className="mt-1 block text-xs font-medium text-loss">Não parece um vídeo do YouTube.</span>
+                    )}
+                  </label>
+                ))}
+              </div>
+            </div>
+          ))}
           <Botao
-            className="mt-3"
+            disabled={GRUPOS_VIDEO.some((g) => g.videos.some(([k]) => videos[k]?.trim() && !idDoVideo(videos[k])))}
             onClick={() =>
               salvarConfig(
                 "tutorial_videos",
-                Object.fromEntries(
-                  videoKeys.map((k) => [k, videos[k]?.trim() ? videos[k] : null])
-                )
+                Object.fromEntries(GRUPOS_VIDEO.flatMap((g) => g.videos.map(([k]) => [k, idDoVideo(videos[k])])))
               )
             }
           >
             Salvar vídeos
           </Botao>
         </div>
+
+        <AdminAjuda key={`ajuda-${versaoFaixas}`} numero={ajuda.numero} convite={ajuda.convite} onSalvar={salvarConfig} />
 
         <div className="mt-6 grid gap-4 sm:grid-cols-3">
           <label>

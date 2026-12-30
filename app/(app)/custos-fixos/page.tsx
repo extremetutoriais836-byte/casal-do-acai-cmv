@@ -10,7 +10,8 @@ import { brl } from "@/lib/format";
 import { lerNumeroBR } from "@/lib/numero";
 import { CampoNumero } from "@/components/CampoNumero";
 import { OndeVende } from "@/components/OndeVende";
-import { PageTitulo, Card, Input, Botao, Dica } from "@/components/ui";
+import { Ajuda } from "@/components/Ajuda";
+import { PageTitulo, Card, Input, Botao } from "@/components/ui";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 
 /**
@@ -151,10 +152,7 @@ export default function CustosFixosPage() {
         <Card>
           <h2 className="flex items-center text-sm font-bold text-ink">
             Quanto você gasta por mês com a loja?
-            <Dica>
-              O que você paga mesmo sem vender nada. A gente divide pelo número de copos
-              para saber quanto pesa em cada um.
-            </Dica>
+            <Ajuda sobre="gastos" />
           </h2>
           <p className="mt-1 text-xs text-muted">
             Aluguel, luz, internet, ajudante. Se é em casa, pode ser R$ 0.
