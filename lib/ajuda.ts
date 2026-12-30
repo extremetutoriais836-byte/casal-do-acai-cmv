@@ -8,33 +8,33 @@ import { numeroWhatsApp } from "./lembrete";
 
 export type ChaveAjuda = "pacote" | "gramas" | "embalagem" | "lucro" | "balcao" | "gastos";
 
-/** `video` é a chave em `config_app.tutorial_videos`. */
+/** Os textos usam as marcas de `falar`. `video` é a chave em `config_app.tutorial_videos`. */
 export const AJUDAS: Record<ChaveAjuda, { titulo: string; texto: string; video: keyof TutorialVideos; onde: string }> = {
   pacote: {
     titulo: "Como dizer o que você comprou",
     texto:
-      "Diga o que veio da loja e quanto pagou no total. Uma caixa de 10 kg por R$ 100 dá R$ 10 o quilo. Fruta por dúzia ou por unidade precisa também do peso sem casca: é ele que vai para o copo.",
+      "Diga o que veio da loja e quanto pagou no total. Uma caixa de 10 kg por R$ 100 dá R$ 10 o quilo. Fruta por dúzia ou por unidade precisa também do peso sem casca: é ele que vai para {o|a} {copo}.",
     video: "ajuda_pacote",
     onde: "Ingrediente: pacote e quantidade",
   },
   gramas: {
-    titulo: "Quantos gramas vão no copo",
+    titulo: "Quantos gramas vão n{o|a} {copo}",
     texto:
-      "Pese uma vez cada coisa que vai no copo e anote. Com o açaí a R$ 10 o quilo, 200 g custam R$ 2. Está sem balança? Comece com uma estimativa e acerte depois.",
+      "Pese uma vez cada coisa que vai n{o|a} {copo} e anote. {conta} Está sem balança? Comece com uma estimativa e acerte depois.",
     video: "ajuda_gramas",
-    onde: "Montagem: gramas no copo",
+    onde: "Montagem: gramas",
   },
   embalagem: {
     titulo: "O que entra de embalagem",
     texto:
-      "O que vai em cada copo: copo, tampa, colher. O que vai em cada pedido, como a sacola, também entra. Se saem dois copos em cada sacola, conte 0,5 sacola em cada um.",
+      "O que vai em cada {copo}: {embalagens}. O que vai em cada pedido, como a sacola, também entra. Se saem {dois|duas} {copos} em cada sacola, conte 0,5 sacola em cada {um|uma}.",
     video: "ajuda_embalagem",
     onde: "Montagem: embalagem",
   },
   lucro: {
     titulo: "Quanto sobra para você",
     texto:
-      "É em reais, em cada copo vendido, já pagos o copo, a taxa e a parte do aluguel. Não é porcentagem, não é a meta do dia e não é o preço do copo.",
+      "É em reais, em cada {copo} {vendido|vendida}, já pagos {o|a} {copo}, a taxa e a parte do aluguel. Não é porcentagem, não é a meta do dia e não é o preço d{o|a} {copo}.",
     video: "ajuda_lucro",
     onde: "Lucro: quanto sobra",
   },
@@ -48,7 +48,7 @@ export const AJUDAS: Record<ChaveAjuda, { titulo: string; texto: string; video: 
   gastos: {
     titulo: "O que é gasto da loja",
     texto:
-      "É o que você paga para a loja funcionar, mesmo sem vender nada: aluguel, luz, internet, ajudante. Gasto de casa não entra. Se você trabalha em casa, conte só a parte da loja. A gente divide pelos copos do mês para saber quanto pesa em cada um.",
+      "É o que você paga para a loja funcionar, mesmo sem vender nada: aluguel, luz, internet, ajudante. Gasto de casa não entra. Se você trabalha em casa, conte só a parte da loja. A gente divide pel{os|as} {copos} do mês para saber quanto pesa em cada {um|uma}.",
     video: "ajuda_gastos",
     onde: "Minha loja: gastos do mês",
   },

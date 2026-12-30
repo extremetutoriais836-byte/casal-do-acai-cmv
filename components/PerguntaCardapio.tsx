@@ -3,13 +3,13 @@
 import { useState } from "react";
 import { Check, Plus, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
-import { useApp } from "@/components/AppContext";
+import { useApp, useVocab } from "@/components/AppContext";
 import { ContadorItens } from "@/components/ContadorItens";
 import { Botao, Input } from "@/components/ui";
 import { normalizarNome } from "@/lib/categorias";
 import { traduzErroBanco } from "@/lib/erros";
 import { acrescentarPlanejados } from "@/lib/planejados";
-import { lerRascunho, limitarItens, MAX_ITENS, SUGESTOES_CARDAPIO, type Rascunho } from "@/lib/progresso";
+import { lerRascunho, limitarItens, MAX_ITENS, type Rascunho } from "@/lib/progresso";
 
 /**
  * Primeira tela da conta nova: quantos itens tem no cardápio e quais são.
@@ -18,6 +18,7 @@ import { lerRascunho, limitarItens, MAX_ITENS, SUGESTOES_CARDAPIO, type Rascunho
  */
 export function PerguntaCardapio({ restauranteId }: { restauranteId: string }) {
   const { definirItensCardapio } = useApp();
+  const { v } = useVocab();
   const chave = `cardapio-rascunho-${restauranteId}`;
   const [r, setR] = useState<Rascunho>(() => {
     try {
@@ -84,23 +85,23 @@ export function PerguntaCardapio({ restauranteId }: { restauranteId: string }) {
     }
   }
 
-  const extras = r.nomes.filter((n) => !SUGESTOES_CARDAPIO.some((s) => normalizarNome(s) === normalizarNome(n)));
+  const extras = r.nomes.filter((n) => !v.sugestoes.some((s) => normalizarNome(s) === normalizarNome(n)));
   const faltam = r.numero - r.nomes.length;
 
   return (
     <div className="mx-auto max-w-lg rounded-2xl border border-line bg-card p-6">
       <h1 className="text-2xl font-extrabold leading-tight text-brand-deep">Quantos itens você tem no cardápio?</h1>
       <p className="mt-2 text-sm text-muted">
-        Conte cada tamanho separado. O app mostra o que falta até ter o preço de todos. Dá para mudar depois.
+        {v.conte} O app mostra o que falta até ter o preço de todos. Dá para mudar depois.
       </p>
       <div className="mt-5 flex justify-center">
         <ContadorItens grande valor={r.numero} minimo={r.nomes.length} onChange={(numero) => mudar({ ...r, numero })} />
       </div>
 
       <h2 className="mt-8 text-base font-bold text-ink">Quais são eles?</h2>
-      <p className="mt-0.5 text-xs text-muted">Toque nos que você vende.</p>
+      <p className="mt-0.5 text-xs text-muted">{v.sugestoes.length > 0 ? "Toque nos que você vende." : "Toque em “Outro” e escreva o nome de cada um."}</p>
       <div className="mt-3 flex flex-wrap gap-2">
-        {[...SUGESTOES_CARDAPIO, ...extras].map((nome) => {
+        {[...v.sugestoes, ...extras].map((nome) => {
           const ligado = tem(nome);
           return (
             <button
@@ -135,7 +136,7 @@ export function PerguntaCardapio({ restauranteId }: { restauranteId: string }) {
             incluirOutro();
           }}
         >
-          <Input autoFocus aria-label="Nome do item" className="w-auto min-w-0 flex-1" value={outro} onChange={(e) => setOutro(e.target.value)} placeholder="Ex: Milk-shake" />
+          <Input autoFocus aria-label="Nome do item" className="w-auto min-w-0 flex-1" value={outro} onChange={(e) => setOutro(e.target.value)} placeholder={`Ex: ${v.exemploItem}`} />
           <Botao type="submit">Incluir</Botao>
           <button type="button" aria-label="Cancelar" onClick={() => setOutro(null)} className="rounded-lg p-2 text-muted hover:bg-line/60">
             <X size={16} />

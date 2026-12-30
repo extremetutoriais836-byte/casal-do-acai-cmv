@@ -35,4 +35,9 @@ for m in insumos_compra itens_cardapio etapas_em_ordem revisao canais lembretes 
   "${SQL[@]}" -f "$RAIZ/schema_$m.sql" >/dev/null 2>&1
   { cat "$RAIZ/testes/_ajuda.sql" "$RAIZ/testes/${m}_depois.sql"; } | "${SQL[@]}" -v migracao="$RAIZ/schema_$m.sql" -f -
 done
+# Cardápios modelo: a de hambúrguer não pode encostar na de açaí nem nas receitas antigas.
+for s in schema_templates_nicho.sql seed_cardapio_acaiteria.sql testes/seed_hamburgueria_antes.sql seed_cardapio_hamburgueria.sql seed_cardapio_hamburgueria.sql; do
+  "${SQL[@]}" -f "$RAIZ/$s" 2>&1 | grep -v NOTICE || true
+done
+{ cat "$RAIZ/testes/_ajuda.sql" "$RAIZ/testes/seed_hamburgueria_depois.sql"; } | "${SQL[@]}" -f -
 echo "migracoes: ok"

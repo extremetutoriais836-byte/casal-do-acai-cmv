@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useVocab } from "@/components/AppContext";
 import { supabase } from "@/lib/supabase";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Card } from "@/components/ui";
@@ -24,6 +25,7 @@ export function ConferirIngredientes({
   /** Recarrega a lista depois de gravar. */
   onMudou: () => Promise<void>;
 }) {
+  const { t } = useVocab();
   const { conferidos, total, porConferir } = conferencia;
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [tirar, setTirar] = useState<InsumoRow | null>(null);
@@ -37,7 +39,7 @@ export function ConferirIngredientes({
       console.error("[conferir ingrediente]", error);
       setErro(
         error.hint === "em_copo_proprio"
-          ? `${i.nome} está num copo que você criou. Tire dele primeiro, em “O que vai em cada copo”.`
+          ? `${i.nome} ${t("está {num|numa} {copo} que você criou. Tire d{ele|ela} primeiro, em “O que vai em cada {copo}”.")}`
           : traduzErroBanco(error, "salvar")
       );
     } else {
@@ -56,7 +58,7 @@ export function ConferirIngredientes({
       </div>
       {porConferir.length > 0 && (
         <p className="mt-2 text-xs text-muted">
-          Os preços abaixo são de exemplo. Diga se é o que você paga, para o preço dos copos sair certo.
+          {t("Os preços abaixo são de exemplo. Diga se é o que você paga, para o preço d{os|as} {copos} sair certo.")}
         </p>
       )}
       {erro && (
@@ -105,7 +107,7 @@ export function ConferirIngredientes({
       <ConfirmDialog
         aberto={tirar !== null}
         titulo={`Você não usa ${tirar?.nome ?? ""}?`}
-        mensagem="Ele sai dos copos do cardápio padrão e some da lista. Não é apagado: dá para voltar a usar, no fim desta página."
+        mensagem={t("Ele sai d{os|as} {copos} do cardápio padrão e some da lista. Não é apagado: dá para voltar a usar, no fim desta página.")}
         confirmarLabel="Não uso"
         perigo={false}
         onCancelar={() => setTirar(null)}

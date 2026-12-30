@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Categoria } from "./categorias";
 import { conversao } from "./format";
 
 /**
@@ -21,6 +22,8 @@ export interface InsumoTemplate {
   quantidade: number;
   unidade: string;
   como_compra: string;
+  /** Quando o nome não basta para saber se é comida ou embalagem. */
+  categoria?: Categoria;
 }
 
 export interface ItemTemplate {
@@ -31,7 +34,8 @@ export interface ItemTemplate {
 }
 
 export interface PayloadTemplate {
-  tamanho_ml: number;
+  /** null fora da açaiteria. */
+  tamanho_ml: number | null;
   adicionais_gratis_max: number;
   ordem: number;
   meta_lucro_sugerida: number | null;
@@ -42,6 +46,7 @@ export interface PayloadTemplate {
 export interface Template extends PayloadTemplate {
   /** nome_prato_modelo — é a chave que torna o import idempotente. */
   nomeModelo: string;
+  nicho: string;
 }
 
 export const NICHO_PADRAO = "acaiteria";
@@ -52,6 +57,9 @@ function chaveNome(nome: string): string {
 }
 
 /**
+ * Os modelos de todos os tipos de loja: quem trocou de tipo continua vendo
+ * "preço de exemplo" no que importou antes.
+ *
  * Só os modelos no formato v2. A tabela também guarda os modelos da v1,
  * cujo `insumos` é um ARRAY simples em vez de um objeto com `catalogo` —
  * eles continuam lá, intocados, e são ignorados aqui pelo formato.
@@ -62,27 +70,22 @@ function ehPayloadV2(v: unknown): v is PayloadTemplate {
   return Array.isArray(o.catalogo) && Array.isArray(o.itens);
 }
 
-export async function carregarTemplates(
-  supabase: SupabaseClient,
-  nicho: string = NICHO_PADRAO
-): Promise<Template[]> {
-  const { data, error } = await supabase
-    .from("templates_ficha")
-    .select("nome_prato_modelo, insumos")
-    .eq("nicho", nicho);
+export async function carregarTemplates(supabase: SupabaseClient): Promise<Template[]> {
+  const { data, error } = await supabase.from("templates_ficha").select("nicho, nome_prato_modelo, insumos");
 
   if (error) {
     console.error("[templates] falha ao ler o cardápio padrão:", error);
     return [];
   }
 
-  return ((data ?? []) as { nome_prato_modelo: string; insumos: unknown }[])
+  return ((data ?? []) as { nicho: string; nome_prato_modelo: string; insumos: unknown }[])
     .filter((r) => ehPayloadV2(r.insumos))
     .map((r) => ({
       nomeModelo: r.nome_prato_modelo,
+      nicho: r.nicho,
       ...(r.insumos as PayloadTemplate),
     }))
-    .sort((a, b) => (a.ordem ?? 0) - (b.ordem ?? 0) || a.tamanho_ml - b.tamanho_ml);
+    .sort((a, b) => (a.ordem ?? 0) - (b.ordem ?? 0) || (a.tamanho_ml ?? 0) - (b.tamanho_ml ?? 0));
 }
 
 export interface ResultadoImport {
@@ -118,7 +121,7 @@ export async function importarCardapioPadrao(
     itensCriados: 0,
   };
 
-  const templates = await carregarTemplates(supabase, nicho);
+  const templates = (await carregarTemplates(supabase)).filter((t) => t.nicho === nicho);
   if (templates.length === 0) return vazio;
 
   /* ---------- 1. Insumos: reaproveitar por nome, inserir o que falta --- */
@@ -158,6 +161,7 @@ export async function importarCardapioPadrao(
           preco_pago: i.preco,
           quantidade_embalagem: i.quantidade,
           unidade_medida: i.unidade,
+          ...(i.categoria ? { categoria: i.categoria } : {}),
         }))
       )
       .select("id, nome, unidade_medida");
@@ -258,8 +262,8 @@ export async function importarCardapioPadrao(
 
   const menor = [...(fichasNovas ?? [])].sort(
     (a, b) =>
-      ((a as { tamanho_ml: number | null }).tamanho_ml ?? Infinity) -
-      ((b as { tamanho_ml: number | null }).tamanho_ml ?? Infinity)
+      ((a as { tamanho_ml: number | null }).tamanho_ml ?? Number.MAX_SAFE_INTEGER) -
+      ((b as { tamanho_ml: number | null }).tamanho_ml ?? Number.MAX_SAFE_INTEGER)
   )[0] as { id: string } | undefined;
 
   if (menor) {

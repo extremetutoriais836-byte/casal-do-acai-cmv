@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { CircleCheck, TriangleAlert, Undo2 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
-import { useApp } from "@/components/AppContext";
+import { useApp, useVocab } from "@/components/AppContext";
 import { FormIngrediente } from "@/components/FormIngrediente";
 import { Toast } from "@/components/Toast";
 import { Botao, Card, PageTitulo, Vazio } from "@/components/ui";
@@ -42,6 +42,7 @@ type Gravacao = PromiseLike<{ error: { hint?: string | null; message?: string; c
 
 export default function RevisarPage() {
   const { restaurante, principal, config, recarregarContadores, recarregarRestaurante } = useApp();
+  const { v, t } = useVocab();
   const [dados, setDados] = useState<DadosCardapio | null>(null);
   const [gastoFixo, setGastoFixo] = useState(0);
   const [exemplos, setExemplos] = useState<Map<string, number>>(new Map());
@@ -54,7 +55,7 @@ export default function RevisarPage() {
   const carregar = useCallback(async () => {
     if (!restaurante) return;
     try {
-      const [d, g, t, h] = await Promise.all([
+      const [d, g, modelos, h] = await Promise.all([
         carregarCardapio(supabase, restaurante.id),
         carregarGastoFixo(supabase, restaurante.id),
         carregarTemplates(supabase),
@@ -68,7 +69,7 @@ export default function RevisarPage() {
       if (h.error) throw h.error;
       setDados(d);
       setGastoFixo(g);
-      setExemplos(precosDeExemplo(t));
+      setExemplos(precosDeExemplo(modelos));
       setHistorico((h.data as unknown as LinhaHistorico[]) ?? []);
     } catch (e) {
       console.error("[revisar] não carregou:", e);
@@ -85,9 +86,9 @@ export default function RevisarPage() {
   const revisao = useMemo(
     () =>
       dados
-        ? revisar({ insumos: dados.insumos, fichas: dados.fichas, faixas: config.faixasInsumo, exemplos })
+        ? revisar({ insumos: dados.insumos, fichas: dados.fichas, faixas: config.faixasInsumo, exemplos, nicho: v.nicho })
         : null,
-    [dados, config.faixasInsumo, exemplos]
+    [dados, config.faixasInsumo, exemplos, v]
   );
 
   async function gravar(acao: () => Gravacao, sucesso: string) {
@@ -99,7 +100,7 @@ export default function RevisarPage() {
       console.error("[revisar] não gravou:", error);
       setErro(
         error.hint === "itens_mudaram"
-          ? "Os copos mudaram enquanto você revisava. Nada foi salvo. Confira de novo."
+          ? t("{Os|As} {copos} mudaram enquanto você revisava. Nada foi salvo. Confira de novo.")
           : traduzErroBanco(error, "salvar")
       );
     } else {
@@ -212,24 +213,24 @@ export default function RevisarPage() {
             )
           )}
 
-          {revisao.trocas.map((t) => (
+          {revisao.trocas.map((x) => (
             <CartaoDaTroca
-              key={`${t.de.id}-${t.para.id}`}
-              troca={t}
+              key={`${x.de.id}-${x.para.id}`}
+              troca={x}
               copos={impactoNosCopos({
                 ...base,
-                itensNovos: new Map(t.itens.map((i) => [i.item.id, { quantidade: i.quantidade, insumo_id: t.para.id }])),
+                itensNovos: new Map(x.itens.map((i) => [i.item.id, { quantidade: i.quantidade, insumo_id: x.para.id }])),
               })}
               ocupado={ocupado}
               onTrocar={() =>
                 void gravar(
                   () =>
                     supabase.rpc("trocar_insumo", {
-                      p_de: t.de.id,
-                      p_para: t.para.id,
-                      p_itens: t.itens.map((i) => ({ id: i.item.id, quantidade: i.quantidade })),
+                      p_de: x.de.id,
+                      p_para: x.para.id,
+                      p_itens: x.itens.map((i) => ({ id: i.item.id, quantidade: i.quantidade })),
                     }),
-                  `Seus copos agora usam ${t.para.nome}.`
+                  `${t("{Seus|Suas} {copos} agora usam")} ${x.para.nome}.`
                 )
               }
             />
@@ -247,7 +248,7 @@ export default function RevisarPage() {
                       .from("fichas_tecnicas")
                       .update({ alertas_confirmados: c.alertas.reduce(confirmarAlerta, c.ficha.alertas_confirmados ?? []) })
                       .eq("id", c.ficha.id),
-                  "Anotado. Só volta a perguntar se você mudar o copo."
+                  t("Anotado. Só volta a perguntar se você mudar {o|a} {copo}.")
                 )
               }
             />
@@ -264,14 +265,14 @@ export default function RevisarPage() {
               return (
                 <li key={h.id} className="flex items-center justify-between gap-3 py-3">
                   <div className="min-w-0">
-                    <p className="break-words text-sm text-ink">{textoHistorico(h, nomes)}</p>
+                    <p className="break-words text-sm text-ink">{textoHistorico(h, nomes, v)}</p>
                     <p className="text-xs text-muted">{quando(h.criado_em)}</p>
                   </div>
                   {d && (
                     <button
                       type="button"
                       disabled={ocupado}
-                      aria-label={`Desfazer ${textoHistorico(h, nomes)}`}
+                      aria-label={`Desfazer ${textoHistorico(h, nomes, v)}`}
                       onClick={() =>
                         void gravar(() => supabase.rpc(d.funcao, d.args), "Desfeito. Voltou exatamente como estava.")
                       }
@@ -323,6 +324,7 @@ function CartaoDoIngrediente({
 }) {
   const p = c.proposta;
   const novo = p ? ({ ...c.insumo, ...p.dados } as InsumoRow) : null;
+  const { t } = useVocab();
   const custo = (i: InsumoRow) => custoLegivel(i.preco_pago, i.quantidade_embalagem, i.unidade_medida);
   return (
     <Card>
@@ -348,7 +350,7 @@ function CartaoDoIngrediente({
       ) : (
         c.usos.length > 0 && (
           <p className="mt-2 text-xs text-muted">
-            Nos copos:{" "}
+            {t("N{os|as} {copos}")}:{" "}
             {c.usos.map((u) => `${u.ficha.nome_prato}, ${medida(Number(u.item.quantidade_utilizada), c.insumo)}`).join(" · ")}.
           </p>
         )
@@ -374,7 +376,7 @@ function CartaoDoIngrediente({
 }
 
 function CartaoDaTroca({
-  troca: t,
+  troca,
   copos,
   ocupado,
   onTrocar,
@@ -384,26 +386,27 @@ function CartaoDaTroca({
   ocupado: boolean;
   onTrocar: () => void;
 }) {
+  const { v, t } = useVocab();
   const custo = (i: InsumoRow) => custoLegivel(i.preco_pago, i.quantidade_embalagem, i.unidade_medida);
   return (
     <Card>
       <h2 className="text-base font-bold text-brand-deep">
-        {t.de.nome} → {t.para.nome}
+        {troca.de.nome} → {troca.para.nome}
       </h2>
       <Avisos
         mensagens={[
-          `${t.itens.length === 1 ? "1 copo usa" : `${t.itens.length} copos usam`} “${t.de.nome}”, que é o ingrediente de exemplo. Você cadastrou “${t.para.nome}”. Trocar nos copos?`,
+          `${troca.itens.length === 1 ? `1 ${v.copo} usa` : `${troca.itens.length} ${v.copos} usam`} “${troca.de.nome}”, que é o ingrediente de exemplo. Você cadastrou “${troca.para.nome}”. ${t("Trocar n{os|as} {copos}?")}`,
         ]}
       />
-      <AntesDepois ingrediente={[custo(t.de), custo(t.para)]} copos={copos} />
+      <AntesDepois ingrediente={[custo(troca.de), custo(troca.para)]} copos={copos} />
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <Botao disabled={ocupado} onClick={onTrocar}>
-          Trocar nos copos
+          {t("Trocar n{os|as} {copos}")}
         </Botao>
         <span className="text-xs text-muted">
           São coisas diferentes?{" "}
           <Link href="/insumos" className="font-semibold text-brand underline">
-            Confirme o preço de {t.de.nome}
+            Confirme o preço de {troca.de.nome}
           </Link>
         </span>
       </div>
@@ -412,6 +415,7 @@ function CartaoDaTroca({
 }
 
 function CartaoDoCopo({ cartao: c, ocupado, onConfirmar }: { cartao: CartaoCopo; ocupado: boolean; onConfirmar: () => void }) {
+  const { t } = useVocab();
   return (
     <Card>
       <h2 className="text-base font-bold text-brand-deep">{c.ficha.nome_prato}</h2>
@@ -421,7 +425,7 @@ function CartaoDoCopo({ cartao: c, ocupado, onConfirmar }: { cartao: CartaoCopo;
           href={`/fichas?copo=${c.ficha.id}`}
           className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-vivid"
         >
-          Abrir o copo
+          {t("Abrir {o|a} {copo}")}
         </Link>
         <Botao variante="secundario" disabled={ocupado} onClick={onConfirmar}>
           Está certo
@@ -454,16 +458,17 @@ function AntesDepois({
   copos: ImpactoCopo[];
   quantidades?: { uso: UsoNoCopo; de: InsumoRow; depois: number }[];
 }) {
+  const { t } = useVocab();
   const linhas = [
     ...(ingrediente[0] !== ingrediente[1]
       ? [{ nome: "Ingrediente", antes: ingrediente[0] ?? "sem preço", depois: ingrediente[1] ?? "sem preço" }]
       : []),
     ...quantidades.map((q) => ({
-      nome: `Vai no ${q.uso.ficha.nome_prato}`,
+      nome: `${t("Vai n{o|a}")} ${q.uso.ficha.nome_prato}`,
       antes: medida(Number(q.uso.item.quantidade_utilizada), q.de),
       depois: medida(q.depois, q.de),
     })),
-    ...copos.map((c) => ({ nome: `Custo do ${c.nome}`, antes: brl(c.antes), depois: brl(c.depois) })),
+    ...copos.map((c) => ({ nome: `${t("Custo d{o|a}")} ${c.nome}`, antes: brl(c.antes), depois: brl(c.depois) })),
   ];
   if (linhas.length === 0) return null;
   return (

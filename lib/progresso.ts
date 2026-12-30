@@ -12,6 +12,7 @@ import type { FichaRow, InsumoRow } from "./cardapio";
 import { normalizarNome } from "./categorias";
 import { precoPorConferir, temBloqueio } from "./conferencia";
 import { papelDoInsumo } from "./papel";
+import { VOCABULARIOS, type Vocabulario } from "./vocabulario";
 
 export const MAX_ITENS = 300;
 
@@ -86,14 +87,14 @@ export function tamanhoDoNome(nome: string): number | null {
 }
 
 /** Nome e tamanho do copo criado a partir do planejado. */
-export function copoDoPlanejado(nome: string): { nome: string; tamanhoMl: number | null } {
-  const tamanhoMl = tamanhoDoNome(nome);
+export function copoDoPlanejado(nome: string, v = VOCABULARIOS.acaiteria): { nome: string; tamanhoMl: number | null } {
+  const tamanhoMl = v.temMl ? tamanhoDoNome(nome) : null;
   return { nome: tamanhoMl ? `Copo de açaí ${nome.trim()}` : nome.trim(), tamanhoMl };
 }
 
 /** "Montar o copo de 400 ml", "Montar a barca", "Montar: Milk-shake". */
-export function textoMontar(nome: string): string {
-  if (tamanhoDoNome(nome)) return `Montar o copo de ${nome.trim()}`;
+export function textoMontar(nome: string, v: Vocabulario = VOCABULARIOS.acaiteria): string {
+  if (v.temMl && tamanhoDoNome(nome)) return `Montar o copo de ${nome.trim()}`;
   const n = normalizarNome(nome);
   if (n === "barca") return "Montar a barca";
   if (n === "combo") return "Montar o combo";
@@ -153,6 +154,7 @@ export function calcularProgresso(p: {
   insumoPorId: Map<string, InsumoRow>;
   planejados: ItemPlanejado[];
   exemplos: Map<string, number>;
+  vocab?: Vocabulario;
 }): Progresso {
   const fichas = p.fichas.map((ficha) => ({ ficha, pendencia: pendenciaDaFicha(ficha, p.insumoPorId, p.exemplos) }));
   const planejados = planejadosPendentes(p.planejados, p.fichas);
@@ -167,7 +169,7 @@ export function calcularProgresso(p: {
   const proximo: ProximoPasso | null = aberta
     ? { tipo: "ficha", id: aberta.ficha.id, texto: `Terminar: ${aberta.ficha.nome_prato}` }
     : plano
-      ? { tipo: "planejado", id: plano.id, nome: plano.nome, texto: textoMontar(plano.nome) }
+      ? { tipo: "planejado", id: plano.id, nome: plano.nome, texto: textoMontar(plano.nome, p.vocab) }
       : semNome > 0
         ? { tipo: "sem_nome", texto: "Montar o próximo item" }
         : null;
@@ -192,9 +194,6 @@ export function comoPerguntar(
   if (desde && r.created_at && Date.parse(r.created_at) >= Date.parse(desde)) return "tela";
   return r.itens_cardapio_adiado_em ? null : "faixa";
 }
-
-/** Sugestões de "Quais são eles?". */
-export const SUGESTOES_CARDAPIO = ["300 ml", "400 ml", "500 ml", "700 ml", "1 litro", "Barca", "Combo"];
 
 /** Rascunho da pergunta, guardado no aparelho até a pessoa terminar. */
 export interface Rascunho {

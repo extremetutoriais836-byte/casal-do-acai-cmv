@@ -22,6 +22,8 @@ import { revisar } from "@/lib/revisao";
 import type { FaixaInsumo } from "@/lib/sanidade";
 import { carregarTemplates, precosDeExemplo } from "@/lib/templates";
 import type { ParteTour } from "@/lib/tour";
+import type { Nicho } from "@/lib/categorias";
+import { falar, vocabulario, type Vocabulario } from "@/lib/vocabulario";
 
 export interface Contadores {
   insumos: number;
@@ -64,6 +66,8 @@ interface AppState {
   recarregarContadores: () => Promise<void>;
   /** Grava quantos itens tem no cardápio. Devolve a mensagem de erro, ou null. */
   definirItensCardapio: (n: number) => Promise<string | null>;
+  /** "O que você vende?" Devolve a mensagem de erro, ou null. */
+  definirNicho: (n: Nicho) => Promise<string | null>;
   /** "Agora não" da faixa: não pergunta de novo. */
   adiarItensCardapio: () => Promise<string | null>;
   /** "Faltam 8 dos seus 10 itens": decidido uma vez, ao abrir o app. */
@@ -81,10 +85,20 @@ export function useApp(): AppState {
   return ctx;
 }
 
+/** As palavras do tipo de loja: `t("cada {copo}")` vira "cada lanche" na hamburgueria. */
+export function useVocab(): { v: Vocabulario; t: (texto: string) => string } {
+  const nicho = useApp().restaurante?.nicho;
+  return useMemo(() => {
+    const v = vocabulario(nicho);
+    return { v, t: (texto: string) => falar(v, texto) };
+  }, [nicho]);
+}
+
 async function carregarContadores(
   restauranteId: string,
   declarado: number | null,
-  faixas: FaixaInsumo[]
+  faixas: FaixaInsumo[],
+  nicho: Nicho
 ): Promise<Contadores> {
   const custosFixos = supabase
     .from("custos_fixos")
@@ -103,7 +117,7 @@ async function carregarContadores(
     const exemplos = precosDeExemplo(templates);
     let cardapio: Contadores["cardapio"] = null;
     if (declarado !== null) {
-      const p = calcularProgresso({ declarado, fichas, insumoPorId, planejados, exemplos });
+      const p = calcularProgresso({ declarado, fichas, insumoPorId, planejados, exemplos, vocab: vocabulario(nicho) });
       cardapio = { montados: p.montados, total: p.total, proximo: linkDoPasso(p) };
     }
     return {
@@ -113,7 +127,7 @@ async function carregarContadores(
       custos,
       cardapio,
       precosDeExemplo: insumos.filter((i) => precoPorConferir(i, exemplos)).length,
-      paraRevisar: revisar({ insumos, fichas, faixas, exemplos }).total,
+      paraRevisar: revisar({ insumos, fichas, faixas, exemplos, nicho }).total,
       diasSemConferir: diasSemConferir(insumos, new Date()),
     };
   } catch (e) {
@@ -146,11 +160,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const recarregarContadores = useCallback(async () => {
     if (!restaurante) return;
-    setContadores(await carregarContadores(restaurante.id, restaurante.itens_cardapio, config.faixasInsumo));
+    setContadores(await carregarContadores(restaurante.id, restaurante.itens_cardapio, config.faixasInsumo, restaurante.nicho));
   }, [restaurante, config.faixasInsumo]);
 
   const gravarRestaurante = useCallback(
-    async (campos: Partial<Pick<Restaurante, "itens_cardapio" | "itens_cardapio_adiado_em" | "insumos_concluidos_em" | "lembrete_adiado_ate">>) => {
+    async (campos: Partial<Pick<Restaurante, "itens_cardapio" | "itens_cardapio_adiado_em" | "insumos_concluidos_em" | "lembrete_adiado_ate" | "nicho">>) => {
       if (!restaurante) return "Sua conta ainda está carregando. Tente de novo.";
       const { error } = await supabase.from("restaurantes").update(campos).eq("id", restaurante.id);
       if (error) {
@@ -158,7 +172,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return traduzErroBanco(error, "salvar");
       }
       const novo = { ...restaurante, ...campos };
-      setContadores(await carregarContadores(novo.id, novo.itens_cardapio, config.faixasInsumo));
+      setContadores(await carregarContadores(novo.id, novo.itens_cardapio, config.faixasInsumo, novo.nicho));
       setRestaurante((atual) => (atual ? { ...atual, ...campos } : atual));
       return null;
     },
@@ -193,7 +207,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       void supabase.rpc("registrar_visita").then(({ error }) => {
         if (error) console.warn("[visita] não registrou:", error.message);
       });
-      const c = await carregarContadores(u.id, r.itens_cardapio, cfg.faixasInsumo);
+      const c = await carregarContadores(u.id, r.itens_cardapio, cfg.faixasInsumo, r.nicho);
       setContadores(c);
       if (!r.onboarding_ok) setTutorialAberto(true);
       else if (cfg.lembretesAtivos) setLembrete(deveLembrar(r, c.cardapio, new Date()));
@@ -241,6 +255,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const primeiraVez = restaurante?.itens_cardapio === null;
       return gravarRestaurante({ itens_cardapio: n, ...(primeiraVez && antiga ? { lembrete_adiado_ate: amanha(hoje) } : {}) });
     },
+    definirNicho: (nicho) => gravarRestaurante({ nicho }),
     adiarItensCardapio: () => gravarRestaurante({ itens_cardapio_adiado_em: new Date().toISOString() }),
     lembrete,
     fecharLembrete: () => setLembrete(false),

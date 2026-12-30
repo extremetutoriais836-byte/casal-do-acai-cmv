@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { ArrowDown, ArrowUp, PlayCircle, X } from "lucide-react";
 import { idDoVideo } from "@/lib/ajuda";
-import { useApp } from "@/components/AppContext";
+import { useApp, useVocab } from "@/components/AppContext";
 import { marcarOnboardingOk } from "@/lib/restaurante";
 import { passosDoTour, posicionar, type Posicao } from "@/lib/tour";
 
@@ -41,7 +41,8 @@ export function TourGuiado() {
   // ficar empurrando de volta.
   const levado = useRef(-1);
 
-  const passos = useMemo(() => passosDoTour(parteTour), [parteTour]);
+  const { v } = useVocab();
+  const passos = useMemo(() => passosDoTour(parteTour, v), [parteTour, v]);
   const atual = passos[Math.min(passo, passos.length - 1)];
   const ultimo = passo === passos.length - 1;
   const naTelaCerta = !atual.rota || atual.rota === pathname;

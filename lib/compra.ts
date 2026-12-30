@@ -116,7 +116,8 @@ export interface PerguntaRendimento {
 export function perguntaRendimento(
   categoria: Categoria | null,
   compra: { quantidade: number | null; unidade: UnidadeCompra },
-  uso: Uso
+  uso: Uso,
+  copo = "o copo"
 ): PerguntaRendimento | null {
   const q = compra.quantidade ?? 1;
   const total = q > 1 ? `Some tudo: ${textoMedida(q, compra.unidade)}.` : "";
@@ -135,7 +136,7 @@ export function perguntaRendimento(
   if (conv.motivo === "precisa_peso") {
     return {
       texto: fruta ? "Quanto rendeu, já sem casca?" : "Quanto pesa?",
-      ajuda: [total, fruta ? "Pese só o que vai para o copo." : "Sem a embalagem."].filter(Boolean).join(" "),
+      ajuda: [total, fruta ? `Pese só o que vai para ${copo}.` : "Sem a embalagem."].filter(Boolean).join(" "),
       obrigatoria: true,
       unidades: dimensao(compra.unidade) === "volume" ? ["kg", "g"] : ["g", "kg"],
     };

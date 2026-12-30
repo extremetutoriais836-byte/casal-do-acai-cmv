@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronDown, TriangleAlert } from "lucide-react";
 import { supabase } from "@/lib/supabase";
-import { useApp } from "@/components/AppContext";
+import { useApp, useVocab } from "@/components/AppContext";
 import { traduzErroBanco } from "@/lib/erros";
 import { brl, num, pct } from "@/lib/format";
 import { lerNumeroBR, numeroParaCampo, type LeituraNumero } from "@/lib/numero";
@@ -72,6 +72,7 @@ export default function DashboardPage() {
 function Dashboard() {
   const copoDoLink = useSearchParams().get("copo");
   const { restaurante, config, canais, principal: canal, contadores, carregando: carregandoApp, recarregarRestaurante, tutorialAberto } = useApp();
+  const { v: vocab, t } = useVocab();
   const onde = noCanal(canal?.id ?? "ifood");
   const varios = canais.filter((c) => c.ativo).length > 1;
   const router = useRouter();
@@ -94,13 +95,13 @@ function Dashboard() {
       console.error("[dashboard] lista do cardápio:", e);
       return [];
     };
-    const [d, g, t, p] = await Promise.all([
+    const [d, g, modelos, p] = await Promise.all([
       carregarCardapio(supabase, restaurante.id),
       carregarGastoFixo(supabase, restaurante.id),
       carregarTemplates(supabase).catch(semLista),
       restaurante.itens_cardapio === null ? [] : carregarPlanejados(supabase, restaurante.id).catch(semLista),
     ]);
-    setExemplos(precosDeExemplo(t));
+    setExemplos(precosDeExemplo(modelos));
     setPlanejados(p);
     setDados(d);
     setGastoFixo(g);
@@ -144,6 +145,7 @@ function Dashboard() {
       planejados,
       exemplos,
       faixas: config.faixasInsumo,
+      nicho: restaurante.nicho,
     });
   }, [dados, restaurante, gastoFixo, canais, canal, planejados, exemplos, config.faixasInsumo]);
 
@@ -200,7 +202,7 @@ function Dashboard() {
       .eq("id", fichaId);
     if (error) {
       console.error("[dashboard] meta da ficha:", error);
-      setErro(traduzErroBanco(error, "salvar a meta deste copo"));
+      setErro(traduzErroBanco(error, t("salvar a meta dest{e|a} {copo}")));
       return;
     }
     setEditandoMeta(null);
@@ -246,9 +248,9 @@ function Dashboard() {
         <Cabecalho onde={onde} varios={varios} />
         {erro && <Erro msg={erro} />}
         <Vazio>
-          Ainda não há copo montado para calcular.{" "}
+          {t("Ainda não há {copo} {montado|montada} para calcular.")}{" "}
           <Link href="/fichas" className="font-semibold text-brand underline">
-            Montar meus copos
+            {t("Montar {meus|minhas} {copos}")}
           </Link>
           .
         </Vazio>
@@ -297,7 +299,7 @@ function Dashboard() {
             valor={restaurante.meta_lucro}
             exemplo={destaque && temPreco(destaque) ? principal : null}
             canal={canal.id}
-            onSalvar={(v) => gravar({ meta_lucro: v }, "salvar o lucro por copo")}
+            onSalvar={(v) => gravar({ meta_lucro: v }, t("salvar o lucro por {copo}"))}
           />
         </div>
 
@@ -305,7 +307,7 @@ function Dashboard() {
         {semGastoFixo && gastoFixo > 0 && (
           <CoposPorMes
             gasto={gastoFixo}
-            onSalvar={(v) => gravar({ copos_mes: v }, "salvar os copos por mês")}
+            onSalvar={(v) => gravar({ copos_mes: v }, t("salvar {os|as} {copos} por mês"))}
           />
         )}
 
@@ -351,7 +353,7 @@ function Dashboard() {
               )}
               <p className="mt-3 text-sm leading-relaxed text-white/85">
                 Depois {principal.taxa > 0 && <>da taxa {canal.id === "balcao" ? "da maquininha" : "do app"}, </>}
-                {principal.entrega > 0 && <>da entrega, </>}do custo do copo
+                {principal.entrega > 0 && <>da entrega, </>}{t("do custo d{o|a} {copo}")}
                 {!semGastoFixo && <> e da sua parte dos gastos fixos</>}, sobram{" "}
                 <strong className="text-accent">{brl(principal.sobra)}</strong> pra você em
                 cada venda.
@@ -361,7 +363,7 @@ function Dashboard() {
                 <p className="mt-2 text-xs text-white/60">
                   Esta conta está sem os gastos fixos.{" "}
                   <Link href="/custos-fixos" className="underline">
-                    Informar aluguel e copos por mês
+                    {t("Informar aluguel e {copos} por mês")}
                   </Link>
                   .
                 </p>
@@ -418,7 +420,7 @@ function Dashboard() {
           metaDaLoja={restaurante.meta_lucro}
           abrirId={copoDoLink}
           onDestacar={(id) => {
-            void gravar({ copo_principal: id }, "trocar o copo em destaque");
+            void gravar({ copo_principal: id }, t("trocar {o|a} {copo} em destaque"));
             lucro.current?.scrollIntoView({ behavior: "smooth", block: "start" });
           }}
           onMeta={gravarMetaDaFicha}
@@ -449,18 +451,18 @@ function Dashboard() {
                     ? itens.some((i) => i.estado === "lucro")
                       ? "Responda à pergunta do lucro para a gente fazer esta conta."
                       : "Confira o cadastro dos itens para a gente fazer esta conta."
-                    : "Com os preços de agora nenhum copo sobra dinheiro, então não há conta a fazer. Revise os custos."
-                  : "Diga quanto quer tirar por mês e a gente calcula quantos copos."}
+                    : t("Com os preços de agora {nenhum|nenhuma} {copo} sobra dinheiro, então não há conta a fazer. Revise os custos.")
+                  : t("Diga quanto quer tirar por mês e a gente calcula {quantos|quantas} {copos}.")}
               </p>
             ) : (
               <p className="text-sm text-ink">
                 Com esses preços, você precisa vender{" "}
                 <strong className="text-brand-deep">
-                  {meta.coposNecessarios} copos no mês
+                  {meta.coposNecessarios} {vocab.copos} no mês
                 </strong>{" "}
-                — uns <strong className="text-brand-deep">{meta.coposPorDia} por dia</strong>.
+                — {t("{uns|umas}")} <strong className="text-brand-deep">{meta.coposPorDia} por dia</strong>.
                 {gastoFixo > 0 && <> Já com os {brl(gastoFixo)} de gastos do mês pagos.</>}
-                {varios && <> Conta feita como se todos saíssem {onde}.</>}
+                {varios && <> Conta feita como se {t("{todos|todas}")} saíssem {onde}.</>}
               </p>
             )}
           </div>
@@ -484,7 +486,7 @@ function Dashboard() {
             <span className="block text-sm font-bold text-ink">Tem uma conta nova para o seu custo</span>
             <span className="mt-1 block text-sm text-muted">
               Ela olha o que o cliente costuma pegar, e não só os adicionais mais caros.{" "}
-              <span className="font-semibold text-brand underline">Comparar copo por copo</span>
+              <span className="font-semibold text-brand underline">{t("Comparar {copo} por {copo}")}</span>
             </span>
           </Link>
         )}
@@ -518,6 +520,7 @@ function Erro({ msg }: { msg: string }) {
  * ================================================================== */
 
 function ContaAberta({ r }: { r: ResultadoCopo }) {
+  const { t } = useVocab();
   return (
     <div className="border-t border-white/15 bg-black/15 px-5 py-4 text-sm">
       <dl className="space-y-1.5">
@@ -527,7 +530,7 @@ function ContaAberta({ r }: { r: ResultadoCopo }) {
             <Linha rotulo="O cliente paga, com o desconto" valor={brl(r.precoSugerido)} forte />
           </>
         )}
-        <Linha rotulo="Custo do copo" valor={brl(r.custoCopo)} />
+        <Linha rotulo={t("Custo d{o|a} {copo}")} valor={brl(r.custoCopo)} />
         <Linha
           rotulo="Sua parte dos gastos fixos"
           valor={r.fixoPorCopo > 0 ? brl(r.fixoPorCopo) : "não informado"}
@@ -537,7 +540,7 @@ function ContaAberta({ r }: { r: ResultadoCopo }) {
           <Linha rotulo={`Taxa (${num(r.taxa, 1)} %)`} valor={brl(contaDaVenda(r).find((p) => p.chave === "taxa")?.valor ?? 0)} />
         )}
         {r.entrega > 0 && <Linha rotulo="Entrega, por item" valor={brl(r.entrega)} />}
-        <Linha rotulo="Custo do copo sobre o preço" valor={pct(r.cmvPct)} />
+        <Linha rotulo={t("Custo d{o|a} {copo} sobre o preço")} valor={pct(r.cmvPct)} />
         <Linha rotulo="Quanto sobra do preço" valor={pct(r.margemPct)} />
       </dl>
 
@@ -711,12 +714,12 @@ function CampoMeta({
 }
 
 function CoposPorMes({ gasto, onSalvar }: { gasto: number; onSalvar: (v: number) => Promise<void> }) {
+  const { t } = useVocab();
   return (
     <div className="rounded-2xl border border-warn/30 bg-warn-soft p-4">
       <label className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-ink">
         <span>
-          Seus <strong>{brl(gasto)}</strong> de gastos do mês estão <strong>fora do preço</strong>. Quantos copos você
-          vende por mês?
+          Seus <strong>{brl(gasto)}</strong> de gastos do mês estão <strong>fora do preço</strong>. {t("{Quantos|Quantas} {copos} você vende por mês?")}
         </span>
         <CampoMeta
           inicial={null}
@@ -732,12 +735,13 @@ function CoposPorMes({ gasto, onSalvar }: { gasto: number; onSalvar: (v: number)
 
 /** Cartão no lugar do preço quando o cadastro do copo está pela metade. */
 function AvisoIncompleto({ item }: { item: ItemCardapio }) {
+  const { t } = useVocab();
   const texto: Record<NonNullable<ItemCardapio["motivo"]>, string> = {
-    vazio: "Este copo ainda não tem nada dentro.",
-    ingrediente_sumiu: "Um ingrediente deste copo saiu da sua lista. Abra o copo e troque ou tire esse item.",
-    bloqueio: "Um ingrediente deste copo está sem preço ou sem quantidade.",
-    sem_comida: "Este copo só tem embalagem. Falta colocar a comida.",
-    sem_embalagem: "Este copo está sem embalagem. Coloque o copo, a tampa e a colher.",
+    vazio: "Est{e|a} {copo} ainda não tem nada dentro.",
+    ingrediente_sumiu: "Um ingrediente dest{e|a} {copo} saiu da sua lista. Abra {o|a} {copo} e troque ou tire esse item.",
+    bloqueio: "Um ingrediente dest{e|a} {copo} está sem preço ou sem quantidade.",
+    sem_comida: "Est{e|a} {copo} só tem embalagem. Falta colocar a comida.",
+    sem_embalagem: "Est{e|a} {copo} está sem embalagem. Coloque {asEmbalagens}.",
   };
   return (
     <div className="flex items-start gap-3 rounded-2xl border border-warn/30 bg-warn-soft p-5">
@@ -746,13 +750,13 @@ function AvisoIncompleto({ item }: { item: ItemCardapio }) {
         <p className="text-xs uppercase tracking-wide text-muted">{item.ficha.nome_prato}</p>
         <p className="mt-1 text-lg font-extrabold text-ink">Confira o cadastro</p>
         <p className="mt-1 text-sm text-ink">
-          {item.motivo && texto[item.motivo]} Do jeito que está, o preço sairia errado, então a gente não sugere nenhum.
+          {item.motivo && t(texto[item.motivo])} Do jeito que está, o preço sairia errado, então a gente não sugere nenhum.
         </p>
         <Link
           href={item.motivo === "bloqueio" ? "/insumos" : `/fichas?copo=${item.ficha.id}`}
           className="mt-3 inline-block text-sm font-semibold text-brand underline"
         >
-          {item.motivo === "bloqueio" ? "Abrir os ingredientes" : "Abrir este copo"}
+          {item.motivo === "bloqueio" ? "Abrir os ingredientes" : t("Abrir est{e|a} {copo}")}
         </Link>
       </div>
     </div>

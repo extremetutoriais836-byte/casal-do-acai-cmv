@@ -1,9 +1,10 @@
 import type { LucideIcon } from "lucide-react";
-import { ShoppingBasket, CupSoda, Receipt, TrendingUp } from "lucide-react";
+import { CupSoda, Hamburger, Pizza, Receipt, ShoppingBasket, Soup, TrendingUp, UtensilsCrossed } from "lucide-react";
+import type { Nicho } from "@/lib/categorias";
 
 /**
  * As QUATRO etapas do app, NESTA ORDEM. É uma sequência, não um menu.
- * Rótulos na linguagem do dono de açaiteria (briefing §7).
+ * Rótulos na linguagem do dono da loja (briefing §7), com as marcas de `falar`.
  * `etapa` liga o item ao contador de progresso.
  */
 export interface NavItem {
@@ -16,6 +17,15 @@ export interface NavItem {
   requer: "insumos" | "fichas" | "copos_mes" | null;
 }
 
+/** O desenho da etapa 2 acompanha o que a loja vende. */
+export const ICONE_NICHO: Record<Nicho, LucideIcon> = {
+  acaiteria: CupSoda,
+  hamburgueria: Hamburger,
+  marmitaria: Soup,
+  pizzaria: Pizza,
+  outro: UtensilsCrossed,
+};
+
 export const NAV_ITENS: NavItem[] = [
   {
     href: "/insumos",
@@ -27,7 +37,7 @@ export const NAV_ITENS: NavItem[] = [
   },
   {
     href: "/fichas",
-    label: "O que vai em cada copo",
+    label: "O que vai em cada {copo}",
     descricao: "Monte como você serve",
     icon: CupSoda,
     etapa: 2,

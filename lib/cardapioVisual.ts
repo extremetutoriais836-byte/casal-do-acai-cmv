@@ -11,6 +11,8 @@ import { perguntarLucro } from "./lucro";
 import { calcularProgresso, linkDoPasso, pendenciaDaFicha, type ItemPlanejado, type Pendencia, type Progresso } from "./progresso";
 import { revisar } from "./revisao";
 import type { FaixaInsumo } from "./sanidade";
+import type { Nicho } from "./categorias";
+import { vocabulario } from "./vocabulario";
 
 /**
  *  incompleto  falta comida, embalagem, preço ou um ingrediente: SEM preço
@@ -71,9 +73,11 @@ export function montarCardapioVisual(p: {
   planejados: ItemPlanejado[];
   exemplos: Map<string, number>;
   faixas: FaixaInsumo[];
+  /** Ausente = açaiteria. */
+  nicho?: Nicho;
 }): CardapioVisual {
   const { insumoPorId, exemplos } = p;
-  const revisao = revisar({ insumos: p.insumos, fichas: p.fichas, faixas: p.faixas, exemplos });
+  const revisao = revisar({ insumos: p.insumos, fichas: p.fichas, faixas: p.faixas, exemplos, nicho: p.nicho });
   const comAlerta = new Set([
     ...revisao.copos.map((c) => c.ficha.id),
     ...revisao.ingredientes.flatMap((c) => c.usos.map((u) => u.ficha.id)),
@@ -102,6 +106,7 @@ export function montarCardapioVisual(p: {
     insumoPorId,
     planejados: p.planejados,
     exemplos,
+    vocab: vocabulario(p.nicho),
   });
   return {
     itens,

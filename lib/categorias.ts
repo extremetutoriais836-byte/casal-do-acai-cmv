@@ -22,10 +22,17 @@ export type Categoria =
   | "cobertura"
   | "seco"
   | "queijo"
-  | "liquido";
+  | "liquido"
+  | "carne"
+  | "pao"
+  | "verdura"
+  | "molho";
 
-/** Ramo do negócio. Hoje só açaiteria; a Etapa 5 traz os outros. */
-export type Nicho = "acaiteria" | "hamburgueria" | "marmitaria" | "pizzaria";
+/** O que a loja vende (`restaurantes.nicho`; vazio = açaiteria). */
+export type Nicho = "acaiteria" | "hamburgueria" | "marmitaria" | "pizzaria" | "outro";
+
+/** Regras que só valem fora da açaiteria: lá, nada muda de categoria. */
+const FORA_DO_ACAI: Nicho[] = ["hamburgueria", "marmitaria", "pizzaria", "outro"];
 
 export const NOME_CATEGORIA: Record<Categoria, string> = {
   embalagem: "Embalagem e item inteiro",
@@ -38,7 +45,19 @@ export const NOME_CATEGORIA: Record<Categoria, string> = {
   seco: "Seco",
   queijo: "Queijo",
   liquido: "Líquido",
+  carne: "Carne",
+  pao: "Pão e massa",
+  verdura: "Verdura e legume",
+  molho: "Molho",
 };
+
+/** Os tipos que aparecem na lista do cadastro. O gelado e afins são de açaiteria. */
+export function categoriasDoNicho(nicho: Nicho): Categoria[] {
+  const todas = Object.keys(NOME_CATEGORIA) as Categoria[];
+  const novas: Categoria[] = ["carne", "pao", "verdura", "molho"];
+  if (nicho === "acaiteria") return todas.filter((c) => !novas.includes(c));
+  return nicho === "outro" ? todas : ["embalagem", ...novas, "queijo", "seco", "liquido", "fruta", "creme"];
+}
 
 /** Sem acento, minúsculo, espaços simples. */
 export function normalizarNome(nome: string): string {
@@ -68,6 +87,26 @@ const REGRAS: Regra[] = [
   },
   // Marmita é embalagem na açaiteria; nas outras (Etapa 5) é o próprio produto.
   { categoria: "embalagem", termos: ["marmita"], nichos: ["acaiteria"] },
+  { categoria: "embalagem", termos: ["marmitex", "talher", "caixa de", "caixa para", "papel"], nichos: FORA_DO_ACAI },
+  { categoria: "molho", termos: ["molho", "maionese", "ketchup", "catchup", "mostarda", "barbecue"], nichos: FORA_DO_ACAI },
+  { categoria: "pao", termos: ["pao", "paes", "massa"], nichos: FORA_DO_ACAI },
+  {
+    categoria: "carne",
+    termos: [
+      "carne", "hamburguer", "blend", "frango", "bacon", "calabresa", "linguica", "presunto",
+      "costela", "patinho", "acem", "picanha", "porco", "peixe", "salsicha", "pepperoni",
+    ],
+    nichos: FORA_DO_ACAI,
+  },
+  { categoria: "queijo", termos: ["requeijao", "cheddar", "catupiry"], nichos: FORA_DO_ACAI },
+  {
+    categoria: "verdura",
+    termos: [
+      "alface", "tomate", "cebola", "rucula", "picles", "batata", "cenoura", "repolho",
+      "pimentao", "milho", "couve", "beterraba", "pepino", "abobrinha",
+    ],
+    nichos: FORA_DO_ACAI,
+  },
   { categoria: "leite_condensado", termos: ["leite condensado", "condensado"] },
   {
     categoria: "po",
@@ -134,6 +173,10 @@ const SUGESTAO: Record<Categoria, UnidadesSugeridas> = {
   seco: { custo: "kg", ficha: "g" },
   queijo: { custo: "kg", ficha: "g" },
   liquido: { custo: "L", ficha: "ml" },
+  carne: { custo: "kg", ficha: "g" },
+  pao: { custo: "un", ficha: "un" },
+  verdura: { custo: "kg", ficha: "g" },
+  molho: { custo: "kg", ficha: "g" },
 };
 
 /**

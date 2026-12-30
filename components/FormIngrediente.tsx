@@ -5,9 +5,10 @@ import { Plus, TriangleAlert } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { AvisoNumero } from "@/components/AvisoNumero";
 import { Ajuda } from "@/components/Ajuda";
+import { useVocab } from "@/components/AppContext";
 import { Botao, Card, Input, Rotulo, Select } from "@/components/ui";
 import { quantidadeArmazenada, quantidadeBase, type InsumoRow } from "@/lib/cardapio";
-import { categoriaPeloNome, NOME_CATEGORIA, type Categoria } from "@/lib/categorias";
+import { categoriaPeloNome, categoriasDoNicho, NOME_CATEGORIA, type Categoria } from "@/lib/categorias";
 import {
   estimarPeso,
   FORMAS_COMPRA,
@@ -53,7 +54,7 @@ interface ItemUso {
 
 const NOME_USO: Record<Uso, string> = { g: "gramas", ml: "ml", un: "unidades" };
 const TEXTO_USO_DESCONHECIDO =
-  "Não deu para ver em quais copos este ingrediente está. Sem isso, nada é salvo, para o custo deles não ficar errado.";
+  "Não deu para ver em quais {copos} este ingrediente está. Sem isso, nada é salvo, para o custo del{es|as} não ficar errado.";
 
 const falhaTexto = (mensagem: string): Falha => ({ ok: false, motivo: "texto", mensagem });
 const arredondar = (n: number) => Math.round(n * 10000) / 10000;
@@ -96,6 +97,7 @@ export function FormIngrediente({
   onSalvo: (id: string) => Promise<void> | void;
   onCancelar: () => void;
 }) {
+  const { v, t } = useVocab();
   const [inicial] = useState(() => (original ? deInsumoSalvo(original) : null));
   const [rendimentoInicial] = useState(() =>
     inicial?.rendimento?.quantidade ? medidaLegivel(inicial.rendimento.quantidade, inicial.rendimento.unidade) : null
@@ -148,7 +150,7 @@ export function FormIngrediente({
     return (data as unknown as Linha[]).map((l) => ({
       id: l.id,
       quantidade: Number(l.quantidade_utilizada),
-      copo: l.fichas_tecnicas?.nome_prato ?? "Copo",
+      copo: l.fichas_tecnicas?.nome_prato ?? "Item",
       tamanhoMl: l.fichas_tecnicas?.tamanho_ml ?? null,
     }));
   }, [idOriginal]);
@@ -167,13 +169,16 @@ export function FormIngrediente({
 
   /* ---------------- o que dá para deduzir do que já foi digitado ---------------- */
 
-  const categoria: Categoria | null = tipo === "outro" ? null : tipo ?? categoriaPeloNome(nome);
+  const categoria: Categoria | null = tipo === "outro" ? null : tipo ?? categoriaPeloNome(nome, v.nicho);
+  // Um tipo salvo que não está na lista desta loja continua aparecendo.
+  const lista = categoriasDoNicho(v.nicho);
+  const categorias = categoria && !lista.includes(categoria) ? [...lista, categoria] : lista;
   const forma: UnidadeCompra =
-    formaEscolhida ?? (categoria === "embalagem" ? "un" : categoria === "liquido" ? "L" : "kg");
+    formaEscolhida ?? (categoria === "embalagem" || categoria === "pao" ? "un" : categoria === "liquido" ? "L" : "kg");
   const possiveis = usosPossiveis(forma);
   const uso = usoEscolhido && possiveis.includes(usoEscolhido) ? usoEscolhido : usoSugerido(categoria, forma);
   const compra = { quantidade: numero(compraQtd), unidade: forma };
-  const pergunta = uso ? perguntaRendimento(categoria, compra, uso) : null;
+  const pergunta = uso ? perguntaRendimento(categoria, compra, uso, t("{o|a} {copo}")) : null;
   const unidadeRend = rendUnidade && pergunta?.unidades.includes(rendUnidade) ? rendUnidade : pergunta?.unidades[0] ?? "g";
   const estimativa = pergunta && uso === "g" ? estimarPeso(nome, compra, pesos) : null;
   const mudouMedida = original !== null && uso !== null && usoDe(original.unidade_medida) !== uso;
@@ -215,7 +220,7 @@ export function FormIngrediente({
           alertasPendentes(
             conferirItem(
               { nomeInsumo: nome, categoria, unidadeInsumo: comoUnidade(original!.unidade_medida), quantidade: i.quantidade },
-              { tamanhoMl: i.tamanhoMl }
+              { tamanhoMl: i.tamanhoMl, nicho: v.nicho }
             ),
             confirmados
           ).length > 0
@@ -274,7 +279,7 @@ export function FormIngrediente({
     const lp = lerNumeroBR(preco);
     if (!lp.ok) f.preco = lp;
     else if (lp.valor === 0) f.preco = falhaTexto("O preço não pode ser zero. Coloque quanto você pagou.");
-    if (!uso) f.uso = falhaTexto("Escolha como você mede no copo.");
+    if (!uso) f.uso = falhaTexto(t("Escolha como você mede n{o|a} {copo}."));
     if (pergunta && (pergunta.obrigatoria || rendimento.trim())) {
       const lr = lerNumeroBR(rendimento);
       if (!lr.ok) f.rendimento = lr.motivo === "vazio" ? falhaTexto("Sem isso não dá para fazer a conta.") : lr;
@@ -283,13 +288,13 @@ export function FormIngrediente({
     if (mostrarCopos) {
       for (const i of itens as ItemUso[]) {
         const l = lerNumeroBR(campoDoCopo(i));
-        if (!l.ok) f[i.id] = l.motivo === "vazio" ? falhaTexto("Coloque quanto vai neste copo.") : l;
+        if (!l.ok) f[i.id] = l.motivo === "vazio" ? falhaTexto(t("Coloque quanto vai nest{e|a} {copo}.")) : l;
         else if (l.valor === 0) f[i.id] = falhaTexto("Precisa ser maior que zero.");
       }
     }
     setFalhas(f);
     if (Object.keys(f).length > 0) return setErro("Confira os campos marcados.");
-    if (semCopos) return setErro(itens === "carregando" ? "Só um instante, vendo em quais copos ele está…" : "Toque em “Tentar de novo”, aqui em cima.");
+    if (semCopos) return setErro(itens === "carregando" ? t("Só um instante, vendo em quais {copos} ele está…") : "Toque em “Tentar de novo”, aqui em cima.");
     if (!linha || !uso) return setErro("Não deu para fechar a conta. Confira a quantidade e quanto rendeu.");
 
     // Confere o que VAI para o banco, com as mesmas casas decimais, para a
@@ -299,7 +304,7 @@ export function FormIngrediente({
       inicial !== null && inicial.compra.quantidade === salvo.compra.quantidade && inicial.compra.unidade === salvo.compra.unidade;
     const alertas = conferirInsumo(
       { ...salvo, comoCompra: compraIgual ? inicial.comoCompra : null },
-      { faixas }
+      { faixas, nicho: v.nicho }
     );
     const bloqueio = alertas.find((a) => a.nivel === "bloqueia");
     if (bloqueio) return setErro(bloqueio.mensagem);
@@ -322,7 +327,7 @@ export function FormIngrediente({
       alertas.push(
         ...conferirItem(
           { nomeInsumo: nome, categoria, unidadeInsumo: comoUnidade(linha.unidade_medida), quantidade },
-          { tamanhoMl: i.tamanhoMl }
+          { tamanhoMl: i.tamanhoMl, nicho: v.nicho }
         )
       );
     }
@@ -362,7 +367,7 @@ export function FormIngrediente({
       if (error.hint === "itens_mudaram") {
         setItens("carregando");
         setItens(await buscarItens());
-        setErro("Os copos com este ingrediente mudaram enquanto você editava. Nada foi salvo. Confira de novo.");
+        setErro(t("{Os|As} {copos} com este ingrediente mudaram enquanto você editava. Nada foi salvo. Confira de novo."));
         return;
       }
       setErro(traduzErroBanco(error, "salvar o ingrediente"));
@@ -394,7 +399,7 @@ export function FormIngrediente({
                 setNome(e.target.value);
                 mexeu("nome");
               }}
-              placeholder="Ex: Banana"
+              placeholder={`Ex: ${v.exemploIngrediente}`}
             />
             {aviso("nome")}
           </label>
@@ -409,7 +414,7 @@ export function FormIngrediente({
               }}
             >
               {!tipo && !categoria && <option value="">Escolha, se souber</option>}
-              {(Object.keys(NOME_CATEGORIA) as Categoria[]).map((k) => (
+              {categorias.map((k) => (
                 <option key={k} value={k}>
                   {NOME_CATEGORIA[k]}
                 </option>
@@ -474,7 +479,7 @@ export function FormIngrediente({
 
           {possiveis.length > 1 && (
             <label>
-              <Rotulo>No copo, você mede em</Rotulo>
+              <Rotulo>{t("N{o|a} {copo}, você mede em")}</Rotulo>
               <Select
                 value={uso ?? ""}
                 disabled={semCopos}
@@ -555,7 +560,7 @@ export function FormIngrediente({
 
           {itens === "falhou" && (
             <div className="rounded-lg bg-warn-soft px-3 py-2 text-xs text-ink sm:col-span-2" role="alert">
-              {TEXTO_USO_DESCONHECIDO}{" "}
+              {t(TEXTO_USO_DESCONHECIDO)}{" "}
               <button
                 type="button"
                 className="font-semibold text-brand underline"
@@ -571,11 +576,11 @@ export function FormIngrediente({
 
           {mostrarCopos && uso && (
             <div className="rounded-xl bg-surface p-3 ring-1 ring-line sm:col-span-2">
-              <p className="text-sm font-semibold text-ink">Quanto vai em cada copo?</p>
+              <p className="text-sm font-semibold text-ink">{t("Quanto vai em cada {copo}?")}</p>
               <p className="mb-2 text-xs text-muted">
                 {mudouMedida
-                  ? `Este ingrediente passa a ser medido em ${NOME_USO[uso]}. Confira cada copo.`
-                  : "Tem quantidade que parece errada. O ingrediente e os copos são salvos juntos."}
+                  ? `Este ingrediente passa a ser medido em ${NOME_USO[uso]}. ${t("Confira cada {copo}.")}`
+                  : t("Tem quantidade que parece errada. O ingrediente e {os|as} {copos} são salvos juntos.")}
               </p>
               <ul className="space-y-2">
                 {itens.map((i) => {
@@ -583,7 +588,7 @@ export function FormIngrediente({
                   const alerta = valor
                     ? conferirItem(
                         { nomeInsumo: nome, categoria, unidadeInsumo: uso, quantidade: valor },
-                        { tamanhoMl: i.tamanhoMl }
+                        { tamanhoMl: i.tamanhoMl, nicho: v.nicho }
                       )[0]
                     : undefined;
                   const trocar = (t: string) => {
@@ -595,7 +600,7 @@ export function FormIngrediente({
                       <div className="flex items-center gap-2">
                         <span className="min-w-0 flex-1 truncate text-sm text-ink">{i.copo}</span>
                         <Input
-                          aria-label={`Quanto vai no ${i.copo}`}
+                          aria-label={`${t("Quanto vai n{o|a}")} ${i.copo}`}
                           inputMode="decimal"
                           className="w-24"
                           value={campoDoCopo(i)}
@@ -671,7 +676,7 @@ export function FormIngrediente({
           </p>
           {conferencia.copos.length > 0 && (
             <p className="mt-1 text-xs text-muted">
-              Nos copos: {conferencia.copos.map((x) => `${x.nome}, ${x.texto}`).join(" · ")}.
+              {t("N{os|as} {copos}")}: {conferencia.copos.map((x) => `${x.nome}, ${x.texto}`).join(" · ")}.
             </p>
           )}
           {impacto?.(conferencia.linha, conferencia.itens)}

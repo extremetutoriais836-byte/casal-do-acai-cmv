@@ -38,6 +38,7 @@ import {
   type UnidadeCompra,
   type UnidadeMedida,
 } from "./unidades";
+import { falar, vocabulario } from "./vocabulario";
 
 /* ------------------------------------------------------------------ */
 /* Faixas                                                              */
@@ -76,11 +77,19 @@ export const FAIXAS_INSUMO_PADRAO: FaixaInsumo[] = [
   { categoria: "seco", por: "kg", min: 8, max: 80 },
   { categoria: "queijo", por: "kg", min: 20, max: 90 },
   { categoria: "liquido", por: "L", min: 2, max: 40 },
+  // Etapa 5: só para os outros tipos de loja. Também só perguntam, não travam.
+  { categoria: "carne", por: "kg", min: 10, max: 150 },
+  { categoria: "pao", por: "un", min: 0.2, max: 8 },
+  { categoria: "pao", por: "kg", min: 3, max: 50 },
+  { categoria: "verdura", por: "kg", min: 1.5, max: 60 },
+  { categoria: "molho", por: "kg", min: 5, max: 90 },
+  { categoria: "molho", por: "L", min: 5, max: 90 },
 ];
 
 const CATEGORIAS: Categoria[] = [
   "embalagem", "fruta", "gelado", "po", "leite_condensado",
   "creme", "cobertura", "seco", "queijo", "liquido",
+  "carne", "pao", "verdura", "molho",
 ];
 
 const TEXTO_POR: Record<Base, string> = { kg: "o quilo", L: "o litro", un: "a unidade" };
@@ -156,7 +165,8 @@ export type CodigoAlerta =
   | "item_invalido"
   | "item_quase_zero"
   | "soma_fora_do_tamanho"
-  | "sem_base_gelada";
+  | "sem_base_gelada"
+  | "sem_principal";
 
 export interface Alerta {
   codigo: CodigoAlerta;
@@ -452,7 +462,7 @@ export function conferirItem(i: ItemParaConferir, opcoes: OpcoesItem = {}): Aler
     alerta.sugestao = i.quantidade * 1000;
     alerta.mensagem += `Você quis dizer ${textoNumero(provavel)} ${sigla}?`;
   } else {
-    alerta.mensagem += `${d === "massa" ? "Quantos gramas" : "Quantos ml"} vão neste copo?`;
+    alerta.mensagem += `${d === "massa" ? "Quantos gramas" : "Quantos ml"} vão ${falar(vocabulario(nicho), "nest{e|a} {copo}")}?`;
   }
   return [alerta];
 }
@@ -504,6 +514,15 @@ export function conferirProduto(p: ProdutoParaConferir, nicho: Nicho = "acaiteri
         mensagem: "Este copo não tem açaí, cupuaçu nem sorvete. Está certo?",
       });
     }
+  }
+  if (nicho === "hamburgueria" && p.itens.length > 0 && !p.itens.some((i) => categoriaDoItem(i, nicho) === "carne")) {
+    alertas.push({
+      codigo: "sem_principal",
+      nivel: "pergunta",
+      campo: "produto",
+      chave: "sem_principal",
+      mensagem: "Este lanche não tem carne. Está certo?",
+    });
   }
   return alertas;
 }

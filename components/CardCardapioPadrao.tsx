@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Sparkles } from "lucide-react";
+import { useVocab } from "@/components/AppContext";
 import { supabase } from "@/lib/supabase";
 import { importarCardapioPadrao } from "@/lib/templates";
 import { traduzErroBanco, type ErroBanco } from "@/lib/erros";
@@ -24,6 +25,7 @@ export function CardCardapioPadrao({
   coposDepois?: boolean;
   onPronto: (mensagem: string) => void;
 }) {
+  const { v, t } = useVocab();
   const [importando, setImportando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
 
@@ -31,7 +33,7 @@ export function CardCardapioPadrao({
     setErro(null);
     setImportando(true);
     try {
-      const r = await importarCardapioPadrao(supabase, restauranteId);
+      const r = await importarCardapioPadrao(supabase, restauranteId, v.nicho);
 
       if (r.fichasCriadas === 0 && r.insumosCriados === 0) {
         onPronto("Seu cardápio padrão já estava montado. Nada foi duplicado.");
@@ -39,7 +41,7 @@ export function CardCardapioPadrao({
       }
 
       if (coposDepois) {
-        onPronto("Pronto. Agora confira o preço de cada ingrediente. Os copos aparecem quando você terminar.");
+        onPronto(t("Pronto. Agora confira o preço de cada ingrediente. {Os|As} {copos} aparecem quando você terminar."));
         return;
       }
 
@@ -50,7 +52,7 @@ export function CardCardapioPadrao({
         );
       }
       if (r.fichasCriadas > 0) {
-        partes.push(r.fichasCriadas === 1 ? "1 copo" : `${r.fichasCriadas} copos`);
+        partes.push(`${r.fichasCriadas} ${r.fichasCriadas === 1 ? v.copo : v.copos}`);
       }
       onPronto(
         `Pronto: ${partes.join(" e ")} criados. Agora troque os preços pelos da sua última compra.`
@@ -71,8 +73,7 @@ export function CardCardapioPadrao({
         </p>
         <h2 className="mt-2 text-lg font-extrabold">Comece com o cardápio padrão</h2>
         <p className="mt-2 text-sm leading-relaxed text-white/80">
-          Ingredientes, embalagens e os copos de 300 ml a 1 litro já montados, com os
-          adicionais grátis configurados. Você só troca os preços.
+          {v.padrao}
         </p>
 
         {erro && (

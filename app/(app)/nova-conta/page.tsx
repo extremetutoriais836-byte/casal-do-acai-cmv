@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { TriangleAlert } from "lucide-react";
-import { useApp } from "@/components/AppContext";
+import { useApp, useVocab } from "@/components/AppContext";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { PiorCaso } from "@/components/PrecoPorCanal";
 import { comMudanca, PreferenciasAdicionais, type MudancaAdicionais } from "@/components/PreferenciasAdicionais";
@@ -27,6 +27,7 @@ import { carregarTemplates, precosDeExemplo } from "@/lib/templates";
  */
 export default function NovaContaPage() {
   const { restaurante, canais, config, recarregarRestaurante, recarregarContadores } = useApp();
+  const { v, t } = useVocab();
   const [dados, setDados] = useState<DadosCardapio | null>(null);
   const [gastoFixo, setGastoFixo] = useState(0);
   const [exemplos, setExemplos] = useState<Map<string, number>>(new Map());
@@ -39,19 +40,19 @@ export default function NovaContaPage() {
   const carregar = useCallback(async () => {
     if (!lojaId) return;
     try {
-      const [d, g, t] = await Promise.all([
+      const [d, g, modelos] = await Promise.all([
         carregarCardapio(supabase, lojaId),
         carregarGastoFixo(supabase, lojaId),
         carregarTemplates(supabase),
       ]);
       setDados(d);
       setGastoFixo(g);
-      setExemplos(precosDeExemplo(t));
+      setExemplos(precosDeExemplo(modelos));
     } catch (e) {
       console.error("[nova conta] não carregou:", e);
-      setErro(traduzErroBanco(e as never, "carregar seus copos"));
+      setErro(traduzErroBanco(e as never, t("carregar {seus|suas} {copos}")));
     }
-  }, [lojaId]);
+  }, [lojaId, t]);
 
   useEffect(() => {
     void (async () => {
@@ -79,8 +80,8 @@ export default function NovaContaPage() {
     [dados, restaurante, ligados, gastoFixo]
   );
   const alertas = useMemo(
-    () => (dados ? revisar({ insumos: dados.insumos, fichas: dados.fichas, faixas: config.faixasInsumo, exemplos }).total : 0),
-    [dados, config.faixasInsumo, exemplos]
+    () => (dados ? revisar({ insumos: dados.insumos, fichas: dados.fichas, faixas: config.faixasInsumo, exemplos, nicho: v.nicho }).total : 0),
+    [dados, config.faixasInsumo, exemplos, v]
   );
 
   async function mudar(fichaId: string, m: MudancaAdicionais) {
@@ -108,7 +109,7 @@ export default function NovaContaPage() {
       console.error("[nova conta] trocar:", error);
       setErro(traduzErroBanco(error, "trocar a conta"));
     } else {
-      setAviso(regra === 2 ? "Pronto. A conta nova vale para todos os copos." : "Voltou para a conta de antes. Seus preços são os mesmos de lá.");
+      setAviso(regra === 2 ? t("Pronto. A conta nova vale para {todos os|todas as} {copos}.") : "Voltou para a conta de antes. Seus preços são os mesmos de lá.");
       await recarregarRestaurante();
       await recarregarContadores();
     }
@@ -151,9 +152,9 @@ export default function NovaContaPage() {
       <>
         <Titulo />
         <Vazio>
-          Ainda não há copo montado para comparar.{" "}
+          {t("Ainda não há {copo} {montado|montada} para comparar.")}{" "}
           <Link href="/fichas" className="font-semibold text-brand underline">
-            Montar meus copos
+            {t("Montar {meus|minhas} {copos}")}
           </Link>
           .
         </Vazio>
@@ -180,7 +181,7 @@ export default function NovaContaPage() {
             média dos outros.
           </li>
           <li>
-            <strong>Folga:</strong> na nova, vale só para a comida. {emUso ? "Antes valia" : "Hoje vale"} também para copo, tampa e colher.
+            <strong>Folga:</strong> na nova, vale só para a comida. {emUso ? "Antes valia" : "Hoje vale"} {t("também para {asEmbalagens}.")}
           </li>
           <li>
             <strong>O outro lado:</strong> se o cliente pegar os mais caros, sobra menos. Esse valor aparece sempre ao lado do preço.
@@ -189,13 +190,13 @@ export default function NovaContaPage() {
         {comparaveis > 0 && (
           <p className="mt-3 rounded-lg bg-surface px-3 py-2 text-sm text-ink ring-1 ring-line">
             {Math.abs(diferencaMedia) < 0.005 ? (
-              "O custo médio dos seus copos não muda."
+              t("O custo médio d{os seus|as suas} {copos} não muda.")
             ) : (
               <>
-                O custo {diferencaMedia < 0 ? "cai" : "sobe"} <strong>{brl(Math.abs(diferencaMedia))}</strong> por copo, em média.
+                O custo {diferencaMedia < 0 ? "cai" : "sobe"} <strong>{brl(Math.abs(diferencaMedia))}</strong> {t("por {copo}")}, em média.
               </>
             )}{" "}
-            O preço sugerido muda em <strong>{mudamPreco}</strong> de {comparaveis} {comparaveis === 1 ? "copo" : "copos"}.
+            O preço sugerido muda em <strong>{mudamPreco}</strong> de {comparaveis} {comparaveis === 1 ? v.copo : v.copos}.
           </p>
         )}
       </Card>
@@ -236,7 +237,7 @@ export default function NovaContaPage() {
       <ConfirmDialog
         aberto={confirmar}
         titulo="Usar a nova conta?"
-        mensagem={`O custo e o preço sugerido de todos os copos passam para a conta nova. ${
+        mensagem={`O custo e o preço sugerido ${t("de {todos os|todas as} {copos}")} passam para a conta nova. ${
           mudamPreco === 0 ? "Nenhum preço sugerido muda agora." : `O preço sugerido muda em ${mudamPreco} de ${comparaveis}.`
         } Dá para voltar aqui mesmo.`}
         confirmarLabel="Usar a nova conta"
@@ -250,11 +251,12 @@ export default function NovaContaPage() {
 }
 
 function Titulo() {
+  const { t } = useVocab();
   return (
     <PageTitulo
       etapa="Consultar"
       titulo="Nova conta do CMV"
-      subtitulo="Compare o custo e o preço de cada copo antes de trocar. Quem decide é você."
+      subtitulo={t("Compare o custo e o preço de cada {copo} antes de trocar. Quem decide é você.")}
     />
   );
 }

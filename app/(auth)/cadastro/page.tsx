@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { Logo } from "@/components/Logo";
 import { PassosAssinatura } from "@/components/PassosAssinatura";
+import { EscolhaNicho } from "@/components/OQueVende";
+import type { Nicho } from "@/lib/categorias";
 import { diasTesteDe } from "@/lib/acesso";
 import { diasGratis, regraRenovacao } from "@/lib/oferta";
 import { traduzErroAuth, traduzExcecao } from "@/lib/erros";
@@ -15,6 +17,7 @@ export default function CadastroPage() {
   const router = useRouter();
   const [nome, setNome] = useState("");
   const [nomeLoja, setNomeLoja] = useState("");
+  const [nicho, setNicho] = useState<Nicho | null>(null);
   const [email, setEmail] = useState("");
   const [telefone, setTelefone] = useState("");
   const [senha, setSenha] = useState("");
@@ -53,6 +56,10 @@ export default function CadastroPage() {
       setErro("Informe o nome da sua loja.");
       return;
     }
+    if (!nicho) {
+      setErro("Diga o que você vende.");
+      return;
+    }
     if (!telefoneValido(telefone)) {
       setErro("Informe um WhatsApp válido com DDD. Ex: (11) 98765-4321");
       return;
@@ -76,6 +83,7 @@ export default function CadastroPage() {
           data: {
             nome,
             nome_loja: nomeLoja.trim(),
+            nicho,
             telefone: telefoneParaArmazenar(telefone),
           },
         },
@@ -153,10 +161,15 @@ export default function CadastroPage() {
             type="text"
             value={nomeLoja}
             onChange={setNomeLoja}
-            placeholder="Ex: Açaí da Praça"
+            placeholder="Ex: Cantinho da Praça"
             ajuda="É o nome que vai aparecer aqui no app."
             required
           />
+          <div>
+            <p className="text-sm font-medium text-ink">O que você vende?</p>
+            <p className="mb-2 text-xs text-muted">Vende mais de uma coisa? Escolha a principal.</p>
+            <EscolhaNicho valor={nicho} onEscolher={setNicho} />
+          </div>
           <Campo label="E-mail" type="email" value={email} onChange={setEmail} autoComplete="email" required />
           <Campo
             label="WhatsApp"

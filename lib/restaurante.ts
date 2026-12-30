@@ -3,7 +3,9 @@
 import type { User } from "@supabase/supabase-js";
 import { carregarCanais, entregaPorItem, type Canal, type LinhaCanal } from "./canais";
 import { ehPlataforma, type PlataformaId } from "./plataformas";
+import type { Nicho } from "./categorias";
 import { supabase } from "./supabase";
+import { nichoDe } from "./vocabulario";
 import {
   FOLGA_PADRAO_PCT,
   META_LUCRO_PADRAO,
@@ -31,6 +33,8 @@ export interface Restaurante {
   folga_pct: number;
   /** Estimativa de copos vendidos no mês — rateia o gasto fixo. */
   copos_mes: number | null;
+  /** O que a loja vende. Vazio no banco = açaiteria. */
+  nicho: Nicho;
   /** Quanto o lojista quer tirar por mês, em reais. */
   meta_mensal: number | null;
   /** Ficha destacada no dashboard. */
@@ -81,7 +85,7 @@ export async function ensureRestauranteDoUsuario(user: User): Promise<Restaurant
   const nome =
     (user.user_metadata?.nome as string | undefined)?.trim() ||
     user.email?.split("@")[0] ||
-    "Minha açaiteria";
+    "Minha loja";
 
   // Cria se não existir (id = auth.uid()). ignoreDuplicates evita corrida.
   const meta = user.user_metadata ?? {};
@@ -91,6 +95,7 @@ export async function ensureRestauranteDoUsuario(user: User): Promise<Restaurant
     email: user.email ?? null,
     telefone: (meta.telefone as string | undefined) ?? null,
     nome_loja: (meta.nome_loja as string | undefined)?.trim() || nome,
+    ...(meta.nicho ? { nicho: nichoDe(meta.nicho) } : {}),
   };
 
   const error = await upsertTolerante(payload);
@@ -122,7 +127,7 @@ export async function getRestaurante(id: string): Promise<Restaurante> {
         "modelo_entrega, taxa_plataforma, meta_lucro, bloqueado, " +
         "folga_pct, copos_mes, meta_mensal, copo_principal, acesso, acesso_ate, " +
         "assinatura_status, teste_ate, cartao_final, cartao_bandeira, plataforma, taxa_entrega, " +
-        "itens_cardapio, itens_cardapio_adiado_em, created_at, insumos_concluidos_em, lembrete_adiado_ate, regra_cmv"
+        "itens_cardapio, itens_cardapio_adiado_em, created_at, insumos_concluidos_em, lembrete_adiado_ate, regra_cmv, nicho"
     )
     .eq("id", id)
     .single();
@@ -131,7 +136,7 @@ export async function getRestaurante(id: string): Promise<Restaurante> {
   return {
     id,
     canais: await lerCanais,
-    nome: r.nome ?? "Minha açaiteria",
+    nome: r.nome ?? "Minha loja",
     email: r.email ?? null,
     telefone: r.telefone ?? null,
     nome_loja: r.nome_loja ?? null,
@@ -144,6 +149,7 @@ export async function getRestaurante(id: string): Promise<Restaurante> {
     regra_cmv: r.regra_cmv === 2 ? 2 : 1,
     folga_pct: r.folga_pct ?? FOLGA_PADRAO_PCT,
     copos_mes: r.copos_mes ?? null,
+    nicho: nichoDe(r.nicho),
     meta_mensal: r.meta_mensal ?? null,
     copo_principal: r.copo_principal ?? null,
     // Coluna ausente (migração pendente) = comportamento antigo: liberado.

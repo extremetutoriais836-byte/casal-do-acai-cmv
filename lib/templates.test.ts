@@ -337,6 +337,7 @@ describe("preço de exemplo", () => {
   const templates = [
     {
       nomeModelo: "Copo de açaí 300 ml",
+      nicho: "acaiteria",
       tamanho_ml: 300,
       adicionais_gratis_max: 3,
       ordem: 1,

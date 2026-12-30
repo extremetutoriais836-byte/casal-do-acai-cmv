@@ -15,7 +15,7 @@ describe("tour guiado", () => {
     expect(inicio.map((p) => p.rota)).toEqual([null, "/insumos"]);
     expect(depois[0].rota).toBe("/fichas");
     expect(inicio.length + depois.length).toBe(PASSOS_TOUR.length);
-    expect(passosDoTour("completo")).toBe(PASSOS_TOUR);
+    expect(passosDoTour("completo")).toHaveLength(PASSOS_TOUR.length);
   });
 
   it("sem alvo: balão no centro, sem seta", () => {

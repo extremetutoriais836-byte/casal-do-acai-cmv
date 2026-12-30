@@ -36,7 +36,7 @@ export async function GET(request: Request) {
         .from("restaurantes")
         .select(
           "id, nome, email, telefone, onboarding_ok, bloqueado, acesso, acesso_ate, created_at, ultima_visita, assinatura_status, teste_ate, " +
-            "itens_cardapio, insumos_concluidos_em, copos_mes"
+            "itens_cardapio, insumos_concluidos_em, copos_mes, nicho"
         )
         .order("created_at", { ascending: false }),
       admin.from("fichas_tecnicas").select("restaurante_id"),
@@ -207,6 +207,7 @@ async function quemParou(
           id: r.id,
           nome: r.nome,
           telefone: r.telefone,
+          nicho: r.nicho,
           etapa: etapa ?? ("copos" as const),
           dias,
           insumos: s.insumos,
@@ -238,6 +239,7 @@ interface AdminRow {
   itens_cardapio: number | null;
   insumos_concluidos_em: string | null;
   copos_mes: number | null;
+  nicho: string | null;
 }
 
 /** Corte ISO de 7 dias atrás. Sem Date.now() proibido — new Date() é permitido aqui (runtime Node). */

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { TriangleAlert } from "lucide-react";
 import { AvisoNumero } from "@/components/AvisoNumero";
 import { Ajuda } from "@/components/Ajuda";
+import { useVocab } from "@/components/AppContext";
 import { Botao, Card, Input } from "@/components/ui";
 import { noCanal, type CanalId } from "@/lib/canais";
 import { divisaoDoPreco, type ResultadoCopo } from "@/lib/calculo";
@@ -25,6 +26,7 @@ export function LucroPorCopo({
   canal: CanalId;
   onSalvar: (v: number) => Promise<void> | void;
 }) {
+  const { t } = useVocab();
   const daLista = OPCOES.includes(valor);
   const [outro, setOutro] = useState(!daLista);
   const [texto, setTexto] = useState(() => (daLista ? "" : numeroParaCampo(valor)));
@@ -51,10 +53,10 @@ export function LucroPorCopo({
   return (
     <Card tour="meta-copo">
       <h2 className="text-sm font-semibold text-ink">
-        Quantos reais você quer que sobrem em cada copo vendido?
+        {t("Quantos reais você quer que sobrem em cada {copo} {vendido|vendida}?")}
         <Ajuda sobre="lucro" />
       </h2>
-      <div className="mt-3 flex flex-wrap items-center gap-2" role="radiogroup" aria-label="Quanto sobra por copo">
+      <div className="mt-3 flex flex-wrap items-center gap-2" role="radiogroup" aria-label={t("Quanto sobra por {copo}")}>
         {OPCOES.map((v) => (
           <Opcao
             key={v}
@@ -105,10 +107,10 @@ export function LucroPorCopo({
       {exemplo && d && (
         <div className="mt-4 border-t border-line pt-3">
           <p className="text-xs text-muted">
-            De cada <strong className="text-ink">{brl(exemplo.precoSugerido)}</strong> do {exemplo.nome.toLowerCase()} {noCanal(canal)}:
+            De cada <strong className="text-ink">{brl(exemplo.precoSugerido)}</strong> {t("d{o|a}")} {exemplo.nome.toLowerCase()} {noCanal(canal)}:
           </p>
           <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1.5 text-sm sm:grid-cols-4">
-            <Parte rotulo="paga o copo" valor={d.copo} />
+            <Parte rotulo={t("paga {o|a} {copo}")} valor={d.copo} />
             {d.loja > 0 && <Parte rotulo="paga a loja" valor={d.loja} />}
             {d.app > 0 && <Parte rotulo={canal === "balcao" ? "maquininha" : `vai para ${noCanal(canal).slice(1)}`} valor={d.app} />}
             <Parte rotulo="sobra para você" valor={d.voce} destaque />
@@ -154,16 +156,17 @@ export function PerguntaLucro({
   onSim: () => Promise<void>;
   onMudar: () => void;
 }) {
+  const { t } = useVocab();
   const [salvando, setSalvando] = useState(false);
   return (
     <div className="flex items-start gap-3 rounded-2xl border border-warn/30 bg-warn-soft p-5">
       <TriangleAlert size={20} className="mt-0.5 shrink-0 text-warn" />
       <div>
         <p className="text-xs uppercase tracking-wide text-muted">{r.nome}</p>
-        <p className="mt-1 text-lg font-extrabold text-ink">Você quer que sobrem {brl(r.metaLucro)} em cada copo?</p>
+        <p className="mt-1 text-lg font-extrabold text-ink">Você quer que sobrem {brl(r.metaLucro)} {t("em cada {copo}")}?</p>
         <p className="mt-1 text-sm text-ink">
-          Este copo custa {brl(r.custoTotal)}. O lucro pedido passa de 2 vezes isso, e o preço sairia muito alto. Se você
-          digitou o <strong>preço</strong> do copo, troque pelo que quer que <strong>sobre</strong>.
+          {t("Est{e|a} {copo}")} custa {brl(r.custoTotal)}. O lucro pedido passa de 2 vezes isso, e o preço sairia muito alto. Se você
+          digitou o <strong>preço</strong> {t("d{o|a} {copo}")}, troque pelo que quer que <strong>sobre</strong>.
         </p>
         <div className="mt-3 flex flex-wrap gap-2">
           <Botao onClick={onMudar}>Mudar o valor</Botao>

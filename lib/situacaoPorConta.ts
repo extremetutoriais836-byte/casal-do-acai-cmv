@@ -4,6 +4,7 @@ import type { ConfigApp } from "./config";
 import { calcularProgresso, type ItemPlanejado } from "./progresso";
 import { revisar } from "./revisao";
 import { carregarTemplates, precosDeExemplo } from "./templates";
+import { nichoDe } from "./vocabulario";
 
 const PAGINA = 1000;
 
@@ -34,7 +35,7 @@ export interface SituacaoConta {
 export async function situacaoPorConta(
   admin: SupabaseClient,
   config: ConfigApp,
-  lojas: { id: string; itens_cardapio: number | null }[]
+  lojas: { id: string; itens_cardapio: number | null; nicho?: string | null }[]
 ): Promise<Map<string, SituacaoConta>> {
   type ComLoja<T> = T & { restaurante_id: string };
   const [templates, insumos, fichas, itens, planejados] = await Promise.all([
@@ -63,7 +64,7 @@ export async function situacaoPorConta(
   const fichasDe = Map.groupBy(fichas, (f) => f.restaurante_id);
   const planejadosDe = Map.groupBy(planejados, (p) => p.restaurante_id);
   return new Map(
-    lojas.map(({ id, itens_cardapio }) => {
+    lojas.map(({ id, itens_cardapio, nicho }) => {
       const dela = insumosDe.get(id) ?? [];
       const copos = (fichasDe.get(id) ?? []).map((f) => ({ ...f, itens: porFicha.get(f.id) ?? [] }));
       const { montados, total } = calcularProgresso({
@@ -73,7 +74,7 @@ export async function situacaoPorConta(
         planejados: planejadosDe.get(id) ?? [],
         exemplos,
       });
-      const alertas = revisar({ insumos: dela, fichas: copos, faixas: config.faixasInsumo, exemplos }).total;
+      const alertas = revisar({ insumos: dela, fichas: copos, faixas: config.faixasInsumo, exemplos, nicho: nichoDe(nicho) }).total;
       return [id, { alertas, insumos: dela.length, montados, total }];
     })
   );

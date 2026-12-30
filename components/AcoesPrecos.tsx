@@ -3,6 +3,7 @@
 import { useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { ClipboardCheck, Copy, Download, EllipsisVertical, MessageCircle, Printer } from "lucide-react";
+import { useVocab } from "@/components/AppContext";
 import { tituloCanal } from "@/lib/canais";
 import { brl } from "@/lib/format";
 import { csvDosPrecos, linkWhatsApp, nomeDoArquivo, textoDaLista, textoEmColunas, type PrecosDoCanal } from "@/lib/precos";
@@ -19,6 +20,7 @@ export function AcoesPrecos({
   canais: PrecosDoCanal[];
   nomeLoja: string;
 }) {
+  const { v } = useVocab();
   const [menu, setMenu] = useState(false);
   const [copiado, setCopiado] = useState(false);
   const [aMao, setAMao] = useState(false);
@@ -43,7 +45,7 @@ export function AcoesPrecos({
 
   function baixar() {
     // BOM: sem ele o Excel em português abre "Açaí" como "AÃ§aÃ­".
-    const blob = new Blob(["\ufeff" + csvDosPrecos(canais)], { type: "text/csv;charset=utf-8;" });
+    const blob = new Blob(["\ufeff" + csvDosPrecos(canais, v.copo)], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -64,7 +66,7 @@ export function AcoesPrecos({
           <Printer size={16} className="shrink-0" /> Imprimir tabela
         </button>
         <a
-          href={linkWhatsApp(textoDaLista(canais, nomeLoja))}
+          href={linkWhatsApp(textoDaLista(canais, nomeLoja, v.copo))}
           target="_blank"
           rel="noopener noreferrer"
           className={`${botao} flex-1 bg-card text-brand-deep`}

@@ -12,6 +12,7 @@ import { temAcesso, type SituacaoAcesso } from "./acesso";
 import { etapasFechadas } from "./conferencia";
 import { somenteDigitos } from "./format";
 import { diasDesdeVisita } from "./visita";
+import { falar, vocabulario } from "./vocabulario";
 
 export const DIAS_LEMBRETE = [2, 5, 10];
 
@@ -102,6 +103,7 @@ export interface LojaParada {
   nome: string;
   telefone: string | null;
   etapa: EtapaParada;
+  nicho?: string | null;
   /** Dias de uso, desde o cadastro. */
   dias: number;
   insumos: number;
@@ -130,6 +132,7 @@ export function numeroWhatsApp(telefone: string | null | undefined): string | nu
 
 /** Mensagem pronta para a pessoa da Locus revisar e enviar. Nada sai sozinho. */
 export function mensagemPara(l: LojaParada): string {
+  const t = (texto: string) => falar(vocabulario(l.nicho), texto);
   const oi = `Oi, ${l.nome.trim()}! Aqui é da Locus, da Calculadora de CMV.`;
   if (l.pediuAjudaEm) return `${oi} Vi que você pediu ajuda no aplicativo. Em que parte você travou?`;
   switch (l.etapa) {
@@ -142,9 +145,9 @@ export function mensagemPara(l: LojaParada): string {
     case "copos":
       return l.declarou && l.montados > 0
         ? `${oi} Você já montou ${l.montados} dos seus ${l.total} itens. Quer ajuda para montar os que faltam?`
-        : `${oi} Vi que você já cadastrou o que compra e falta montar os copos. Quer ajuda com o primeiro?`;
+        : `${oi} Vi que você já cadastrou o que compra e falta montar ${t("{os|as} {copos}. Quer ajuda com {o primeiro|a primeira}?")}`;
     case "loja":
-      return `${oi} Seus copos já estão montados. Falta dizer quanto você gasta e quantos copos vende por mês, para o preço sair certo. Quer ajuda?`;
+      return `${oi} ${t("{Seus|Suas} {copos} já estão {montados|montadas}. Falta dizer quanto você gasta e {quantos|quantas} {copos} vende por mês, para o preço sair certo.")} Quer ajuda?`;
   }
 }
 

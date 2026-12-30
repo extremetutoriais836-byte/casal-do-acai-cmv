@@ -202,6 +202,8 @@ Os `.sql` na raiz são migrações idempotentes:
 37. `schema_ajuda.sql` — **só aditiva**. Gatilho `marcar_alteracao` em `insumos` e `fichas_tecnicas`:
     `updated_at` vira agora quando algo muda de verdade (antes nunca mudava). Config `whatsapp_ajuda` e
     `convite_gestao`, preenchidas no `/admin`.
+38. `seed_cardapio_hamburgueria.sql` — **só aditiva**. Cardápio modelo de hambúrguer (2 lanches, 9 ingredientes de
+    exemplo) em `templates_ficha`. As receitas antigas (X-Burger…) ficam, no formato que o app ignora.
 
 > **Dois formatos em `templates_ficha`.** Os 5 modelos da v1 têm `insumos` como
 > **array**; os 4 da v2, como **objeto** com `catalogo` e `itens`. Os antigos ficam
@@ -296,6 +298,13 @@ public/locus-logo-escuro.svg · locus-logo-claro.svg · locus-simbolo.svg   a ma
   (Keeta) nunca mostra preço. O app principal é espelhado em `restaurantes.plataforma`,
   `modelo_entrega` e `taxa_entrega`: é o caminho de volta. 99Food com entrega da 99 soma
   `custo_por_pedido / itens_por_pedido` antes de dividir pela taxa.
+- **O que a loja vende** (`restaurantes.nicho`: acaiteria, hamburgueria, marmitaria, pizzaria, outro; **vazio =
+  açaiteria**). Perguntado no cadastro, editável em Minha loja. As palavras moram em `lib/vocabulario.ts`: escreva o
+  texto UMA vez com marcas, `t("Monte {o|a} {copo}")` (`useVocab()` nas telas, `falar(v, …)` na lib). **Nunca escrever
+  "copo" ou "açaí" fixo numa tela**; o teste confere. Nome interno continua `copo` (colunas, funções). Categorias novas
+  (carne, pão, verdura, molho) só são reconhecidas fora da açaiteria. `carregarTemplates` traz os modelos de todos
+  os tipos: quem trocou de tipo continua vendo "preço de exemplo" no que importou.
+- **Duplicar item** (`lib/duplicar.ts`): mesmos ingredientes e regras, sem preço de hoje nem vínculo com o modelo.
 - **Ajuda no campo** (`lib/ajuda.ts`): textos do "?" e a chave do vídeo de cada um em `tutorial_videos`.
   `<Ajuda sobre="…">` fica FORA do `<label>` e nunca dentro de `<p>` (é um `<dialog>`). O vídeo toca na página,
   por `youtube-nocookie.com`: se entrar uma CSP (está na branch da Etapa 1), incluir em

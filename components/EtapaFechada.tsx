@@ -3,12 +3,13 @@
 import { useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Lock, TriangleAlert } from "lucide-react";
-import { useApp } from "@/components/AppContext";
+import { useApp, useVocab } from "@/components/AppContext";
 import { traduzErroBanco } from "@/lib/erros";
 import { supabase } from "@/lib/supabase";
 
 /** No lugar das etapas 2, 3 e 4 enquanto os ingredientes não terminam. */
 export function EtapaFechada() {
+  const { t } = useVocab();
   return (
     <div className="mx-auto mt-6 max-w-md rounded-2xl border border-line bg-card p-8 text-center">
       <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-line/70 text-muted">
@@ -16,8 +17,9 @@ export function EtapaFechada() {
       </span>
       <h1 className="mt-4 text-xl font-extrabold text-brand-deep">Termine os ingredientes primeiro</h1>
       <p className="mt-2 text-sm text-muted">
-        Esta parte abre quando você conferir o preço de tudo o que usa. Assim o preço dos copos sai com os seus
-        números, não com os de exemplo.
+        {t(
+          "Esta parte abre quando você conferir o preço de tudo o que usa. Assim o preço d{os|as} {copos} sai com os seus números, não com os de exemplo."
+        )}
       </p>
       <Link
         href="/insumos"
