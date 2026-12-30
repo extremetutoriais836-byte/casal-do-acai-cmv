@@ -6,9 +6,9 @@ import { Check, ChevronDown, Pencil, Plus, Star } from "lucide-react";
 import { AcoesPrecos } from "@/components/AcoesPrecos";
 import { DesenhoCopo } from "@/components/DesenhoCopo";
 import { MetaDoCopo } from "@/components/MetaDoCopo";
-import { PrecoPorCanal } from "@/components/PrecoPorCanal";
+import { PiorCaso, PrecoPorCanal } from "@/components/PrecoPorCanal";
 import { CampoBusca, Chip, normalizar } from "@/components/ui";
-import { contaDaVenda, contaDoCusto, type LinhaItem, type ParteDoPreco, type ResultadoCopo } from "@/lib/calculo";
+import { contaDaVenda, contaDoCusto, textoAdicionais, type LinhaItem, type ParteDoPreco, type ResultadoCopo } from "@/lib/calculo";
 import { noCanal, tituloCanal, type Canal, type CanalId } from "@/lib/canais";
 import type { CardapioVisual as Dados, ItemCardapio } from "@/lib/cardapioVisual";
 import { brl, num, pct } from "@/lib/format";
@@ -197,6 +197,7 @@ function Item({
         </div>
 
         {!semPreco && <PrecoPorCanal precos={precos} className="mt-3" />}
+        {!semPreco && <PiorCaso precos={precos} className="mt-2" />}
 
         {!vazio && (
           <button
@@ -309,11 +310,7 @@ function Custo({ r, incompleto }: { r: ResultadoCopo; incompleto: boolean }) {
               <summary className="cursor-pointer list-none marker:content-none">
                 <LinhaDentro
                   nome="Adicionais grátis"
-                  detalhe={
-                    r.adicionaisGratisMax === 0
-                      ? "limite em zero: nenhum entra na conta"
-                      : `até ${r.adicionaisGratisMax}, contando ${r.adicionaisContados === 1 ? "o mais caro" : `os ${r.adicionaisContados} mais caros`}`
-                  }
+                  detalhe={textoAdicionais(r)}
                   valor={conta.adicionais}
                   pctBarra={parte(r.custoAdicionais)}
                   seta
@@ -321,10 +318,10 @@ function Custo({ r, incompleto }: { r: ResultadoCopo; incompleto: boolean }) {
               </summary>
               <ul className="mt-2 space-y-1.5 border-l-2 border-line pl-3">
                 {r.adicionais.map((l) => (
-                  <li key={l.insumoId} className={`flex justify-between gap-3 text-xs ${l.contado ? "text-ink" : "text-muted"}`}>
+                  <li key={l.insumoId} className={`flex justify-between gap-3 text-xs ${l.contado || r.regraCmv === 2 ? "text-ink" : "text-muted"}`}>
                     <span className="min-w-0 break-words">
                       {l.nome} · {quantidade(l)}
-                      {l.contado && <strong className="text-warn"> · na conta</strong>}
+                      {l.contado && <strong className="text-warn"> · {r.regraCmv === 2 ? "quase sempre" : "na conta"}</strong>}
                     </span>
                     <span className="shrink-0 tabular-nums">{brl(l.custo)}</span>
                   </li>
@@ -334,7 +331,7 @@ function Custo({ r, incompleto }: { r: ResultadoCopo; incompleto: boolean }) {
           </li>
         )}
         {r.folga > 0 && (
-          <Linha nome="Folga" detalhe={`${num(r.folgaPct, 0)} % para sobra, casca e derretimento`} valor={conta.folga} pctBarra={parte(r.folga)} />
+          <Linha nome="Folga" detalhe={`${num(r.folgaPct, 0)} % para a mão pesada`} valor={conta.folga} pctBarra={parte(r.folga)} />
         )}
       </ul>
       <p className="mt-3 flex justify-between border-t border-line pt-2 text-sm font-extrabold text-brand-deep">

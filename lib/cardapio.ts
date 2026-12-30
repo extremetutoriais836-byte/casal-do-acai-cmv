@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { unidadeEscalavel } from "./format";
 import type { FichaCalc, InsumoCalc, TipoItem, UnidadeBase } from "./calculo";
+import { papelDoInsumo } from "./papel";
 
 /**
  * Ponte entre o banco e o motor de cálculo.
@@ -43,6 +44,8 @@ export interface ItemRow {
   insumo_id: string;
   quantidade_utilizada: number;
   tipo: TipoItem;
+  /** "Quase todo mundo pega". Coluna da Etapa 3B; ausente = não marcado. */
+  quase_sempre?: boolean;
 }
 
 export interface FichaRow {
@@ -51,6 +54,9 @@ export interface FichaRow {
   preco_venda: number;
   tamanho_ml: number | null;
   adicionais_gratis_max: number;
+  /** Colunas da Etapa 3B; ausentes = o máximo, sem repetir. */
+  adicionais_media_qtd?: number | null;
+  adicional_repete?: boolean;
   meta_lucro: number | null;
   ordem: number;
   origem_template: string | null;
@@ -96,6 +102,7 @@ export function paraInsumoCalc(i: InsumoRow): InsumoCalc {
     nome: i.nome,
     custoUnitario: custoUnitarioBase(i),
     unidadeBase: unidadeBaseDe(i.unidade_medida),
+    embalagem: papelDoInsumo(i) === "embalagem",
   };
 }
 
@@ -109,6 +116,8 @@ export function paraFichaCalc(f: FichaRow, porId: Map<string, InsumoRow>): Ficha
     nome: f.nome_prato,
     tamanhoMl: f.tamanho_ml,
     adicionaisGratisMax: f.adicionais_gratis_max ?? 0,
+    adicionaisMediaQtd: f.adicionais_media_qtd == null ? null : Number(f.adicionais_media_qtd),
+    adicionalRepete: f.adicional_repete ?? false,
     metaLucro: f.meta_lucro,
     precoVenda: f.preco_venda,
     itens: f.itens.map((it) => {
@@ -119,6 +128,7 @@ export function paraFichaCalc(f: FichaRow, porId: Map<string, InsumoRow>): Ficha
           ? quantidadeBase(Number(it.quantidade_utilizada) || 0, ins.unidade_medida)
           : Number(it.quantidade_utilizada) || 0,
         tipo: (it.tipo ?? "base") as TipoItem,
+        quaseSempre: it.quase_sempre ?? false,
       };
     }),
   };

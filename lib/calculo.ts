@@ -19,6 +19,20 @@
  *   cmvPct(p)       = custoCopo / p × 100
  *   piso            = (custoTotal + entrega) / fator
  *
+ * O CMV é ingredientes + acompanhamentos grátis + embalagem. São duas
+ * regras, escolhidas por loja (`regraCmv`); taxa, aluguel e lucro só entram
+ * no preço, nunca no CMV.
+ *
+ *   regra 1 (a de sempre): custoCopo acima, contando os N adicionais mais caros
+ *   regra 2:
+ *     porcao(i)  = quantidade × custoUnitario × (1 + folga, se for comida em g ou ml)
+ *     adicionais = Σ porcao("quase sempre") + média(porcao dos demais) × vagas restantes
+ *     custoCopo  = Σ porcao(base) + adicionais
+ *     piorCaso   = Σ porcao(base) + as N porções mais caras
+ *
+ * Folga é a mão pesada na hora de servir. Casca e perda de preparo já estão
+ * no rendimento do ingrediente; embalagem e item por unidade não têm folga.
+ *
  * Tudo em ponto flutuante completo. Arredondar SÓ na exibição.
  */
 
@@ -28,6 +42,7 @@ export const FOLGA_PADRAO_PCT = 10;
 export const META_LUCRO_PADRAO = 4.0;
 
 export type ModeloEntrega = "propria" | "plataforma";
+export type RegraCmv = 1 | 2;
 export type TipoItem = "base" | "adicional_gratis";
 export type UnidadeBase = "g" | "ml" | "un";
 
@@ -91,6 +106,8 @@ export interface InsumoCalc {
   /** Custo de UMA unidade-base (1 g, 1 ml ou 1 un). */
   custoUnitario: number;
   unidadeBase: UnidadeBase;
+  /** Embalagem: não leva folga na regra 2, mesmo se for medida em g ou ml. */
+  embalagem?: boolean;
 }
 
 export interface ItemFichaCalc {
@@ -98,6 +115,8 @@ export interface ItemFichaCalc {
   /** Quantidade na unidade-base do insumo. */
   quantidade: number;
   tipo: TipoItem;
+  /** Adicional que "quase todo mundo pega" (regra 2). */
+  quaseSempre?: boolean;
 }
 
 export interface FichaCalc {
@@ -107,6 +126,10 @@ export interface FichaCalc {
   itens: ItemFichaCalc[];
   /** Quantos adicionais grátis o cliente pode escolher (0–10). */
   adicionaisGratisMax: number;
+  /** Quantos o cliente costuma pegar (regra 2); null/ausente = o máximo. */
+  adicionaisMediaQtd?: number | null;
+  /** O cliente pode repetir o mesmo adicional? (regra 2, pior caso) */
+  adicionalRepete?: boolean;
   /** Override da meta de lucro da loja, em R$, só para este copo. */
   metaLucro?: number | null;
   /** Preço que o lojista cobra HOJE (para comparar com o sugerido). */
@@ -124,6 +147,8 @@ export interface LojaCalc {
   /** Entrega cobrada da loja, já dividida pelos itens do pedido, em R$. */
   entregaPorItem?: number;
   metaLucro: number;
+  /** Ausente = 1. */
+  regraCmv?: RegraCmv;
   folgaPct: number;
   gastoFixoMes: number;
   coposMes: number | null;
@@ -161,8 +186,9 @@ export interface LinhaItem {
   /** Participação no custo dos ingredientes (%). */
   pctDoCusto: number;
   /**
-   * Só para adicional grátis: este entrou na conta (está entre os N mais
-   * caros)? Em item base é sempre true.
+   * Só para adicional grátis: este entrou inteiro na conta? Regra 1: está
+   * entre os N mais caros. Regra 2: está marcado "quase sempre" (os demais
+   * entram pela média). Em item base é sempre true.
    */
   contado: boolean;
   /** Insumo apagado — não deveria acontecer, mas a tela não pode quebrar. */
@@ -181,7 +207,7 @@ export interface ResultadoCopo {
 
   /** Σ dos itens que sempre vão no copo. */
   custoBase: number;
-  /** Soma dos N adicionais grátis mais caros. */
+  /** Os adicionais grátis, SEM folga: os N mais caros (regra 1) ou o consumo estimado (regra 2). */
   custoAdicionais: number;
   /** custoBase + custoAdicionais, ainda SEM folga. */
   custoIngredientes: number;
@@ -193,6 +219,13 @@ export interface ResultadoCopo {
 
   fixoPorCopo: number;
   custoTotal: number;
+
+  /**
+   * Regra 2: o cliente pegou os adicionais mais caros. `custoCopo` com folga
+   * e `sobra` no preço sugerido (negativa = prejuízo). null na regra 1, que
+   * já conta os mais caros.
+   */
+  piorCaso: { custoCopo: number; sobra: number } | null;
 
   metaLucro: number;
   /** Override por ficha em uso? */
@@ -215,7 +248,8 @@ export interface ResultadoCopo {
 
   itensBase: LinhaItem[];
   adicionais: LinhaItem[];
-  /** Quantos adicionais grátis entraram de fato na conta. */
+  regraCmv: RegraCmv;
+  /** Quantos adicionais grátis o preço considera (regra 2: pode ter casa decimal). */
   adicionaisContados: number;
   adicionaisGratisMax: number;
   /**
@@ -265,6 +299,95 @@ function linha(
   };
 }
 
+interface CustoDoCopo {
+  /** Sem folga. */
+  custoAdicionais: number;
+  /** Base + adicionais, com folga. */
+  custoCopo: number;
+  adicionaisContados: number;
+  /** Com folga; null = a própria conta já é o pior caso. */
+  custoPior: number | null;
+}
+
+const somar = (v: number[]) => v.reduce((a, x) => a + x, 0);
+
+/**
+ * REGRA 1. O cliente escolhe N, e ele escolhe os melhores: contar os N MAIS
+ * CAROS faz o preço aguentar qualquer combinação. A folga vai sobre tudo,
+ * inclusive a embalagem. Contas que já existiam dependem deste resultado:
+ * não mexer.
+ */
+function custoPelosMaisCaros(
+  max: number,
+  custoBase: number,
+  adicionais: LinhaItem[],
+  folgaPct: number
+): CustoDoCopo {
+  const n = Math.min(max, adicionais.length);
+  for (let k = 0; k < n; k++) adicionais[k].contado = true;
+  const custoAdicionais = somar(adicionais.filter((l) => l.contado).map((l) => l.custo));
+  return {
+    custoAdicionais,
+    custoCopo: (custoBase + custoAdicionais) * (1 + folgaPct / 100),
+    adicionaisContados: n,
+    custoPior: null,
+  };
+}
+
+/**
+ * REGRA 2. Conta o que o cliente costuma pegar: inteiro o que "quase todo
+ * mundo pega", e a média dos demais nas vagas que sobram. O pior caso vai
+ * junto, porque a estimativa é do lojista e pode errar.
+ */
+function custoPeloConsumo(
+  ficha: FichaCalc,
+  max: number,
+  itensBase: LinhaItem[],
+  adicionais: LinhaItem[],
+  porId: Map<string, InsumoCalc>,
+  folgaPct: number
+): CustoDoCopo {
+  const fator = (l: LinhaItem) =>
+    l.unidadeBase !== "un" && !porId.get(l.insumoId)?.embalagem ? 1 + folgaPct / 100 : 1;
+  const porcao = (l: LinhaItem) => l.custo * fator(l);
+  const base = somar(itensBase.map(porcao));
+
+  const repete = ficha.adicionalRepete === true;
+  // Sem repetir, ninguém pega mais do que existe na lista.
+  const teto = adicionais.length === 0 ? 0 : repete ? max : Math.min(max, adicionais.length);
+  const media = ficha.adicionaisMediaQtd;
+  const pega = Math.min(teto, typeof media === "number" && media >= 0 ? media : teto);
+
+  const marcados = new Set(ficha.itens.filter((i) => i.tipo === "adicional_gratis" && i.quaseSempre).map((i) => i.insumoId));
+  const sempre = adicionais.filter((l) => marcados.has(l.insumoId));
+  const demais = adicionais.filter((l) => !marcados.has(l.insumoId));
+  if (pega > 0) for (const l of sempre) l.contado = true;
+
+  // Peso de cada linha: quantas porções dela entram, em média.
+  const vagas = Math.max(0, pega - sempre.length);
+  const pesoSempre =
+    sempre.length === 0
+      ? 0
+      : pega < sempre.length
+        ? pega / sempre.length // marcou mais do que cabe: divide as vagas entre eles
+        : demais.length === 0
+          ? pega / sempre.length // só há marcados e pode repetir
+          : 1;
+  const pesoDemais = demais.length > 0 ? vagas / demais.length : 0;
+  const consumo = (f: (l: LinhaItem) => number) =>
+    somar(sempre.map(f)) * pesoSempre + somar(demais.map(f)) * pesoDemais;
+
+  const caras = adicionais.map(porcao).sort((a, b) => b - a);
+  const pior = repete ? (caras[0] ?? 0) * teto : somar(caras.slice(0, teto));
+
+  return {
+    custoAdicionais: consumo((l) => l.custo),
+    custoCopo: base + consumo(porcao),
+    adicionaisContados: pega,
+    custoPior: base + pior,
+  };
+}
+
 export function calcularCopo(
   ficha: FichaCalc,
   insumos: Map<string, InsumoCalc> | InsumoCalc[],
@@ -279,26 +402,22 @@ export function calcularCopo(
     .map((i) => linha(i, porId.get(i.insumoId), true));
   const custoBase = itensBase.reduce((acc, l) => acc + l.custo, 0);
 
-  // 2) Adicionais grátis: o cliente escolhe N, e ele escolhe os melhores.
-  //    Contar os N MAIS CAROS é o pior caso — é assim que o preço aguenta
-  //    qualquer combinação que o cliente montar.
+  // 2) Adicionais grátis, do mais caro para o mais barato.
   const max = Math.max(0, Math.trunc(ficha.adicionaisGratisMax ?? 0));
   const adicionais = ficha.itens
     .filter((i) => i.tipo === "adicional_gratis")
     .map((i) => linha(i, porId.get(i.insumoId), false))
     .sort((a, b) => b.custo - a.custo);
-  for (let k = 0; k < Math.min(max, adicionais.length); k++) {
-    adicionais[k].contado = true;
-  }
-  const adicionaisContados = Math.min(max, adicionais.length);
-  const custoAdicionais = adicionais
-    .filter((l) => l.contado)
-    .reduce((acc, l) => acc + l.custo, 0);
 
-  // 3) Folga: mão pesada, casca, derretimento.
+  // 3) Folga: a mão pesada na hora de servir.
   const folgaPct = Math.max(0, loja.folgaPct ?? 0);
+  const regraCmv: RegraCmv = loja.regraCmv === 2 ? 2 : 1;
+  const conta =
+    regraCmv === 2
+      ? custoPeloConsumo(ficha, max, itensBase, adicionais, porId, folgaPct)
+      : custoPelosMaisCaros(max, custoBase, adicionais, folgaPct);
+  const { custoAdicionais, custoCopo, adicionaisContados } = conta;
   const custoIngredientes = custoBase + custoAdicionais;
-  const custoCopo = custoIngredientes * (1 + folgaPct / 100);
   const folga = custoCopo - custoIngredientes;
 
   // Percentuais de cada linha sobre o custo dos ingredientes (sem folga).
@@ -347,6 +466,13 @@ export function calcularCopo(
     custoCopo,
     fixoPorCopo,
     custoTotal,
+    piorCaso:
+      conta.custoPior === null
+        ? null
+        : {
+            custoCopo: conta.custoPior,
+            sobra: precoSugerido * fator - conta.custoPior - fixoPorCopo - entrega,
+          },
     metaLucro,
     metaPropria,
     precoIdealBruto,
@@ -360,6 +486,7 @@ export function calcularCopo(
     sobraAtual: precoVenda === null ? null : precoVenda * fator - custoTotal - entrega,
     itensBase,
     adicionais,
+    regraCmv,
     adicionaisContados,
     adicionaisGratisMax: max,
     incompleto: [...itensBase, ...adicionais].some((l) => l.orfao),
@@ -398,6 +525,19 @@ export function fecharCentavos(partes: number[], total: number, ajuste: number):
   const c = partes.map((v) => Math.round(emCentavos(v) * 100));
   c[ajuste] += Math.round(emCentavos(total) * 100) - c.reduce((a, v) => a + v, 0);
   return c.map((v) => v / 100);
+}
+
+/** Como os adicionais grátis entraram na conta, em palavras. */
+export function textoAdicionais(r: ResultadoCopo): string {
+  const n = r.adicionaisContados;
+  if (r.adicionaisGratisMax === 0) return "limite em zero: nenhum entra na conta";
+  if (r.regraCmv === 1) return `até ${r.adicionaisGratisMax}, contando ${n === 1 ? "o mais caro" : `os ${n} mais caros`}`;
+  const inteiros = r.adicionais.filter((l) => l.contado).length;
+  const quantos = `${n.toLocaleString("pt-BR", { maximumFractionDigits: 2 })} por copo`;
+  if (inteiros === 0) return `${quantos}, pela média`;
+  return inteiros >= n || inteiros === r.adicionais.length
+    ? `${quantos}, dos que quase todo mundo pega`
+    : `${quantos}: ${inteiros === 1 ? "o que quase todo mundo pega" : `os ${inteiros} que quase todo mundo pega`} e a média dos outros`;
 }
 
 export interface ParteDoPreco {
