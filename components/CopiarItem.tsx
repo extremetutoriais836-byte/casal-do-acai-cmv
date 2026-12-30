@@ -14,6 +14,7 @@ export interface ItemCopiado {
   insumo_id: string;
   quantidade_utilizada: number;
   tipo: "base" | "adicional_gratis";
+  quase_sempre: boolean;
 }
 
 /**
@@ -64,7 +65,7 @@ export function CopiarItem({
       const l = lerNumeroBR(valores[item.id] ?? "");
       if (!l.ok) f[item.id] = l.motivo === "vazio" ? texto("Quanto vai neste?") : l;
       else if (l.valor === 0) f[item.id] = texto("Se não vai neste, tire da lista.");
-      else itens.push({ insumo_id: item.insumo_id, tipo: item.tipo, quantidade_utilizada: quantidadeArmazenada(l.valor, insumo.unidade_medida) });
+      else itens.push({ insumo_id: item.insumo_id, tipo: item.tipo, quase_sempre: item.quase_sempre ?? false, quantidade_utilizada: quantidadeArmazenada(l.valor, insumo.unidade_medida) });
     }
     const n = temAdicional ? Number(max) : 0;
     if (temAdicional && (max.trim() === "" || !Number.isInteger(n) || n < 0 || n > 10)) f.max = texto("De 0 a 10.");

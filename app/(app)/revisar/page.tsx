@@ -41,7 +41,7 @@ const MOSTRAR = 8;
 type Gravacao = PromiseLike<{ error: { hint?: string | null; message?: string; code?: string } | null }>;
 
 export default function RevisarPage() {
-  const { restaurante, principal, config, recarregarContadores } = useApp();
+  const { restaurante, principal, config, recarregarContadores, recarregarRestaurante } = useApp();
   const [dados, setDados] = useState<DadosCardapio | null>(null);
   const [gastoFixo, setGastoFixo] = useState(0);
   const [exemplos, setExemplos] = useState<Map<string, number>>(new Map());
@@ -105,6 +105,8 @@ export default function RevisarPage() {
     } else {
       setAviso(sucesso);
     }
+    // Também relê a loja: "Desfazer" pode ter voltado a conta do CMV.
+    await recarregarRestaurante();
     await carregar();
     await recarregarContadores();
     setOcupado(false);
@@ -258,7 +260,7 @@ export default function RevisarPage() {
           <h2 className="mb-2 text-sm font-bold text-ink">Últimas mudanças</h2>
           <ul className="divide-y divide-line rounded-2xl border border-line bg-card px-4">
             {historico.slice(0, MOSTRAR).map((h) => {
-              const d = comoDesfazer(h, historico, dados);
+              const d = comoDesfazer(h, historico, { ...dados, regra: restaurante.regra_cmv });
               return (
                 <li key={h.id} className="flex items-center justify-between gap-3 py-3">
                   <div className="min-w-0">

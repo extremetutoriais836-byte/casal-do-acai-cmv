@@ -25,8 +25,8 @@ export interface Restaurante {
   taxa_plataforma: number;
   meta_lucro: number;
   bloqueado: boolean;
-  /** 2 = conta pelo consumo. Coluna da Etapa 3B; ausente = 1, a conta de sempre. */
-  regra_cmv?: number;
+  /** 1 = a conta de sempre; 2 = a nova, pelo consumo. */
+  regra_cmv: number;
   /** Folga sobre o custo dos ingredientes: a mão pesada na hora de servir. */
   folga_pct: number;
   /** Estimativa de copos vendidos no mês — rateia o gasto fixo. */
@@ -122,7 +122,7 @@ export async function getRestaurante(id: string): Promise<Restaurante> {
         "modelo_entrega, taxa_plataforma, meta_lucro, bloqueado, " +
         "folga_pct, copos_mes, meta_mensal, copo_principal, acesso, acesso_ate, " +
         "assinatura_status, teste_ate, cartao_final, cartao_bandeira, plataforma, taxa_entrega, " +
-        "itens_cardapio, itens_cardapio_adiado_em, created_at, insumos_concluidos_em, lembrete_adiado_ate"
+        "itens_cardapio, itens_cardapio_adiado_em, created_at, insumos_concluidos_em, lembrete_adiado_ate, regra_cmv"
     )
     .eq("id", id)
     .single();
@@ -141,7 +141,7 @@ export async function getRestaurante(id: string): Promise<Restaurante> {
     taxa_plataforma: r.taxa_plataforma ?? TAXA_PLATAFORMA_PADRAO,
     meta_lucro: r.meta_lucro ?? META_LUCRO_PADRAO,
     bloqueado: r.bloqueado ?? false,
-    regra_cmv: r.regra_cmv,
+    regra_cmv: r.regra_cmv === 2 ? 2 : 1,
     folga_pct: r.folga_pct ?? FOLGA_PADRAO_PCT,
     copos_mes: r.copos_mes ?? null,
     meta_mensal: r.meta_mensal ?? null,

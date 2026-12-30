@@ -193,6 +193,10 @@ Os `.sql` na raiz são migrações idempotentes:
 34. `schema_lembretes.sql` — **só aditiva**, rodar ANTES de publicar o app (a leitura do restaurante pede a
     coluna). `restaurantes.lembrete_adiado_ate`, config `lembretes_ativos` (false desliga para todos) e tabela
     `contatos_cs` (quem pediu ajuda e quem a equipe chamou), SEM política: só o servidor lê e grava.
+35. `schema_regra_cmv.sql` — **só aditiva**, rodar ANTES de publicar o app (cardápio e restaurante pedem as
+    colunas). `restaurantes.regra_cmv` (todas em 1), `fichas_tecnicas.adicionais_media_qtd` e `adicional_repete`,
+    `ingredientes_ficha.quase_sempre` e RPC `trocar_regra_cmv`. Mudar o padrão das contas novas para 2 é outro
+    comando, com aprovação própria.
 
 > **Dois formatos em `templates_ficha`.** Os 5 modelos da v1 têm `insumos` como
 > **array**; os 4 da v2, como **objeto** com `catalogo` e `itens`. Os antigos ficam
@@ -290,8 +294,9 @@ public/locus-logo-escuro.svg · locus-logo-claro.svg · locus-simbolo.svg   a ma
 - **Duas regras de CMV** (`LojaCalc.regraCmv`, em `calcularCopo`). Regra 1, a de sempre: os N adicionais
   mais caros e folga sobre tudo. Contas antigas dependem dela, centavo por centavo: **não mexer**. Regra 2:
   adicional "quase sempre" inteiro + média dos demais nas vagas que sobram; folga só em comida medida em g
-  ou ml; `piorCaso` vai junto e a tela mostra SEMPRE. Ausente = 1. As colunas (`regra_cmv`, `quase_sempre`,
-  `adicionais_media_qtd`, `adicional_repete`) são da Etapa 3B: até lá ninguém usa a regra 2.
+  ou ml; `piorCaso` vai junto e a tela mostra SEMPRE. Quem decide é o lojista, para a loja toda, em
+  `/nova-conta` (`lib/novaConta.ts` compara copo por copo): a troca é a RPC `trocar_regra_cmv`, com histórico
+  e volta. Não é oferecida com alerta aberto em "Revisar". O padrão da conta nova ainda é 1.
   Folga é a mão pesada na hora de servir; casca e perda de preparo ficam no rendimento do ingrediente.
 - **Seu cardápio** (`lib/cardapioVisual.ts`, em `/dashboard#cardapio`): cada item é `incompleto` ou
   `lucro` (SEM preço em lugar nenhum: destaque, meta, lista, papel, planilha), `exemplo` ou `revisar`
