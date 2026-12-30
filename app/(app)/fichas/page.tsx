@@ -12,7 +12,7 @@ import { lerNumeroBR, numeroParaCampo, type LeituraNumero } from "@/lib/numero";
 import { AvisoNumero } from "@/components/AvisoNumero";
 
 type FalhaNumero = Extract<LeituraNumero, { ok: false }>;
-import { calcularCopo, type LinhaItem, type ResultadoCopo } from "@/lib/calculo";
+import { calcularCopo, textoAdicionais, type LinhaItem, type ResultadoCopo } from "@/lib/calculo";
 import {
   carregarCardapio,
   carregarGastoFixo,
@@ -491,9 +491,9 @@ function Fichas() {
                   <h2 className="mb-1 flex items-center text-xs font-bold uppercase tracking-wide text-brand">
                     Adicionais grátis
                     <Dica>
-                      O cliente escolhe os que quiser dentro do limite, e vai escolher
-                      os melhores. A gente conta os mais caros para o seu preço aguentar
-                      qualquer combinação.
+                      {resultado.regraCmv === 2
+                        ? "O cliente escolhe os que quiser dentro do limite. A gente conta inteiro o que quase todo mundo pega e a média dos outros, e mostra quanto sobra se ele pegar os mais caros."
+                        : "O cliente escolhe os que quiser dentro do limite, e vai escolher os melhores. A gente conta os mais caros para o seu preço aguentar qualquer combinação."}
                     </Dica>
                   </h2>
 
@@ -520,7 +520,13 @@ function Fichas() {
                     </label>
                   </div>
 
-                  {(selecionada.adicionais_gratis_max ?? 0) > 0 &&
+                  {resultado.regraCmv === 2 && resultado.adicionaisContados > 0 && (
+                    <p className="mb-3 rounded-lg bg-surface px-3 py-2 text-xs text-ink ring-1 ring-line">
+                      A gente conta <strong>{textoAdicionais(resultado)}</strong>.
+                    </p>
+                  )}
+                  {resultado.regraCmv === 1 &&
+                    (selecionada.adicionais_gratis_max ?? 0) > 0 &&
                     resultado.adicionais.length > 0 && (
                       <p className="mb-3 rounded-lg bg-warn-soft px-3 py-2 text-xs text-ink">
                         A gente conta{" "}
@@ -545,6 +551,7 @@ function Fichas() {
                       onQuantidade={mudarQuantidade}
                       onRemover={removerItem}
                       mostrarContado
+                      pelaMedia={resultado.regraCmv === 2}
                       vazio=""
                     />
                   )}
@@ -568,21 +575,22 @@ function Fichas() {
                   <div className="flex items-center justify-between gap-4">
                     <div>
                       <p className="flex items-center text-sm font-semibold text-ink">
-                        Folga de {FOLGA_LIGADA} % para sobra
+                        Folga de {FOLGA_LIGADA} % para a mão pesada
                         <Dica>
-                          Na prática nunca sai a gramatura exata. Esta folga cobre a
-                          diferença, pra sua margem não sumir no fim do mês.
+                          Na prática nunca sai a gramatura exata. Esta folga cobre o que
+                          passa na hora de servir. Casca e perda de preparo você já diz no
+                          ingrediente, em quanto rendeu.
                         </Dica>
                       </p>
                       <p className="mt-0.5 text-xs text-muted">
-                        Mão pesada, casca, derretimento.
+                        Aquele pouquinho a mais que vai em cada copo.
                       </p>
                     </div>
                     <Interruptor
                       ligado={(restaurante?.folga_pct ?? 0) > 0}
                       onChange={(v) => void mudarFolga(v)}
                       ocupado={salvandoFolga}
-                      rotulo={`Folga de ${FOLGA_LIGADA}% para sobra`}
+                      rotulo={`Folga de ${FOLGA_LIGADA}% para a mão pesada`}
                     />
                   </div>
                   {resultado.folga > 0 && (
@@ -717,6 +725,7 @@ function ListaItens({
   onQuantidade,
   onRemover,
   mostrarContado = false,
+  pelaMedia = false,
   vazio,
 }: {
   linhas: LinhaItem[];
@@ -725,6 +734,8 @@ function ListaItens({
   onQuantidade: (itemId: string, insumo: InsumoRow, digitado: number) => Promise<boolean>;
   onRemover: (itemId: string) => Promise<boolean>;
   mostrarContado?: boolean;
+  /** Regra 2: o que não está marcado também entra, pela média. */
+  pelaMedia?: boolean;
   vazio: string;
 }) {
   if (linhas.length === 0) {
@@ -758,6 +769,7 @@ function ListaItens({
             insumo={insumo}
             linha={l}
             mostrarContado={mostrarContado}
+            pelaMedia={pelaMedia}
             onQuantidade={onQuantidade}
             onRemover={onRemover}
           />
@@ -777,6 +789,7 @@ function LinhaEditavel({
   insumo,
   linha,
   mostrarContado,
+  pelaMedia,
   onQuantidade,
   onRemover,
 }: {
@@ -784,6 +797,7 @@ function LinhaEditavel({
   insumo: InsumoRow;
   linha: LinhaItem;
   mostrarContado: boolean;
+  pelaMedia: boolean;
   onQuantidade: (itemId: string, insumo: InsumoRow, digitado: number) => Promise<boolean>;
   onRemover: (itemId: string) => Promise<boolean>;
 }) {
@@ -814,7 +828,7 @@ function LinhaEditavel({
     await gravar(r.valor);
   }
 
-  const apagado = mostrarContado && !linha.contado;
+  const apagado = mostrarContado && !linha.contado && !pelaMedia;
 
   return (
     <li className={`py-3 ${apagado ? "opacity-50" : ""}`}>
@@ -826,7 +840,7 @@ function LinhaEditavel({
           <span className="truncate">{linha.nome}</span>
           {mostrarContado && linha.contado && (
             <span className="shrink-0 rounded-full bg-warn-soft px-2 py-0.5 text-[10px] font-bold uppercase text-warn">
-              na conta
+              {pelaMedia ? "quase sempre" : "na conta"}
             </span>
           )}
         </p>

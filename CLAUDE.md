@@ -287,6 +287,12 @@ public/locus-logo-escuro.svg · locus-logo-claro.svg · locus-simbolo.svg   a ma
   (Keeta) nunca mostra preço. O app principal é espelhado em `restaurantes.plataforma`,
   `modelo_entrega` e `taxa_entrega`: é o caminho de volta. 99Food com entrega da 99 soma
   `custo_por_pedido / itens_por_pedido` antes de dividir pela taxa.
+- **Duas regras de CMV** (`LojaCalc.regraCmv`, em `calcularCopo`). Regra 1, a de sempre: os N adicionais
+  mais caros e folga sobre tudo. Contas antigas dependem dela, centavo por centavo: **não mexer**. Regra 2:
+  adicional "quase sempre" inteiro + média dos demais nas vagas que sobram; folga só em comida medida em g
+  ou ml; `piorCaso` vai junto e a tela mostra SEMPRE. Ausente = 1. As colunas (`regra_cmv`, `quase_sempre`,
+  `adicionais_media_qtd`, `adicional_repete`) são da Etapa 3B: até lá ninguém usa a regra 2.
+  Folga é a mão pesada na hora de servir; casca e perda de preparo ficam no rendimento do ingrediente.
 - **Seu cardápio** (`lib/cardapioVisual.ts`, em `/dashboard#cardapio`): cada item é `incompleto` ou
   `lucro` (SEM preço em lugar nenhum: destaque, meta, lista, papel, planilha), `exemplo` ou `revisar`
   (tem preço, mas não conta como "preço certo") ou `certo`. Incompleto = falta comida, embalagem,

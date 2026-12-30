@@ -62,7 +62,7 @@ export const LINHAS_DEMO = [
   { rotulo: "Leite em pó — 10 g", valor: porId("leite") },
   { rotulo: "Copo, colher e saco", valor: porId("copo") + porId("colher") + porId("saco") },
   { rotulo: "3 adicionais grátis (os mais caros)", valor: r.custoAdicionais },
-  { rotulo: "Folga de 10 % (sobra, derretimento)", valor: r.folga },
+  { rotulo: "Folga de 10 % (mão pesada)", valor: r.folga },
   { rotulo: "Aluguel e luz, por copo", valor: r.fixoPorCopo },
 ];
 

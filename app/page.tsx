@@ -331,8 +331,8 @@ export default async function PaginaDeVenda() {
               Do ingrediente ao preço, sem você fazer conta
             </p>
             <p className="mt-3 text-sm leading-relaxed text-muted">
-              Você diz quanto vai de cada coisa no copo. A calculadora soma, põe a folga de sobra,
-              divide o aluguel, desconta a taxa do app e arredonda para um preço de cardápio.
+              Você diz quanto vai de cada coisa no copo. A calculadora soma, põe uma folga para a mão
+              pesada, divide o aluguel, desconta a taxa do app e arredonda para um preço de cardápio.
             </p>
             <p className="mt-4 flex items-start gap-2 text-sm text-muted">
               <Calculator size={16} className="mt-0.5 shrink-0 text-brand" />

@@ -25,7 +25,9 @@ export interface Restaurante {
   taxa_plataforma: number;
   meta_lucro: number;
   bloqueado: boolean;
-  /** Folga sobre o custo dos ingredientes (sobra, casca, derretimento). */
+  /** 2 = conta pelo consumo. Coluna da Etapa 3B; ausente = 1, a conta de sempre. */
+  regra_cmv?: number;
+  /** Folga sobre o custo dos ingredientes: a mão pesada na hora de servir. */
   folga_pct: number;
   /** Estimativa de copos vendidos no mês — rateia o gasto fixo. */
   copos_mes: number | null;
@@ -139,6 +141,7 @@ export async function getRestaurante(id: string): Promise<Restaurante> {
     taxa_plataforma: r.taxa_plataforma ?? TAXA_PLATAFORMA_PADRAO,
     meta_lucro: r.meta_lucro ?? META_LUCRO_PADRAO,
     bloqueado: r.bloqueado ?? false,
+    regra_cmv: r.regra_cmv,
     folga_pct: r.folga_pct ?? FOLGA_PADRAO_PCT,
     copos_mes: r.copos_mes ?? null,
     meta_mensal: r.meta_mensal ?? null,
@@ -172,6 +175,7 @@ export function paraLojaCalc(r: Restaurante, gastoFixoMes: number, canal: Canal)
     taxaApp: canal.taxa,
     entregaPorItem: entregaPorItem(canal),
     metaLucro: r.meta_lucro,
+    regraCmv: r.regra_cmv === 2 ? 2 : 1,
     folgaPct: r.folga_pct,
     gastoFixoMes,
     coposMes: r.copos_mes,

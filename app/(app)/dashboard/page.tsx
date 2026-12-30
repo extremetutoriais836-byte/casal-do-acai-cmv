@@ -37,7 +37,7 @@ import {
 } from "@/lib/cardapio";
 import { paraLojaCalc } from "@/lib/restaurante";
 import { PageTitulo, Card, Input, Vazio } from "@/components/ui";
-import { PrecoPorCanal } from "@/components/PrecoPorCanal";
+import { PiorCaso, PrecoPorCanal } from "@/components/PrecoPorCanal";
 import { CardapioVisual } from "@/components/CardapioVisual";
 import { MetaDoCopo } from "@/components/MetaDoCopo";
 import { LucroPorCopo, PerguntaLucro } from "@/components/LucroPorCopo";
@@ -358,6 +358,7 @@ function Dashboard() {
               )}
 
               {varios && <PrecoPorCanal precos={destaque.precos} escuro className="mt-4" />}
+              <PiorCaso precos={destaque.precos} escuro className="mt-2" />
 
               {destaque.precos.map(
                 ({ canal: c, r }) =>
