@@ -58,6 +58,8 @@ export interface Restaurante {
   created_at: string | null;
   /** Quando tocou em "Já cadastrei tudo o que uso". */
   insumos_concluidos_em: string | null;
+  /** Não mostrar o lembrete antes desta data. */
+  lembrete_adiado_ate: string | null;
   /** Linhas de `canais_venda`; [] = conta nova que ainda não mexeu; null = não deu para ler. */
   canais: LinhaCanal[] | null;
 }
@@ -118,7 +120,7 @@ export async function getRestaurante(id: string): Promise<Restaurante> {
         "modelo_entrega, taxa_plataforma, meta_lucro, bloqueado, " +
         "folga_pct, copos_mes, meta_mensal, copo_principal, acesso, acesso_ate, " +
         "assinatura_status, teste_ate, cartao_final, cartao_bandeira, plataforma, taxa_entrega, " +
-        "itens_cardapio, itens_cardapio_adiado_em, created_at, insumos_concluidos_em"
+        "itens_cardapio, itens_cardapio_adiado_em, created_at, insumos_concluidos_em, lembrete_adiado_ate"
     )
     .eq("id", id)
     .single();
@@ -152,6 +154,7 @@ export async function getRestaurante(id: string): Promise<Restaurante> {
     itens_cardapio_adiado_em: r.itens_cardapio_adiado_em ?? null,
     created_at: r.created_at ?? null,
     insumos_concluidos_em: r.insumos_concluidos_em ?? null,
+    lembrete_adiado_ate: r.lembrete_adiado_ate ?? null,
     plataforma: ehPlataforma(r.plataforma) ? r.plataforma : null,
     taxa_entrega: r.taxa_entrega != null && Number.isFinite(Number(r.taxa_entrega)) ? Number(r.taxa_entrega) : null,
   };

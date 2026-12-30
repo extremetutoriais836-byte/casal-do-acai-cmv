@@ -8,7 +8,7 @@ import type { PrecoNoCanal } from "./canais";
 import type { FichaRow, InsumoRow } from "./cardapio";
 import { precoPorConferir } from "./conferencia";
 import { perguntarLucro } from "./lucro";
-import { calcularProgresso, pendenciaDaFicha, type ItemPlanejado, type Pendencia, type ProximoPasso } from "./progresso";
+import { calcularProgresso, linkDoPasso, pendenciaDaFicha, type ItemPlanejado, type Pendencia, type Progresso } from "./progresso";
 import { revisar } from "./revisao";
 import type { FaixaInsumo } from "./sanidade";
 
@@ -109,12 +109,13 @@ export function montarCardapioVisual(p: {
     total: q.total,
     planejados: q.planejados,
     semNome: q.semNome,
-    proximo: passo(q.proximo, itens),
+    proximo: passo(q, itens),
   };
 }
 
-function passo(q: ProximoPasso | null, itens: ItemCardapio[]): PassoCardapio | null {
-  if (q) return { texto: q.texto, href: q.tipo === "ficha" ? `/fichas?copo=${q.id}` : "/fichas" };
+function passo(q: Progresso, itens: ItemCardapio[]): PassoCardapio | null {
+  const p = linkDoPasso(q);
+  if (p) return p;
   if (itens.some((i) => i.estado === "exemplo")) return { texto: "Conferir os preços de exemplo", href: "/insumos" };
   if (itens.some((i) => i.estado === "revisar")) return { texto: "Revisar meu cadastro", href: "/revisar" };
   return null;
