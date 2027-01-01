@@ -5,7 +5,7 @@
 
 import type { ResultadoCopo } from "./calculo";
 import type { PrecoNoCanal } from "./canais";
-import type { FichaRow, InsumoRow } from "./cardapio";
+import { todosOsItens, type FichaRow, type InsumoRow } from "./cardapio";
 import { precoPorConferir } from "./conferencia";
 import { perguntarLucro } from "./lucro";
 import { calcularProgresso, linkDoPasso, pendenciaDaFicha, type ItemPlanejado, type Pendencia, type Progresso } from "./progresso";
@@ -91,9 +91,9 @@ export function montarCardapioVisual(p: {
         ? "incompleto"
         : perguntarLucro(r, ficha.alertas_confirmados)
           ? "lucro"
-          : ficha.itens.some((it) => precoPorConferir(insumoPorId.get(it.insumo_id)!, exemplos))
+          : todosOsItens(ficha).some((it) => precoPorConferir(insumoPorId.get(it.insumo_id)!, exemplos))
             ? "exemplo"
-            : comAlerta.has(ficha.id)
+            : comAlerta.has(ficha.id) || ficha.produtos?.some((x) => comAlerta.has(x.produto_id))
               ? "revisar"
               : "certo";
     const semPreco = estado === "incompleto" || estado === "lucro";

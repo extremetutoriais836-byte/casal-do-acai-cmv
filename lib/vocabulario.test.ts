@@ -2,13 +2,13 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { AJUDAS } from "./ajuda";
-import { calcularCopo, type LojaCalc } from "./calculo";
 import type { FichaRow } from "./cardapio";
 import { categoriaPeloNome, categoriasDoNicho } from "./categorias";
+import { paraLinha, perguntaRendimento } from "./compra";
 import { fichaDuplicada, itensDuplicados } from "./duplicar";
 import { mensagemPara, type LojaParada } from "./lembrete";
 import { copoDoPlanejado, textoMontar } from "./progresso";
-import { conferirItem, conferirProduto } from "./sanidade";
+import { conferirInsumo, conferirItem, conferirProduto, deInsumoSalvo } from "./sanidade";
 import type { PayloadTemplate } from "./templates";
 import { passosDoTour } from "./tour";
 import { falar, nichoDe, NICHOS, vocabulario, VOCABULARIOS } from "./vocabulario";
@@ -89,7 +89,9 @@ describe("cadastro por tipo de loja", () => {
     const p = (itens: string[]) => ({ tamanhoMl: null, itens: itens.map(item) });
     expect(conferirProduto(p(["Queijo"]), "hamburgueria").map((a) => a.codigo)).toEqual(["sem_principal"]);
     expect(conferirProduto(p(["Carne", "Queijo"]), "hamburgueria")).toEqual([]);
-    expect(conferirProduto(p(["Queijo"]), "marmitaria")).toEqual([]);
+    expect(conferirProduto(p(["Queijo"]), "marmitaria")[0].mensagem).toBe("Esta marmita não tem carne. Está certo?");
+    expect(conferirProduto(p(["Massa"]), "pizzaria")[0].mensagem).toBe("Esta pizza não tem queijo. Está certo?");
+    expect(conferirProduto(p(["Queijo"]), "outro")).toEqual([]);
     expect(conferirProduto(p(["Queijo"])).map((a) => a.codigo)).toEqual(["sem_base_gelada"]);
     expect(conferirItem({ ...item("Queijo"), quantidade: 0.5 }, { nicho: "hamburgueria" })[0].mensagem).toContain("neste lanche?");
   });
@@ -105,24 +107,59 @@ describe("cadastro por tipo de loja", () => {
   });
 });
 
-describe("cardápio modelo de hamburgueria", () => {
-  const sql = readFileSync("seed_cardapio_hamburgueria.sql", "utf8");
-  const [catalogo, comum] = [...sql.matchAll(/values \('(\[[\s\S]*?\])'::jsonb\)/g)].map((m) => JSON.parse(m[1])) as [PayloadTemplate["catalogo"], PayloadTemplate["itens"]];
-  const bacon = JSON.parse(sql.match(/'(\[\{"nome":"Bacon".*?\])'/)![1]) as PayloadTemplate["itens"];
-  const custo = (itens: PayloadTemplate["itens"]) =>
-    calcularCopo(
-      { id: "f", nome: "f", adicionaisGratisMax: 0, itens: itens.map((i) => ({ insumoId: i.nome, quantidade: i.quantidade, tipo: i.tipo })) },
-      catalogo.map((c) => ({ id: c.nome, nome: c.nome, unidadeBase: c.unidade === "un" ? ("un" as const) : ("g" as const), custoUnitario: c.preco / c.quantidade / (c.unidade === "kg" ? 1000 : 1) })),
-      { modeloEntrega: "plataforma", taxaPlataforma: 0, metaLucro: 4, folgaPct: 0, gastoFixoMes: 0, coposMes: null, metaMensal: null } as LojaCalc
-    ).custoCopo;
+/** Os catálogos e os nomes de cada seed. Os custos são conferidos no próprio SQL (testes/seed_cardapios_depois.sql). */
+describe("cardápios modelo", () => {
+  const ler = (f: string) => readFileSync(f, "utf8");
+  const json = (t: string) => JSON.parse(t) as PayloadTemplate["catalogo"];
+  const hamb = ler("seed_cardapio_hamburgueria.sql");
+  const mp = ler("seed_cardapio_marmita_pizza.sql");
+  const doNicho = (n: string) => mp.match(new RegExp(`\\('${n}', '(\\[[\\s\\S]*?\\])'::jsonb\\)`))![1];
+  const modelos = [
+    { v: hamburgueria, catalogo: json(hamb.match(/values \('(\[[\s\S]*?\])'::jsonb\)/)![1]), nomes: [...hamb.matchAll(/^ {4}\('([^']+)', +\d,/gm)].map((m) => m[1]) },
+    ...(["marmitaria", "pizzaria"] as const).map((n) => ({
+      v: VOCABULARIOS[n],
+      catalogo: json(doNicho(n)),
+      nomes: [...mp.matchAll(new RegExp(`\\('${n}', '([^']+)', +\\d`, "g"))].map((m) => m[1]),
+    })),
+  ];
 
-  it("custa o que foi aprovado: R$ 11,04 e R$ 12,39", () => {
-    expect(custo(comum)).toBeCloseTo(11.04, 2);
-    expect(custo([...comum, ...bacon])).toBeCloseTo(12.39, 2);
+  it("têm o que os textos prometem, e as sugestões são os próprios itens", () => {
+    for (const { v, catalogo, nomes } of modelos) {
+      expect(v.padraoCria).toContain(`cria ${catalogo.length} ingredientes e ${nomes.length} ${v.copos}`);
+      expect(v.padraoTraz).toContain(`traz ${catalogo.length} ingredientes`);
+      expect(v.padraoPronto).toContain(`${nomes.length} ${v.copos}`);
+      for (const n of nomes) expect(v.sugestoes).toContain(n);
+    }
   });
-  it("são os 9 ingredientes que os textos prometem, na categoria que o app reconhece", () => {
-    expect(catalogo).toHaveLength(9);
-    for (const i of catalogo) expect(categoriaPeloNome(i.nome, "hamburgueria"), i.nome).toBe(i.categoria);
+  it("categoria e preço de exemplo não geram pergunta nenhuma", () => {
+    for (const { v, catalogo } of modelos) {
+      for (const i of catalogo) {
+        expect(categoriaPeloNome(i.nome, v.nicho), i.nome).toBe(i.categoria);
+        const alertas = conferirInsumo(
+          deInsumoSalvo({
+            nome: i.nome, preco_pago: i.preco, quantidade_embalagem: i.quantidade, unidade_medida: i.unidade, como_compra: i.como_compra, categoria: i.categoria,
+            compra_quantidade: i.compra?.quantidade, compra_unidade: i.compra?.unidade, rendimento_origem: i.compra ? "estimado" : null,
+          }),
+          { nicho: v.nicho }
+        );
+        expect(alertas.filter((a) => a.nivel !== "informa"), i.nome).toEqual([]);
+      }
+    }
+  });
+  it("o mesmo ingrediente tem o mesmo preço em todos: senão 'preço de exemplo' falharia", () => {
+    const precos = new Map<string, number>();
+    for (const i of modelos.flatMap((m) => m.catalogo)) expect(precos.set(i.nome, precos.get(i.nome) ?? i.preco).get(i.nome), i.nome).toBe(i.preco);
+  });
+  it("arroz e carne perguntam o peso pronto, sem obrigar; editar não perde o rendimento", () => {
+    const kg = { quantidade: 1, unidade: "kg" as const };
+    expect(perguntaRendimento("grao", kg, "g")).toMatchObject({ texto: "Quanto rende depois de cozido?", obrigatoria: false });
+    expect(perguntaRendimento("carne", kg, "g")).toMatchObject({ obrigatoria: false });
+    expect(perguntaRendimento("seco", kg, "g")).toBeNull();
+    // Números do plano: R$ 5,33 e R$ 0,24 por 100 g.
+    const por100 = (preco: number, rende: number) =>
+      (preco / paraLinha({ nome: "x", categoria: "grao", preco, compra: kg, unidadeUso: "kg", rendimento: { quantidade: rende, unidade: "g" } })!.quantidade_embalagem) / 10;
+    expect(por100(40, 750)).toBeCloseTo(5.33, 2);
+    expect(por100(6, 2500)).toBeCloseTo(0.24, 2);
   });
 });
 

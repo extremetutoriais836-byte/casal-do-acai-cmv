@@ -5,7 +5,7 @@
  */
 
 import { calcularCopo, type LojaCalc } from "./calculo";
-import { indexarCalc, paraFichaCalc, type FichaRow, type InsumoRow, type ItemRow } from "./cardapio";
+import { indexarCalc, paraFichaCalc, temConteudo, todosOsItens, type FichaRow, type InsumoRow, type ItemRow } from "./cardapio";
 import { normalizarNome } from "./categorias";
 import { custoLegivel } from "./compra";
 import { precoPorConferir } from "./conferencia";
@@ -171,11 +171,13 @@ export function revisar(p: {
     ingredientes.flatMap((c) => c.usos.filter((u) => alertasDoItem(c.insumo, u, p.nicho).length > 0).map((u) => u.ficha.id))
   );
   const copos = p.fichas.flatMap((ficha) => {
-    if (ficha.itens.length === 0 || comItemErrado.has(ficha.id)) return [];
+    if (!temConteudo(ficha) || comItemErrado.has(ficha.id)) return [];
+    const combo = (ficha.produtos?.length ?? 0) > 0;
     const alertas = alertasPendentes(
       conferirProduto({
-        tamanhoMl: ficha.tamanho_ml,
-        itens: ficha.itens.flatMap((it) => {
+        // Combo junta dois copos: a soma não se compara com um tamanho só.
+        tamanhoMl: combo ? null : ficha.tamanho_ml,
+        itens: todosOsItens(ficha).flatMap((it) => {
           const ins = porId.get(it.insumo_id);
           return ins
             ? [{
@@ -231,21 +233,20 @@ export function impactoNosCopos(p: {
     : p.insumos;
   const custo = (f: FichaRow, insumos: InsumoRow[]) =>
     calcularCopo(paraFichaCalc(f, new Map(insumos.map((i) => [i.id, i]))), indexarCalc(insumos), p.loja).custoCopo;
+  const mudar = (f: FichaRow): FichaRow => ({
+    ...f,
+    itens: f.itens.map((i) => {
+      const n = p.itensNovos.get(i.id);
+      return n ? { ...i, insumo_id: n.insumo_id ?? i.insumo_id, quantidade_utilizada: n.quantidade ?? i.quantidade_utilizada } : i;
+    }),
+    produtos: f.produtos?.map((x) => ({ ...x, ficha: x.ficha && mudar(x.ficha) })),
+  });
   return p.fichas
-    .filter((f) => f.itens.some((i) => p.itensNovos.has(i.id) || i.insumo_id === p.insumoNovo?.id))
+    .filter((f) => todosOsItens(f).some((i) => p.itensNovos.has(i.id) || i.insumo_id === p.insumoNovo?.id))
     .map((f) => ({
       nome: f.nome_prato,
       antes: custo(f, p.insumos),
-      depois: custo(
-        {
-          ...f,
-          itens: f.itens.map((i) => {
-            const n = p.itensNovos.get(i.id);
-            return n ? { ...i, insumo_id: n.insumo_id ?? i.insumo_id, quantidade_utilizada: n.quantidade ?? i.quantidade_utilizada } : i;
-          }),
-        },
-        depois
-      ),
+      depois: custo(mudar(f), depois),
     }))
     // Copo que usa o ingrediente mas não muda de custo só faria volume.
     .filter((c) => Math.abs(c.depois - c.antes) >= 0.005);

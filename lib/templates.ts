@@ -24,6 +24,8 @@ export interface InsumoTemplate {
   como_compra: string;
   /** Quando o nome não basta para saber se é comida ou embalagem. */
   categoria?: Categoria;
+  /** Comida que muda de peso no preparo: o que se compra. `quantidade` é o que rende pronto. */
+  compra?: { quantidade: number; unidade: string };
 }
 
 export interface ItemTemplate {
@@ -41,6 +43,8 @@ export interface PayloadTemplate {
   meta_lucro_sugerida: number | null;
   catalogo: InsumoTemplate[];
   itens: ItemTemplate[];
+  /** Combo: outros modelos que vão junto. */
+  produtos?: { modelo: string; quantidade: number }[];
 }
 
 export interface Template extends PayloadTemplate {
@@ -162,6 +166,9 @@ export async function importarCardapioPadrao(
           quantidade_embalagem: i.quantidade,
           unidade_medida: i.unidade,
           ...(i.categoria ? { categoria: i.categoria } : {}),
+          ...(i.compra
+            ? { compra_quantidade: i.compra.quantidade, compra_unidade: i.compra.unidade, rendimento_origem: "estimado" }
+            : {}),
         }))
       )
       .select("id, nome, unidade_medida");
@@ -255,6 +262,23 @@ export async function importarCardapioPadrao(
 
   if (linhas.length > 0) {
     const { error } = await supabase.from("ingredientes_ficha").insert(linhas);
+    if (error) throw error;
+  }
+
+  // Combos por último: o item que vai junto já tem de existir.
+  const idDoModelo = new Map([
+    ...((fichasExistentes ?? []) as { id: string; origem_template: string }[]).map((f) => [f.origem_template, f.id] as const),
+    ...idPorModelo,
+  ]);
+  const combos = aCriar.flatMap((t) =>
+    (t.produtos ?? []).flatMap((p) => {
+      const ficha = idPorModelo.get(t.nomeModelo);
+      const produto = idDoModelo.get(p.modelo);
+      return ficha && produto ? [{ ficha_tecnica_id: ficha, produto_id: produto, quantidade: p.quantidade }] : [];
+    })
+  );
+  if (combos.length > 0) {
+    const { error } = await supabase.from("itens_combo").insert(combos);
     if (error) throw error;
   }
 

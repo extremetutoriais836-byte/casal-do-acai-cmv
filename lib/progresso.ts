@@ -8,7 +8,7 @@
  * Nada aqui muda preço: conta sem `itens_cardapio` nem passa por este arquivo.
  */
 
-import type { FichaRow, InsumoRow } from "./cardapio";
+import { temConteudo, todosOsItens, type FichaRow, type InsumoRow } from "./cardapio";
 import { normalizarNome } from "./categorias";
 import { precoPorConferir, temBloqueio } from "./conferencia";
 import { papelDoInsumo } from "./papel";
@@ -33,6 +33,7 @@ export type Pendencia =
   | "bloqueio"
   | "sem_comida"
   | "sem_embalagem"
+  | "item_incompleto"
   | "precos_de_exemplo";
 
 export const TEXTO_PENDENCIA: Record<Pendencia, string> = {
@@ -41,6 +42,7 @@ export const TEXTO_PENDENCIA: Record<Pendencia, string> = {
   bloqueio: "Ingrediente sem preço ou quantidade",
   sem_comida: "Falta a comida",
   sem_embalagem: "Falta a embalagem",
+  item_incompleto: "Falta terminar um item do combo",
   precos_de_exemplo: "Confira os preços de exemplo",
 };
 
@@ -50,7 +52,10 @@ export function pendenciaDaFicha(
   insumoPorId: Map<string, InsumoRow>,
   exemplos: Map<string, number>
 ): Pendencia | null {
-  if (f.itens.length === 0) return "vazio";
+  if (!temConteudo(f)) return "vazio";
+  const juntos = (f.produtos ?? []).map((p) => (p.ficha && p.quantidade > 0 ? pendenciaDaFicha(p.ficha, insumoPorId, exemplos) : "vazio"));
+  // Embalagem o combo pode trazer a dele; o resto tem de estar pronto no item.
+  if (juntos.some((p) => p !== null && p !== "sem_embalagem" && p !== "precos_de_exemplo")) return "item_incompleto";
   const usados: InsumoRow[] = [];
   for (const it of f.itens) {
     const ins = insumoPorId.get(it.insumo_id);
@@ -63,7 +68,7 @@ export function pendenciaDaFicha(
   ) {
     return "bloqueio";
   }
-  const papeis = usados.map(papelDoInsumo);
+  const papeis = todosOsItens(f).map((it) => papelDoInsumo(insumoPorId.get(it.insumo_id)!));
   if (!papeis.includes("comida")) return "sem_comida";
   if (!papeis.includes("embalagem")) return "sem_embalagem";
   // Copo pronto do cardápio padrão só conta com os preços trocados ou
@@ -71,7 +76,7 @@ export function pendenciaDaFicha(
   if (f.origem_template && usados.some((i) => precoPorConferir(i, exemplos))) {
     return "precos_de_exemplo";
   }
-  return null;
+  return juntos.includes("precos_de_exemplo") ? "precos_de_exemplo" : null;
 }
 
 /* ------------------------------------------------------------------ */
