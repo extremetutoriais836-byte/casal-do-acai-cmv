@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { ligarCombos, type FichaRow, type InsumoRow, type ItemRow, type LinhaCombo } from "./cardapio";
+import { ligarCombos, resolverReceitas, type FichaRow, type InsumoRow, type ItemReceita, type ItemRow, type LinhaCombo } from "./cardapio";
 import type { ConfigApp } from "./config";
 import { calcularProgresso, type ItemPlanejado } from "./progresso";
 import { revisar } from "./revisao";
@@ -38,13 +38,13 @@ export async function situacaoPorConta(
   lojas: { id: string; itens_cardapio: number | null; nicho?: string | null }[]
 ): Promise<Map<string, SituacaoConta>> {
   type ComLoja<T> = T & { restaurante_id: string };
-  const [templates, insumos, fichas, itens, combos, planejados] = await Promise.all([
+  const [templates, insumos, fichas, itens, receitas, combos, planejados] = await Promise.all([
     carregarTemplates(admin),
     lerTudo<ComLoja<InsumoRow>>(
       admin,
       "insumos",
       "id, restaurante_id, nome, unidade_medida, custo_por_unidade, preco_pago, quantidade_embalagem, como_compra, " +
-        "categoria, compra_quantidade, compra_unidade, rendimento_origem, conferido_em, oculto, alertas_confirmados"
+        "categoria, compra_quantidade, compra_unidade, rendimento_origem, conferido_em, oculto, alertas_confirmados, receita"
     ),
     lerTudo<ComLoja<Omit<FichaRow, "itens">>>(
       admin,
@@ -56,6 +56,7 @@ export async function situacaoPorConta(
       "ingredientes_ficha",
       "id, ficha_tecnica_id, insumo_id, quantidade_utilizada, tipo"
     ),
+    lerTudo<ItemReceita>(admin, "itens_receita", "id, receita_id, insumo_id, quantidade, unidade"),
     lerTudo<LinhaCombo>(admin, "itens_combo", "id, ficha_tecnica_id, produto_id, quantidade"),
     lerTudo<ComLoja<ItemPlanejado>>(admin, "itens_planejados", "id, restaurante_id, nome, ficha_id, descartado"),
   ]);
@@ -67,7 +68,7 @@ export async function situacaoPorConta(
   const planejadosDe = Map.groupBy(planejados, (p) => p.restaurante_id);
   return new Map(
     lojas.map(({ id, itens_cardapio, nicho }) => {
-      const dela = insumosDe.get(id) ?? [];
+      const dela = resolverReceitas(insumosDe.get(id) ?? [], receitas);
       const soItens = (fichasDe.get(id) ?? []).map((f) => ({ ...f, itens: porFicha.get(f.id) ?? [] }));
       const copos = ligarCombos(soItens, soItens.flatMap((f) => combosDe.get(f.id) ?? []));
       const { montados, total } = calcularProgresso({

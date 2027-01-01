@@ -14,8 +14,10 @@ import { conferenciaDe, faltaParaConcluir, precoPorConferir } from "@/lib/confer
 import { LinhaOQueVende } from "@/components/OQueVende";
 import { ConferirIngredientes } from "@/components/ConferirIngredientes";
 import { FormIngrediente } from "@/components/FormIngrediente";
+import { Receitas } from "@/components/Receitas";
+import { papelDoInsumo } from "@/lib/papel";
 import { custoPor100, rotuloPor100 } from "@/lib/calculo";
-import { custoUnitarioBase, unidadeBaseDe, type InsumoRow } from "@/lib/cardapio";
+import { carregarInsumos, custoUnitarioBase, unidadeBaseDe, type InsumoRow } from "@/lib/cardapio";
 import {
   carregarTemplates,
   precosDeExemplo,
@@ -59,21 +61,13 @@ export default function InsumosPage() {
 
   const carregar = useCallback(async () => {
     if (!restaurante) return;
-    const { data, error } = await supabase
-      .from("insumos")
-      .select(
-        "id, nome, como_compra, preco_pago, quantidade_embalagem, unidade_medida, custo_por_unidade, " +
-          "categoria, compra_quantidade, compra_unidade, rendimento_origem, alertas_confirmados, conferido_em, oculto"
-      )
-      .eq("restaurante_id", restaurante.id)
-      .order("nome");
-    if (error) {
+    try {
+      setInsumos(await carregarInsumos(supabase, restaurante.id));
+    } catch (error) {
       // Lista vazia por erro parece "perdi meus ingredientes": diz o que houve.
       console.error("[insumos] erro ao carregar:", error);
-      setErro(traduzErroBanco(error, "carregar os ingredientes"));
-      return;
+      setErro(traduzErroBanco(error as never, "carregar os ingredientes"));
     }
-    setInsumos((data as unknown as Insumo[]) ?? []);
   }, [restaurante]);
 
   // O catálogo padrão serve para marcar quais preços ainda são de exemplo.
@@ -85,7 +79,7 @@ export default function InsumosPage() {
 
   const exemplos = useMemo(() => precosDeExemplo(templates ?? []), [templates]);
   const conferencia = useMemo(() => conferenciaDe(insumos, exemplos), [insumos, exemplos]);
-  const visiveis = useMemo(() => insumos.filter((i) => !i.oculto), [insumos]);
+  const visiveis = useMemo(() => insumos.filter((i) => !i.oculto && !i.receita), [insumos]);
   const ocultos = useMemo(() => insumos.filter((i) => i.oculto), [insumos]);
   // Os que faltam conferir ficam no alto da página; aqui embaixo, o resto.
   // Na busca, todos.
@@ -96,6 +90,8 @@ export default function InsumosPage() {
     return visiveis.filter((i) => !faltam.has(i.id));
   }, [visiveis, conferencia, busca]);
   const [mostrarOcultos, setMostrarOcultos] = useState(false);
+  const [receita, setReceita] = useState<"nova" | Insumo | null>(null);
+  const areaReceitas = useRef<HTMLDivElement>(null);
   const [falta, setFalta] = useState<string | null>(null);
   const [concluindo, setConcluindo] = useState(false);
 
@@ -134,6 +130,19 @@ export default function InsumosPage() {
     setConcluindo(false);
     if (falha) return setFalta(falha);
     router.push("/fichas");
+  }
+
+  /** Está numa receita? Diz qual, em vez de deixar o banco recusar. */
+  function pedirExclusao(i: Insumo) {
+    const em = insumos.filter((r) => r.itens_receita?.some((x) => x.insumo_id === i.id));
+    if (em.length === 0) return setExcluir(i);
+    setErro(`${i.nome} está na receita: ${em.map((r) => r.nome).join(", ")}. Tire de lá antes de excluir.`);
+    formulario.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function abrirReceita(r: "nova" | Insumo | null) {
+    setReceita(r);
+    if (r !== null) requestAnimationFrame(() => areaReceitas.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
   }
 
   async function confirmarExcluir() {
@@ -207,6 +216,23 @@ export default function InsumosPage() {
         />
       )}
 
+      {editando && papelDoInsumo(editando) === "comida" && !insumos.some((r) => r.itens_receita?.some((x) => x.insumo_id === editando.id)) && (
+        <p className="mt-3 text-sm text-muted">
+          Você faz {editando.nome} na loja, em vez de comprar?{" "}
+          <button
+            type="button"
+            className="font-semibold text-brand underline"
+            onClick={() => {
+              const alvo = editando;
+              setEditando(null);
+              abrirReceita(alvo);
+            }}
+          >
+            Transformar em receita
+          </button>
+        </p>
+      )}
+
       {erro && (
         <p className="mt-4 text-sm font-medium text-loss" role="alert">
           {erro}
@@ -275,7 +301,7 @@ export default function InsumosPage() {
                     <Pencil size={16} />
                   </button>
                   <button
-                    onClick={() => setExcluir(i)}
+                    onClick={() => pedirExclusao(i)}
                     aria-label="Excluir"
                     className="rounded-lg p-2 text-muted hover:bg-loss-soft hover:text-loss"
                   >
@@ -310,6 +336,23 @@ export default function InsumosPage() {
               ))}
             </ul>
           )}
+        </div>
+      )}
+
+      {restaurante && visiveis.length > 0 && (
+        <div ref={areaReceitas} className="scroll-mt-4">
+          <Receitas
+            insumos={insumos}
+            abertaPara={receita}
+            onAbrir={abrirReceita}
+            onExcluir={setExcluir}
+            restauranteId={restaurante.id}
+            onSalvo={async (mensagem) => {
+              setReceita(null);
+              setAviso(mensagem);
+              await recarregarTudo();
+            }}
+          />
         </div>
       )}
 

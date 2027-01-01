@@ -22,6 +22,8 @@ function lerQuantidade(texto: string): { ok: true; valor: number } | Falha {
 export function ItensDoCombo({
   linhas,
   opcoes,
+  maisCaro,
+  onRegra,
   onJuntar,
   onQuantidade,
   onRemover,
@@ -30,6 +32,10 @@ export function ItensDoCombo({
   linhas: LinhaItem[];
   /** Itens que ainda podem entrar. */
   opcoes: FichaRow[];
+  /** Meio a meio: os itens são sabores e só o mais caro conta. */
+  maisCaro: boolean;
+  /** Trocar entre combo e meio a meio; ausente = esta loja não usa. */
+  onRegra?: (maisCaro: boolean) => Promise<boolean>;
   onJuntar: (produtoId: string, quantidade: number) => Promise<boolean>;
   onQuantidade: (linhaId: string, quantidade: number) => Promise<boolean>;
   onRemover: (linhaId: string) => Promise<boolean>;
@@ -57,10 +63,39 @@ export function ItensDoCombo({
 
   return (
     <div>
+      {onRegra && (linhas.length > 0 || maisCaro) && (
+        <div className="mt-4 border-t border-line pt-4">
+          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Como contar os itens juntos">
+            {([false, true] as const).map((m) => (
+              <button
+                key={String(m)}
+                type="button"
+                role="radio"
+                aria-checked={maisCaro === m}
+                disabled={salvando}
+                onClick={async () => {
+                  if (m === maisCaro) return;
+                  setSalvando(true);
+                  await onRegra(m);
+                  setSalvando(false);
+                }}
+                className={`rounded-full px-3 py-1.5 text-xs font-bold ring-1 disabled:opacity-60 ${maisCaro === m ? "bg-brand text-white ring-brand" : "bg-card text-ink ring-line"}`}
+              >
+                {m ? "Meio a meio" : "Combo (soma tudo)"}
+              </button>
+            ))}
+          </div>
+          {maisCaro && (
+            <p className="mt-2 text-xs text-muted">
+              Coloque os sabores que o cliente pode misturar. A gente conta o mais caro, para nenhuma mistura dar prejuízo.
+            </p>
+          )}
+        </div>
+      )}
       {linhas.length > 0 && (
         <ul className="divide-y divide-line border-t border-line">
           {linhas.map((l) => (
-            <Linha key={`${l.insumoId}-${l.quantidade}`} l={l} onQuantidade={onQuantidade} onRemover={onRemover} />
+            <Linha key={`${l.insumoId}-${l.quantidade}`} l={l} sabor={maisCaro} onQuantidade={onQuantidade} onRemover={onRemover} />
           ))}
         </ul>
       )}
@@ -68,11 +103,11 @@ export function ItensDoCombo({
         (aberto ? (
           <div className="mt-3 rounded-xl border border-brand/30 bg-surface p-3">
             <p className="mb-2 text-xs text-muted">
-              {t("Para montar um combo. Se o custo d{o outro|a outra} {copo} mudar, aqui muda junto.")}
+              {maisCaro ? "Cada sabor é uma pizza inteira do seu cardápio." : t("Para montar um combo. Se o custo d{o outro|a outra} {copo} mudar, aqui muda junto.")}
             </p>
             <div className="grid gap-3 sm:grid-cols-[1fr_auto_auto]">
               <label>
-                <Rotulo>Item do cardápio</Rotulo>
+                <Rotulo>{maisCaro ? "Sabor" : "Item do cardápio"}</Rotulo>
                 <Select value={escolhido} onChange={(e) => setEscolhido(e.target.value)}>
                   <option value="">Escolha…</option>
                   {opcoes.map((f) => (
@@ -82,7 +117,7 @@ export function ItensDoCombo({
                   ))}
                 </Select>
               </label>
-              <div>
+              <div className={maisCaro ? "hidden" : undefined}>
                 <label>
                   <Rotulo>Quantos vão</Rotulo>
                   <Input
@@ -109,7 +144,7 @@ export function ItensDoCombo({
           </div>
         ) : (
           <button type="button" onClick={() => setAberto(true)} className="mt-3 flex items-center gap-1 text-sm font-semibold text-brand hover:text-brand-vivid">
-            <Plus size={15} /> Juntar outro item (combo)
+            <Plus size={15} /> {maisCaro ? "Colocar um sabor" : "Juntar outro item (combo)"}
           </button>
         ))}
     </div>
@@ -118,10 +153,12 @@ export function ItensDoCombo({
 
 function Linha({
   l,
+  sabor,
   onQuantidade,
   onRemover,
 }: {
   l: LinhaItem;
+  sabor: boolean;
   onQuantidade: (linhaId: string, quantidade: number) => Promise<boolean>;
   onRemover: (linhaId: string) => Promise<boolean>;
 }) {
@@ -135,15 +172,18 @@ function Linha({
   }
 
   return (
-    <li className="py-3">
+    <li className={`py-3 ${sabor && !l.contado ? "opacity-60" : ""}`}>
       <div className="flex items-baseline justify-between gap-3">
-        <p className="min-w-0 truncate text-sm font-medium text-ink">{l.nome}</p>
+        <p className="flex min-w-0 items-center gap-2 text-sm font-medium text-ink">
+          <span className="truncate">{l.nome}</span>
+          {sabor && l.contado && <span className="shrink-0 rounded-full bg-warn-soft px-2 py-0.5 text-[10px] font-bold uppercase text-warn">na conta</span>}
+        </p>
         <p className="shrink-0 text-sm font-bold text-brand-deep">{brl(l.custo)}</p>
       </div>
       <div className="mt-2 flex items-center gap-2">
         <Input
           inputMode="decimal"
-          className="w-24 text-right"
+          className={`w-24 text-right ${sabor ? "hidden" : ""}`}
           value={valor}
           aria-label={`Quantos vão de ${l.nome}`}
           onChange={(e) => {
@@ -155,11 +195,11 @@ function Linha({
             if (e.key === "Enter") (e.target as HTMLInputElement).blur();
           }}
         />
-        <span className="min-w-0 flex-1 truncate text-xs text-muted">un · item do seu cardápio</span>
+        <span className="min-w-0 flex-1 truncate text-xs text-muted">{sabor ? "sabor" : "un · item do seu cardápio"}</span>
         <button
           type="button"
           onClick={() => void onRemover(l.insumoId)}
-          aria-label={`Tirar ${l.nome} do combo`}
+          aria-label={`Tirar ${l.nome} ${sabor ? "dos sabores" : "do combo"}`}
           className="shrink-0 rounded-lg p-2 text-muted hover:bg-loss-soft hover:text-loss"
         >
           <Trash2 size={15} />

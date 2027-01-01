@@ -10,7 +10,7 @@
 
 import { temConteudo, todosOsItens, type FichaRow, type InsumoRow } from "./cardapio";
 import { normalizarNome } from "./categorias";
-import { precoPorConferir, temBloqueio } from "./conferencia";
+import { precoPorConferirAqui, temBloqueio } from "./conferencia";
 import { papelDoInsumo } from "./papel";
 import { VOCABULARIOS, type Vocabulario } from "./vocabulario";
 
@@ -73,7 +73,7 @@ export function pendenciaDaFicha(
   if (!papeis.includes("embalagem")) return "sem_embalagem";
   // Copo pronto do cardápio padrão só conta com os preços trocados ou
   // confirmados: o preço que sai dele ainda não é o desta loja.
-  if (f.origem_template && usados.some((i) => precoPorConferir(i, exemplos))) {
+  if (f.origem_template && usados.some((i) => precoPorConferirAqui(i, insumoPorId, exemplos))) {
     return "precos_de_exemplo";
   }
   return juntos.includes("precos_de_exemplo") ? "precos_de_exemplo" : null;

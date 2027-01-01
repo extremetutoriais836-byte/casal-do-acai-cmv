@@ -15,6 +15,7 @@ export function fichaDuplicada(f: FichaRow, restauranteId: string, nome: string,
     adicionais_media_qtd: f.adicionais_media_qtd ?? null,
     adicional_repete: f.adicional_repete ?? false,
     meta_lucro: f.meta_lucro,
+    regra_combo: f.regra_combo ?? "soma",
     ordem,
   };
 }

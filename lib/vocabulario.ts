@@ -34,6 +34,8 @@ export interface Vocabulario {
   exemploNome2: string;
   exemploIngrediente: string;
   exemploItem: string;
+  /** Algo que se faz na loja. */
+  exemploReceita: string;
   /** "Coloque ..." */
   asEmbalagens: string;
   embalagens: string;
@@ -78,6 +80,7 @@ export const VOCABULARIOS: Record<Nicho, Vocabulario> = {
     exemploNome2: "Açaí 300 ml tradicional",
     exemploIngrediente: "Banana",
     exemploItem: "Milk-shake",
+    exemploReceita: "Creme de ninho da casa",
     asEmbalagens: "o copo, a tampa e a colher",
     embalagens: "copo, tampa, colher",
     comidas: "açaí, fruta, leite em pó",
@@ -105,6 +108,7 @@ export const VOCABULARIOS: Record<Nicho, Vocabulario> = {
     exemploNome2: "Hambúrguer da casa",
     exemploIngrediente: "Queijo",
     exemploItem: "Batata frita",
+    exemploReceita: "Blend da casa",
     asEmbalagens: "a caixa e a sacola",
     embalagens: "caixa, sacola, guardanapo",
     comidas: "pão, carne, queijo",
@@ -131,6 +135,7 @@ export const VOCABULARIOS: Record<Nicho, Vocabulario> = {
     exemploNome: "Marmita M",
     exemploNome2: "Marmita M de frango",
     exemploItem: "Marmita fitness",
+    exemploReceita: "Feijão temperado",
     asEmbalagens: "o marmitex, o talher e a sacola",
     embalagens: "marmitex, talher, sacola",
     comidas: "arroz, feijão, carne",
@@ -157,13 +162,14 @@ export const VOCABULARIOS: Record<Nicho, Vocabulario> = {
     exemploNome2: "Calabresa grande",
     exemploIngrediente: "Mussarela",
     exemploItem: "Pizza doce",
+    exemploReceita: "Massa da casa",
     asEmbalagens: "a caixa",
     embalagens: "caixa, lacre, sacola",
     comidas: "massa, molho, queijo",
     conta: "Com a mussarela a R$ 40 o quilo, 250 g custam R$ 10.",
     metaDiferente: "na pizza broto não é o mesmo que na grande",
     conte: "Conte cada sabor e cada tamanho separado.",
-    sugestoes: ["Mussarela grande", "Calabresa grande", "Frango grande", "Mussarela broto", "Calabresa broto", "Frango broto"],
+    sugestoes: ["Mussarela grande", "Calabresa grande", "Frango grande", "Mussarela broto", "Calabresa broto", "Frango broto", "Meio a meio grande"],
     padrao: "Ingredientes, caixas e as pizzas de mussarela, calabresa e frango, broto e grande, já montadas. Você só troca os preços e acerta os gramas.",
     padraoCria: "Comece aqui: “Usar o cardápio padrão” cria 10 ingredientes e 6 pizzas. Depois é só trocar pelos preços da sua última compra.",
     padraoTraz: "Comece aqui: “Usar o cardápio padrão” traz 10 ingredientes com preços de exemplo. Troque ou confirme cada preço. As pizzas abrem depois.",
@@ -184,6 +190,7 @@ export const VOCABULARIOS: Record<Nicho, Vocabulario> = {
     exemploNome2: "Bolo de cenoura com calda",
     exemploIngrediente: "Farinha de trigo",
     exemploItem: "Bolo de pote",
+    exemploReceita: "Massa do bolo",
     asEmbalagens: "o que você entrega junto",
     embalagens: "caixa, pote, sacola",
     comidas: "tudo o que vai na receita",
