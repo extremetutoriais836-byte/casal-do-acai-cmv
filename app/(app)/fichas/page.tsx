@@ -275,7 +275,8 @@ function Fichas() {
     nome: string,
     tamanhoMl: number | null,
     preco: number | null,
-    planejado?: ItemPlanejado
+    planejado?: ItemPlanejado,
+    meioAMeio = false
   ) {
     let novoId: string | null = null;
     const ok = await comErro(t("criar {o|a} {copo}"), async () => {
@@ -287,6 +288,7 @@ function Fichas() {
           preco_venda: preco ?? 0,
           tamanho_ml: tamanhoMl,
           adicionais_gratis_max: 0,
+          ...(meioAMeio ? { regra_combo: "mais_caro" } : {}),
           ordem: (dados?.fichas.length ?? 0) + 1,
         })
         .select("id")
@@ -309,7 +311,7 @@ function Fichas() {
     if (montando.current) return; // toque duplo não cria dois copos
     montando.current = true;
     const { nome, tamanhoMl } = copoDoPlanejado(p.nome, v);
-    await criarCopo(nome, tamanhoMl, null, p);
+    await criarCopo(nome, tamanhoMl, null, p, v.nicho === "pizzaria" && /meio a meio|meia a meia/i.test(nome));
     montando.current = false;
   }
 
@@ -513,7 +515,7 @@ function Fichas() {
           )}
 
           {criandoCopo && (
-            <FormNovoCopo onCriar={criarCopo} onCancelar={() => setCriandoCopo(false)} />
+            <FormNovoCopo onCriar={(nome, ml, preco, meio) => criarCopo(nome, ml, preco, undefined, meio)} onCancelar={() => setCriandoCopo(false)} />
           )}
 
           {!selecionada ? (
@@ -532,7 +534,7 @@ function Fichas() {
                   onDuplicar={(nome) => duplicarCopo(selecionada, nome)}
                 />
 
-                {!temConteudo(selecionada) && outrosComItens.length > 0 && (
+                {!temConteudo(selecionada) && selecionada.regra_combo !== "mais_caro" && outrosComItens.length > 0 && (
                   <CopiarItem
                     key={`copiar-${selecionada.id}`}
                     outros={outrosComItens}
@@ -558,7 +560,7 @@ function Fichas() {
                     itens={selecionada.itens}
                     onQuantidade={mudarQuantidade}
                     onRemover={removerItem}
-                    vazio={selecionada.produtos?.length ? "" : t("Nada aqui ainda. Comece {comece}.")}
+                    vazio={selecionada.produtos?.length || selecionada.regra_combo === "mais_caro" ? "" : t("Nada aqui ainda. Comece {comece}.")}
                   />
 
                   <SeletorInsumo
@@ -573,8 +575,17 @@ function Fichas() {
                   />
                   <ItensDoCombo
                     key={`combo-${selecionada.id}`}
-                    linhas={resultado.itensBase.filter((l) => l.combo)}
+                    linhas={resultado.juntos}
                     opcoes={paraJuntar}
+                    maisCaro={selecionada.regra_combo === "mais_caro"}
+                    onRegra={
+                      v.nicho === "pizzaria" || selecionada.regra_combo === "mais_caro"
+                        ? (m) =>
+                            comErro("salvar", () =>
+                              supabase.from("fichas_tecnicas").update({ regra_combo: m ? "mais_caro" : "soma" }).eq("id", selecionada.id)
+                            )
+                        : undefined
+                    }
                     onJuntar={(id, q) => juntarItem(selecionada, id, q)}
                     onQuantidade={mudarQuantidadeDoCombo}
                     onRemover={tirarDoCombo}
@@ -1145,13 +1156,14 @@ function FormNovoCopo({
   onCriar,
   onCancelar,
 }: {
-  onCriar: (nome: string, tamanhoMl: number | null, preco: number | null) => Promise<boolean>;
+  onCriar: (nome: string, tamanhoMl: number | null, preco: number | null, meioAMeio: boolean) => Promise<boolean>;
   onCancelar: () => void;
 }) {
   const { v, t } = useVocab();
   const [nome, setNome] = useState("");
   const [ml, setMl] = useState("");
   const [preco, setPreco] = useState("");
+  const [meio, setMeio] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
 
@@ -1174,7 +1186,7 @@ function FormNovoCopo({
     }
     setErro(null);
     setSalvando(true);
-    await onCriar(nome.trim(), lm ? Math.trunc(lm.valor) || null : null, lp ? lp.valor || null : null);
+    await onCriar(nome.trim(), lm ? Math.trunc(lm.valor) || null : null, lp ? lp.valor || null : null, meio);
     setSalvando(false);
   }
 
@@ -1210,6 +1222,12 @@ function FormNovoCopo({
             placeholder="Ex: 18,00"
           />
         </label>
+        {v.nicho === "pizzaria" && (
+          <label className="flex items-center gap-2 text-sm text-ink sm:col-span-3">
+            <input type="checkbox" checked={meio} onChange={(e) => setMeio(e.target.checked)} className="h-4 w-4 accent-brand" />
+            É meio a meio: vale o custo do sabor mais caro
+          </label>
+        )}
         {erro && <p className="text-sm font-medium text-loss sm:col-span-3">{erro}</p>}
         <div className="flex items-end gap-2">
           <Botao type="submit" disabled={salvando}>

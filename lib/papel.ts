@@ -9,6 +9,7 @@ import { comoUnidade, dimensao } from "./unidades";
  * a menos que o lojista tenha escolhido o tipo.
  */
 export function papelDoInsumo(i: InsumoRow): "comida" | "embalagem" | null {
+  if (i.receita) return "comida";
   const escolhida = categoriaSalva(i.categoria);
   const porUnidade = dimensao(comoUnidade(i.unidade_medida)) === "contagem";
   if (escolhida === undefined && porUnidade && /(^|[^a-z0-9])(pote|saco|saquinho)s?($|[^a-z0-9])/.test(normalizarNome(i.nome))) {

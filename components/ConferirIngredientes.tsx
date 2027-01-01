@@ -40,7 +40,9 @@ export function ConferirIngredientes({
       setErro(
         error.hint === "em_copo_proprio"
           ? `${i.nome} ${t("está {num|numa} {copo} que você criou. Tire d{ele|ela} primeiro, em “O que vai em cada {copo}”.")}`
-          : traduzErroBanco(error, "salvar")
+          : error.hint === "em_receita"
+            ? `${i.nome} está numa receita sua. Tire dela primeiro, em “O que você faz na loja”.`
+            : traduzErroBanco(error, "salvar")
       );
     } else {
       await onMudou();

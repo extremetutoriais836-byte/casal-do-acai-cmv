@@ -5,7 +5,7 @@
  */
 
 import { calcularCopo, type LojaCalc } from "./calculo";
-import { indexarCalc, paraFichaCalc, temConteudo, todosOsItens, type FichaRow, type InsumoRow, type ItemRow } from "./cardapio";
+import { indexarCalc, paraFichaCalc, resolverReceitas, temConteudo, todosOsItens, usaInsumo, type FichaRow, type InsumoRow, type ItemRow } from "./cardapio";
 import { normalizarNome } from "./categorias";
 import { custoLegivel } from "./compra";
 import { precoPorConferir } from "./conferencia";
@@ -76,7 +76,8 @@ function alertasDoItem(insumo: InsumoRow, u: UsoNoCopo, nicho?: Nicho, quantidad
 
 function cartaoIngrediente(insumo: InsumoRow, usos: UsoNoCopo[], faixas: FaixaInsumo[], nicho?: Nicho): CartaoIngrediente | null {
   const confirmados = insumo.alertas_confirmados ?? [];
-  const doInsumo = alertasPendentes(conferirInsumo(deInsumoSalvo(insumo), { faixas, nicho }), confirmados);
+  // Receita não foi comprada: o que se confere é cada ingrediente dela.
+  const doInsumo = insumo.receita ? [] : alertasPendentes(conferirInsumo(deInsumoSalvo(insumo), { faixas, nicho }), confirmados);
   const doItem = usos.flatMap((uso) =>
     alertasPendentes(alertasDoItem(insumo, uso, nicho), confirmados).map((alerta) => ({ uso, alerta }))
   );
@@ -225,12 +226,13 @@ export function impactoNosCopos(p: {
   itensNovos: Map<string, { quantidade?: number; insumo_id?: string }>;
 }): ImpactoCopo[] {
   const depois = p.insumoNovo
-    ? p.insumos.map((i) =>
+    ? resolverReceitas(p.insumos.map((i) =>
         i.id === p.insumoNovo!.id
           ? { ...p.insumoNovo!, custo_por_unidade: Number(p.insumoNovo!.preco_pago) / Number(p.insumoNovo!.quantidade_embalagem) }
           : i
-      )
+      ))
     : p.insumos;
+  const porId = new Map(p.insumos.map((i) => [i.id, i]));
   const custo = (f: FichaRow, insumos: InsumoRow[]) =>
     calcularCopo(paraFichaCalc(f, new Map(insumos.map((i) => [i.id, i]))), indexarCalc(insumos), p.loja).custoCopo;
   const mudar = (f: FichaRow): FichaRow => ({
@@ -242,7 +244,7 @@ export function impactoNosCopos(p: {
     produtos: f.produtos?.map((x) => ({ ...x, ficha: x.ficha && mudar(x.ficha) })),
   });
   return p.fichas
-    .filter((f) => todosOsItens(f).some((i) => p.itensNovos.has(i.id) || i.insumo_id === p.insumoNovo?.id))
+    .filter((f) => todosOsItens(f).some((i) => p.itensNovos.has(i.id)) || (p.insumoNovo && usaInsumo(f, p.insumoNovo.id, porId)))
     .map((f) => ({
       nome: f.nome_prato,
       antes: custo(f, p.insumos),
@@ -351,6 +353,7 @@ export function textoHistorico(h: LinhaHistorico, nomes: Map<string, string>, v 
   const a = h.antes.insumo;
   const d = h.depois.insumo;
   if (!a || !d) return "Mudança no cadastro";
+  if (h.motivo === "virou_receita") return `${d.nome}: agora é receita da loja (antes, ${custoLegivel(a.preco_pago, a.quantidade_embalagem, a.unidade_medida) ?? "sem preço"})`;
   if (h.motivo === "nao_uso") return `${d.nome}: você não usa`;
   if (h.motivo === "confirmou") return `${d.nome}: você disse que está certo`;
   const antes = custoLegivel(a.preco_pago, a.quantidade_embalagem, a.unidade_medida);

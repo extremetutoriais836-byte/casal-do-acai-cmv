@@ -5,8 +5,8 @@
 
 import type { ResultadoCopo } from "./calculo";
 import type { PrecoNoCanal } from "./canais";
-import { todosOsItens, type FichaRow, type InsumoRow } from "./cardapio";
-import { precoPorConferir } from "./conferencia";
+import { todosOsItens, usaInsumo, type FichaRow, type InsumoRow } from "./cardapio";
+import { precoPorConferirAqui } from "./conferencia";
 import { perguntarLucro } from "./lucro";
 import { calcularProgresso, linkDoPasso, pendenciaDaFicha, type ItemPlanejado, type Pendencia, type Progresso } from "./progresso";
 import { revisar } from "./revisao";
@@ -80,7 +80,7 @@ export function montarCardapioVisual(p: {
   const revisao = revisar({ insumos: p.insumos, fichas: p.fichas, faixas: p.faixas, exemplos, nicho: p.nicho });
   const comAlerta = new Set([
     ...revisao.copos.map((c) => c.ficha.id),
-    ...revisao.ingredientes.flatMap((c) => c.usos.map((u) => u.ficha.id)),
+    ...revisao.ingredientes.flatMap((c) => p.fichas.filter((f) => usaInsumo(f, c.insumo.id, insumoPorId)).map((f) => f.id)),
   ]);
 
   const itens = p.fichas.map((ficha): ItemCardapio => {
@@ -91,7 +91,7 @@ export function montarCardapioVisual(p: {
         ? "incompleto"
         : perguntarLucro(r, ficha.alertas_confirmados)
           ? "lucro"
-          : todosOsItens(ficha).some((it) => precoPorConferir(insumoPorId.get(it.insumo_id)!, exemplos))
+          : todosOsItens(ficha).some((it) => precoPorConferirAqui(insumoPorId.get(it.insumo_id)!, insumoPorId, exemplos))
             ? "exemplo"
             : comAlerta.has(ficha.id) || ficha.produtos?.some((x) => comAlerta.has(x.produto_id))
               ? "revisar"

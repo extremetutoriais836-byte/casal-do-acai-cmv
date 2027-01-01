@@ -207,6 +207,8 @@ Os `.sql` na raiz são migrações idempotentes:
 39. `seed_cardapio_hamburgueria.sql` — **só aditiva**. Cardápio modelo de hambúrguer (3 lanches, 12 ingredientes de
     exemplo) em `templates_ficha`. As receitas antigas (X-Burger…) ficam, no formato que o app ignora.
 40. `seed_cardapio_marmita_pizza.sql` — **só aditiva**. Marmita P, M e G; pizza broto e grande em três sabores.
+41. `schema_receita.sql` — **só aditiva**. `insumos.receita`, `fichas_tecnicas.regra_combo`, tabela `itens_receita` e RPC
+    `salvar_receita`. Rodar ANTES do app.
 
 > **Dois formatos em `templates_ficha`.** Os 5 modelos da v1 têm `insumos` como
 > **array**; os 4 da v2, como **objeto** com `catalogo` e `itens`. Os antigos ficam
@@ -315,6 +317,13 @@ public/locus-logo-escuro.svg · locus-logo-claro.svg · locus-simbolo.svg   a ma
   motor (`linhasDoCombo`), com a folga dele dentro; nada é copiado. Combo não entra em combo (gatilho no banco) e
   item que está num combo não é apagado. `FichaRow.produtos` é ligado por `ligarCombos`: ao perguntar "tem algo
   dentro?", usar `temConteudo(f)`/`todosOsItens(f)`, nunca só `f.itens`. A view `vw_cmv_ficha` não soma combos.
+- **Receita feita na loja** (`insumos.receita` + `itens_receita`, Etapa 6): é um ingrediente comum nas fichas. O custo é
+  recalculado a cada leitura por `resolverReceitas` (`lib/cardapio.ts`), com o preço de agora: **ler ingredientes sempre
+  por `carregarInsumos`/`carregarCardapio`**, nunca direto da tabela (`preco_pago` é só a foto do dia). Com problema, o
+  custo vira 0 e a ficha trava. Grava só pela RPC `salvar_receita`; a unidade não muda depois de criada. Receita não
+  entra em receita. "Transformar em receita" troca um ingrediente comprado, com o antes no histórico.
+- **Meio a meio** (`fichas_tecnicas.regra_combo = 'mais_caro'`): os itens de `itens_combo` são sabores e só o mais caro
+  entra em `itensBase`; todos ficam em `ResultadoCopo.juntos`. Só aparece para pizzaria.
 - **Peso pronto** (arroz, feijão, macarrão, carne): mesmo campo de rendimento da 2C, pergunta opcional em
   `perguntaRendimento`. Nos modelos, `compra` é o que se compra e `quantidade` o que rende.
 - **Excluir item**: apagar só a ficha (os ingredientes saem em cascata, no mesmo passo) e antes soltar o

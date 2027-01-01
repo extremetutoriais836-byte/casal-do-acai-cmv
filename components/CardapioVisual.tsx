@@ -338,6 +338,11 @@ function Custo({ r, incompleto }: { r: ResultadoCopo; incompleto: boolean }) {
           <Linha nome="Folga" detalhe={`${num(r.folgaPct, 0)} % para a mão pesada`} valor={conta.folga} pctBarra={parte(r.folga)} />
         )}
       </ul>
+      {r.juntos.some((l) => !l.contado) && (
+        <p className="mt-3 text-xs text-muted">
+          Meio a meio: conta o sabor mais caro. Os outros são {r.juntos.filter((l) => !l.contado).map((l) => l.nome).join(", ")}.
+        </p>
+      )}
       <p className="mt-3 flex justify-between border-t border-line pt-2 text-sm font-extrabold text-brand-deep">
         <span>{incompleto ? "Custo até aqui" : t("Custo d{o|a} {copo}")}</span>
         <span className="tabular-nums">{brl(r.custoCopo)}</span>

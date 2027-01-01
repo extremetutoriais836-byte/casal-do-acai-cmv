@@ -135,6 +135,8 @@ export interface FichaCalc {
   adicionalRepete?: boolean;
   /** Combo: outros itens do cardápio que vão junto. `ficha` null = o item não existe mais. */
   produtos?: { id: string; quantidade: number; ficha: FichaCalc | null }[];
+  /** Os itens de `produtos`: somam (combo, o padrão) ou vale o mais caro (pizza meio a meio). */
+  regraCombo?: "soma" | "mais_caro";
   /** Override da meta de lucro da loja, em R$, só para este copo. */
   metaLucro?: number | null;
   /** Preço que o lojista cobra HOJE (para comparar com o sugerido). */
@@ -265,6 +267,8 @@ export interface ResultadoCopo {
 
   itensBase: LinhaItem[];
   adicionais: LinhaItem[];
+  /** Combo ou sabores: todos. No meio a meio só o mais caro está em `itensBase`. */
+  juntos: LinhaItem[];
   regraCmv: RegraCmv;
   /** Quantos adicionais grátis o preço considera (regra 2: pode ter casa decimal). */
   adicionaisContados: number;
@@ -320,12 +324,17 @@ function linha(
  * Combo: cada item junto entra pelo custo DELE, calculado pelo mesmo motor
  * (adicionais, folga e tudo). Combo dentro de combo não existe; se aparecer,
  * a conta fica incompleta em vez de sair baixa.
+ *
+ * Meio a meio: o cliente mistura os sabores que quiser, e meia de cada custa no
+ * máximo o que custa a inteira mais cara. Contar só ela cobre qualquer mistura.
  */
 function linhasDoCombo(
   produtos: NonNullable<FichaCalc["produtos"]>,
+  regra: FichaCalc["regraCombo"],
   calcular: (f: FichaCalc) => ResultadoCopo
-): { linhas: LinhaItem[]; custo: number; pior: number } {
-  const prontos = produtos.map(({ id, quantidade, ficha }) => {
+): { linhas: LinhaItem[]; contadas: LinhaItem[]; custo: number; pior: number } {
+  const prontos = produtos.map(({ id, quantidade: vao, ficha }) => {
+    const quantidade = regra === "mais_caro" ? 1 : vao;
     const r = ficha && !ficha.produtos?.length ? calcular(ficha) : null;
     const custoUnitario = r?.custoCopo ?? 0;
     const linha: LinhaItem = {
@@ -342,7 +351,13 @@ function linhasDoCombo(
     };
     return { linha, pior: quantidade * (r?.piorCaso?.custoCopo ?? custoUnitario) };
   });
-  return { linhas: prontos.map((p) => p.linha), custo: somar(prontos.map((p) => p.linha.custo)), pior: somar(prontos.map((p) => p.pior)) };
+  const linhas = prontos.map((p) => p.linha);
+  if (regra === "mais_caro" && linhas.length > 0) {
+    const maior = linhas.reduce((a, l) => (l.custo > a.custo ? l : a));
+    for (const l of linhas) l.contado = l === maior;
+    return { linhas, contadas: [maior], custo: maior.custo, pior: Math.max(...prontos.map((p) => p.pior)) };
+  }
+  return { linhas, contadas: linhas, custo: somar(linhas.map((l) => l.custo)), pior: somar(prontos.map((p) => p.pior)) };
 }
 
 interface CustoDoCopo {
@@ -447,8 +462,8 @@ export function calcularCopo(
     .filter((i) => i.tipo === "base")
     .map((i) => linha(i, porId.get(i.insumoId), true));
   const custoProprio = proprios.reduce((acc, l) => acc + l.custo, 0);
-  const combo = linhasDoCombo(ficha.produtos ?? [], (f) => calcularCopo(f, porId, loja));
-  const itensBase = [...proprios, ...combo.linhas];
+  const combo = linhasDoCombo(ficha.produtos ?? [], ficha.regraCombo, (f) => calcularCopo(f, porId, loja));
+  const itensBase = [...proprios, ...combo.contadas];
   const custoBase = custoProprio + combo.custo;
 
   // 2) Adicionais grátis, do mais caro para o mais barato.
@@ -543,10 +558,11 @@ export function calcularCopo(
     sobraAtual: precoVenda === null ? null : precoVenda * pago * fator - custoTotal - entrega,
     itensBase,
     adicionais,
+    juntos: combo.linhas,
     regraCmv,
     adicionaisContados,
     adicionaisGratisMax: max,
-    incompleto: [...itensBase, ...adicionais].some((l) => l.orfao),
+    incompleto: [...itensBase, ...adicionais, ...combo.linhas].some((l) => l.orfao),
     lucroAlto: custoTotal > 0 && metaLucro > custoTotal * LUCRO_ALTO_VEZES,
   };
 }

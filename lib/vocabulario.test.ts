@@ -171,7 +171,7 @@ describe("duplicar", () => {
       itens: [{ id: "i", insumo_id: "u", quantidade_utilizada: 0.16, tipo: "adicional_gratis", quase_sempre: true }],
     };
     expect(fichaDuplicada(f, "loja", "Y", 7)).toEqual({
-      restaurante_id: "loja", nome_prato: "Y", preco_venda: 0, tamanho_ml: 300, adicionais_gratis_max: 3, adicionais_media_qtd: 2, adicional_repete: true, meta_lucro: 5, ordem: 7,
+      restaurante_id: "loja", nome_prato: "Y", preco_venda: 0, tamanho_ml: 300, adicionais_gratis_max: 3, adicionais_media_qtd: 2, adicional_repete: true, meta_lucro: 5, regra_combo: "soma", ordem: 7,
     });
     expect(itensDuplicados(f, "b")).toEqual([{ ficha_tecnica_id: "b", insumo_id: "u", quantidade_utilizada: 0.16, tipo: "adicional_gratis", quase_sempre: true }]);
   });

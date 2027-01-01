@@ -15,7 +15,18 @@ import { diasDesdeVisita } from "./visita";
 
 /** Preço que veio do cardápio padrão e ninguém trocou nem confirmou. */
 export function precoPorConferir(i: InsumoRow, exemplos: Map<string, number>): boolean {
-  return !i.oculto && !i.conferido_em && ehPrecoDeExemplo(i.nome, i.preco_pago, exemplos);
+  return !i.oculto && !i.receita && !i.conferido_em && ehPrecoDeExemplo(i.nome, i.preco_pago, exemplos);
+}
+
+/** O mesmo, olhando também dentro da receita: massa com farinha de exemplo ainda não é o preço da loja. */
+export function precoPorConferirAqui(i: InsumoRow, porId: Map<string, InsumoRow>, exemplos: Map<string, number>): boolean {
+  return (
+    precoPorConferir(i, exemplos) ||
+    (i.itens_receita ?? []).some((r) => {
+      const x = porId.get(r.insumo_id);
+      return x !== undefined && precoPorConferir(x, exemplos);
+    })
+  );
 }
 
 export function temBloqueio(i: InsumoRow): boolean {
@@ -34,14 +45,16 @@ export interface Conferencia {
 
 export function conferenciaDe(insumos: InsumoRow[], exemplos: Map<string, number>): Conferencia {
   const visiveis = insumos.filter((i) => !i.oculto);
-  const porConferir = visiveis.flatMap((insumo) => {
+  // Receita não tem preço de compra: o dela vem dos ingredientes, que já estão na lista.
+  const comprados = visiveis.filter((i) => !i.receita);
+  const porConferir = comprados.flatMap((insumo) => {
     const bloqueado = temBloqueio(insumo);
     return bloqueado || precoPorConferir(insumo, exemplos) ? [{ insumo, bloqueado }] : [];
   });
   const papeis = visiveis.map(papelDoInsumo);
   return {
-    total: visiveis.length,
-    conferidos: visiveis.length - porConferir.length,
+    total: comprados.length,
+    conferidos: comprados.length - porConferir.length,
     porConferir,
     temComida: papeis.includes("comida"),
     temEmbalagem: papeis.includes("embalagem"),
@@ -71,7 +84,7 @@ export const DIAS_PRECO_ANTIGO = 30;
  */
 export function diasSemConferir(insumos: InsumoRow[], agora: Date): number | null {
   const datas = insumos
-    .filter((i) => !i.oculto)
+    .filter((i) => !i.oculto && !i.receita)
     .flatMap((i) => [i.updated_at, i.conferido_em])
     .flatMap((d) => (d && !Number.isNaN(Date.parse(d)) ? [Date.parse(d)] : []));
   return datas.length === 0 ? null : diasDesdeVisita(new Date(Math.max(...datas)).toISOString(), agora);

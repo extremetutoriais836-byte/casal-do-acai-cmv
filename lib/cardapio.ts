@@ -39,6 +39,66 @@ export interface InsumoRow {
   updated_at?: string | null;
   /** "Não uso": some das listas e do seletor, mas continua no banco. */
   oculto?: boolean;
+  /**
+   * Feito na loja (massa, molho). `preco_pago` e `custo_por_unidade` são
+   * calculados ao ler, pelo preço atual de cada item: ver `resolverReceitas`.
+   */
+  receita?: boolean;
+  itens_receita?: ItemReceita[];
+  /** Por que não dá para calcular. null = a conta fecha. */
+  receita_problema?: ProblemaReceita | null;
+}
+
+/** O que vai numa receita, na medida em que foi digitado (g, ml ou un). */
+export interface ItemReceita {
+  receita_id: string;
+  insumo_id: string;
+  quantidade: number;
+  unidade: UnidadeBase;
+}
+
+export type ProblemaReceita = "vazia" | "sumiu" | "medida" | "sem_preco";
+
+/** Quanto custa fazer a receita inteira, com os preços de agora. */
+export function custoDaReceita(
+  itens: Pick<ItemReceita, "insumo_id" | "quantidade" | "unidade">[],
+  porId: Map<string, InsumoRow>
+): { custo: number; problema: ProblemaReceita | null } {
+  if (itens.length === 0) return { custo: 0, problema: "vazia" };
+  let custo = 0;
+  for (const it of itens) {
+    const i = porId.get(it.insumo_id);
+    // Receita dentro de receita o banco recusa; aqui seria conta sem fim.
+    if (!i || i.receita) return { custo: 0, problema: "sumiu" };
+    if (unidadeBaseDe(i.unidade_medida) !== it.unidade) return { custo: 0, problema: "medida" };
+    const um = custoUnitarioBase(i);
+    if (!(um > 0) || !(Number(it.quantidade) > 0)) return { custo: 0, problema: "sem_preco" };
+    custo += Number(it.quantidade) * um;
+  }
+  return { custo, problema: null };
+}
+
+/**
+ * Põe em cada receita o custo de agora. Farinha subiu, a massa sobe junto em
+ * todas as pizzas. Com problema, o preço vira 0: as telas tratam como
+ * "ingrediente sem preço" e não sugerem nada.
+ */
+export function resolverReceitas(insumos: InsumoRow[], linhas?: ItemReceita[]): InsumoRow[] {
+  if (!insumos.some((i) => i.receita)) return insumos;
+  const porId = new Map(insumos.map((i) => [i.id, i]));
+  return insumos.map((i) => {
+    if (!i.receita) return i;
+    const itens = linhas ? linhas.filter((l) => l.receita_id === i.id) : i.itens_receita ?? [];
+    const { custo, problema } = custoDaReceita(itens, porId);
+    return { ...i, itens_receita: itens, receita_problema: problema, preco_pago: custo, custo_por_unidade: custo / Number(i.quantidade_embalagem) };
+  });
+}
+
+/** Usa este ingrediente, direto ou dentro de uma receita. */
+export function usaInsumo(f: FichaRow, insumoId: string, porId: Map<string, InsumoRow>): boolean {
+  return todosOsItens(f).some(
+    (it) => it.insumo_id === insumoId || porId.get(it.insumo_id)?.itens_receita?.some((r) => r.insumo_id === insumoId)
+  );
 }
 
 export interface ItemRow {
@@ -67,6 +127,8 @@ export interface FichaRow {
   itens: ItemRow[];
   /** Combo: outros itens do cardápio que vão junto. Ausente ou vazio = não é combo. */
   produtos?: ProdutoDoCombo[];
+  /** "mais_caro" = meio a meio: dos itens juntos, conta só o de maior custo. */
+  regra_combo?: "soma" | "mais_caro";
 }
 
 /** Linha de `itens_combo`. */
@@ -171,6 +233,7 @@ export function paraFichaCalc(f: FichaRow, porId: Map<string, InsumoRow>): Ficha
     adicionalRepete: f.adicional_repete ?? false,
     metaLucro: f.meta_lucro,
     precoVenda: f.preco_venda,
+    regraCombo: f.regra_combo === "mais_caro" ? "mais_caro" : "soma",
     produtos: (f.produtos ?? []).map((p) => ({ id: p.id, quantidade: p.quantidade, ficha: p.ficha && paraFichaCalc(p.ficha, porId) })),
     itens: f.itens.map((it) => {
       const ins = porId.get(it.insumo_id);
@@ -192,10 +255,10 @@ export function paraFichaCalc(f: FichaRow, porId: Map<string, InsumoRow>): Ficha
 
 const COLUNAS_INSUMO =
   "id, nome, unidade_medida, custo_por_unidade, preco_pago, quantidade_embalagem, como_compra, " +
-  "categoria, compra_quantidade, compra_unidade, rendimento_origem, conferido_em, oculto, alertas_confirmados, updated_at";
+  "categoria, compra_quantidade, compra_unidade, rendimento_origem, conferido_em, oculto, alertas_confirmados, updated_at, receita";
 const COLUNAS_FICHA =
   "id, nome_prato, preco_venda, tamanho_ml, adicionais_gratis_max, meta_lucro, ordem, origem_template, alertas_confirmados, " +
-  "adicionais_media_qtd, adicional_repete";
+  "adicionais_media_qtd, adicional_repete, regra_combo";
 
 export interface DadosCardapio {
   insumos: InsumoRow[];
@@ -204,6 +267,18 @@ export interface DadosCardapio {
   insumoPorId: Map<string, InsumoRow>;
   /** Insumo por id, na forma do motor. */
   calcPorId: Map<string, InsumoCalc>;
+}
+
+/** Os ingredientes da loja, com o custo das receitas já calculado. */
+export async function carregarInsumos(supabase: SupabaseClient, restauranteId: string): Promise<InsumoRow[]> {
+  const { data, error } = await supabase.from("insumos").select(COLUNAS_INSUMO).eq("restaurante_id", restauranteId).order("nome");
+  if (error) throw error;
+  const insumos = (data as unknown as InsumoRow[]) ?? [];
+  const receitas = insumos.filter((i) => i.receita).map((i) => i.id);
+  if (receitas.length === 0) return insumos;
+  const r = await supabase.from("itens_receita").select("receita_id, insumo_id, quantidade, unidade").in("receita_id", receitas);
+  if (r.error) throw r.error;
+  return resolverReceitas(insumos, (r.data as ItemReceita[]) ?? []);
 }
 
 /**
@@ -215,12 +290,8 @@ export async function carregarCardapio(
   supabase: SupabaseClient,
   restauranteId: string
 ): Promise<DadosCardapio> {
-  const [insRes, ficRes] = await Promise.all([
-    supabase
-      .from("insumos")
-      .select(COLUNAS_INSUMO)
-      .eq("restaurante_id", restauranteId)
-      .order("nome"),
+  const [insumos, ficRes] = await Promise.all([
+    carregarInsumos(supabase, restauranteId),
     supabase
       .from("fichas_tecnicas")
       .select(COLUNAS_FICHA)
@@ -229,10 +300,8 @@ export async function carregarCardapio(
       .order("nome_prato"),
   ]);
 
-  if (insRes.error) throw insRes.error;
   if (ficRes.error) throw ficRes.error;
 
-  const insumos = (insRes.data as unknown as InsumoRow[]) ?? [];
   const base = (ficRes.data as unknown as Omit<FichaRow, "itens">[]) ?? [];
 
   const porFicha = new Map<string, ItemRow[]>();
