@@ -8,12 +8,13 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
 type Linha = Record<string, unknown>;
 let db: Record<string, Linha[]>;
+let semTabelaDeRecusas = false;
 let usuario: { id: string; email: string } | null;
 
 function fakeAdmin() {
   function from(tabela: string) {
     const filtros: ((r: Linha) => boolean)[] = [];
-    let modo: "select" | "update" = "select";
+    let modo: "select" | "update" | "insert" = "select";
     let dados: Linha | null = null;
     let unico = false;
     let contar = false;
@@ -27,8 +28,14 @@ function fakeAdmin() {
       single() { unico = true; return q; },
       maybeSingle() { unico = true; return q; },
       update(d: Linha) { modo = "update"; dados = d; return q; },
+      insert(d: Linha) { modo = "insert"; dados = d; return q; },
       then(ok: (v: unknown) => unknown) {
         const t = (db[tabela] ??= []);
+        if (modo === "insert") {
+          if (semTabelaDeRecusas) return ok({ data: null, error: { message: "relation does not exist" } });
+          t.push(dados!);
+          return ok({ data: null, error: null });
+        }
         if (tabela === "config_app") {
           return ok({ data: t, error: null });
         }
@@ -78,6 +85,7 @@ const conta = () => db.restaurantes.find((r) => r.id === CONTA)!;
 
 beforeEach(() => {
   process.env.ASAAS_API_KEY = "$aact_hmlg_teste";
+  semTabelaDeRecusas = false;
   usuario = { id: CONTA, email: "loja@exemplo-teste.invalid" };
   db = {
     config_app: [
@@ -201,6 +209,24 @@ describe("checkout — teste grátis no cartão", () => {
     expect(conta().asaas_assinatura_id).toBeUndefined();
     expect(conta().cartao_tentativas).toBe(1);
     expect(logs.join("\n")).not.toContain("4111");
+    expect(db.recusas_cartao).toEqual([
+      { restaurante_id: CONTA, status: 400, codigo: "invalid_creditCard", motivo: "Transação não autorizada." },
+    ]);
+  });
+
+  it("sem conseguir anotar a recusa, o lojista vê a mesma mensagem", async () => {
+    semTabelaDeRecusas = true;
+    respostaAssinatura = { status: 400, corpo: { errors: [{ code: "invalid_creditCard", description: "Transação não autorizada." }] } };
+    const mudo = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const r = await POST(req(formulario()));
+    mudo.mockRestore();
+    expect(r.status).toBe(502);
+    expect(String(((await r.json()) as Linha).erro)).toMatch(/cartão foi recusado/i);
+  });
+
+  it("cartão que passa não deixa recusa", async () => {
+    await POST(req(formulario()));
+    expect(db.recusas_cartao).toBeUndefined();
   });
 
   it("sem sessão: 401", async () => {

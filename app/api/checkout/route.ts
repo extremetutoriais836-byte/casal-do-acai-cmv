@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { getSupabaseServer } from "@/lib/supabaseServer";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
+import { anotarRecusa } from "@/lib/recusas";
 import { documentoValido } from "@/lib/format";
 import {
   lerConfigCobranca,
@@ -263,6 +264,7 @@ export async function POST(request: Request) {
   } catch (e) {
     // Só status e mensagem do Asaas — nunca o corpo da requisição.
     console.error("[checkout] erro:", e instanceof ErroAsaas ? `${e.status} ${e.message}` : String(e));
+    await anotarRecusa(getSupabaseAdmin(), user.id, e);
     return erro(traduzErroAsaas(e), 502);
   }
 }

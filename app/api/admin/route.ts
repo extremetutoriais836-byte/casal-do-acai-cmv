@@ -7,6 +7,7 @@ import { estenderUmMes } from "@/lib/acesso";
 import { diasDesdeVisita, textoUltimaVisita } from "@/lib/visita";
 import { getConfigApp } from "@/lib/config";
 import { DIAS_LEMBRETE, etapaParada, ordenarParadas } from "@/lib/lembrete";
+import { lojasComRecusa, type Recusa } from "@/lib/recusas";
 import { situacaoPorConta, type SituacaoConta } from "@/lib/situacaoPorConta";
 
 /** Confere a sessão e devolve o usuário se for admin (senão null). */
@@ -31,17 +32,22 @@ export async function GET(request: Request) {
 
   try {
     const admin = getSupabaseAdmin();
-    const [{ data: restaurantes }, { data: fichas }, { data: compras }, config] = await Promise.all([
+    const [{ data: restaurantes }, { data: fichas }, { data: compras }, config, recusasLidas] = await Promise.all([
       admin
         .from("restaurantes")
         .select(
           "id, nome, email, telefone, onboarding_ok, bloqueado, acesso, acesso_ate, created_at, ultima_visita, assinatura_status, teste_ate, " +
-            "itens_cardapio, insumos_concluidos_em, copos_mes, nicho"
+            "itens_cardapio, insumos_concluidos_em, copos_mes, nicho, cartao_tentativas, cartao_tentativa_em"
         )
         .order("created_at", { ascending: false }),
       admin.from("fichas_tecnicas").select("restaurante_id"),
       admin.from("compras").select("restaurante_id, status, valor"),
       getConfigApp(admin),
+      admin
+        .from("recusas_cartao")
+        .select("restaurante_id, status, codigo, motivo, criado_em")
+        .order("criado_em", { ascending: false })
+        .limit(500),
     ]);
     const lojas = (restaurantes as unknown as AdminRow[]) ?? [];
     // Só a contagem: a Locus vê quem precisa de ajuda, sem editar por ele.
@@ -94,7 +100,12 @@ export async function GET(request: Request) {
         })
       : null;
 
-    return NextResponse.json({ admin: true, restaurantes: lista, contadores, cobranca, parados });
+    if (recusasLidas.error) console.error("[admin] recusas:", recusasLidas.error.message);
+    const recusas = recusasLidas.error
+      ? null
+      : lojasComRecusa(lojas, (recusasLidas.data ?? []) as (Recusa & { restaurante_id: string; criado_em: string })[]);
+
+    return NextResponse.json({ admin: true, restaurantes: lista, contadores, cobranca, parados, recusas });
   } catch (e) {
     return NextResponse.json(
       { admin: true, erro: (e as Error).message || "Falha ao ler dados." },
@@ -240,6 +251,8 @@ interface AdminRow {
   insumos_concluidos_em: string | null;
   copos_mes: number | null;
   nicho: string | null;
+  cartao_tentativas: number | null;
+  cartao_tentativa_em: string | null;
 }
 
 /** Corte ISO de 7 dias atrás. Sem Date.now() proibido — new Date() é permitido aqui (runtime Node). */
