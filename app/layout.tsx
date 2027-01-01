@@ -21,7 +21,7 @@ const manrope = localFont({
 export const metadata: Metadata = {
   title: "Calculadora de CMV · Locus",
   description:
-    "A calculadora de custo (CMV) e preço do seu copo de açaí, da Locus Company. Descubra quanto custa e por quanto vender cada tamanho no iFood.",
+    "A calculadora de custo (CMV) e preço do seu cardápio, da Locus Company. Descubra quanto custa e por quanto vender cada item no iFood.",
   applicationName: "Locus · Calculadora de CMV",
 };
 

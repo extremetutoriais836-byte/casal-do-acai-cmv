@@ -8,6 +8,7 @@ import { Logo } from "@/components/Logo";
 import { PassosAssinatura } from "@/components/PassosAssinatura";
 import { EscolhaNicho } from "@/components/OQueVende";
 import type { Nicho } from "@/lib/categorias";
+import { NICHOS } from "@/lib/vocabulario";
 import { diasTesteDe } from "@/lib/acesso";
 import { diasGratis, regraRenovacao } from "@/lib/oferta";
 import { traduzErroAuth, traduzExcecao } from "@/lib/erros";
@@ -31,6 +32,9 @@ export default function CadastroPage() {
 
   useEffect(() => {
     void (async () => {
+      // Veio da página de um ramo ("/para/pizza"): já chega marcado, e dá para trocar.
+      const vende = new URLSearchParams(window.location.search).get("vende");
+      if (NICHOS.includes(vende as Nicho)) setNicho(vende as Nicho);
       try {
         const { data } = await supabase
           .from("config_app")

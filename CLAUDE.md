@@ -307,6 +307,10 @@ public/locus-logo-escuro.svg · locus-logo-claro.svg · locus-simbolo.svg   a ma
   "copo" ou "açaí" fixo numa tela**; o teste confere. Nome interno continua `copo` (colunas, funções). Categorias novas
   (carne, pão, verdura, molho) só são reconhecidas fora da açaiteria. `carregarTemplates` traz os modelos de todos
   os tipos: quem trocou de tipo continua vendo "preço de exemplo" no que importou.
+- **Página de venda** (Etapa 5C): "/" fala com qualquer delivery; `/para/acai`, `/para/hamburguer`, `/para/marmita` e
+  `/para/pizza` falam com um ramo (uma para cada anúncio, título e descrição próprios) e abrem o cadastro já marcado
+  (`/cadastro?vende=`). Textos em `lib/venda.ts`, números em `lib/exemploVenda.ts` (motor do app, travados em teste).
+  Fora da açaiteria, sempre dizer que os e-books têm exemplos de açaí. Rota pública nova precisa entrar no `proxy.ts`.
 - **Combo** (`itens_combo`, Etapa 5B): item formado por outros itens. O custo do outro item é calculado na hora pelo
   motor (`linhasDoCombo`), com a folga dele dentro; nada é copiado. Combo não entra em combo (gatilho no banco) e
   item que está num combo não é apagado. `FichaRow.produtos` é ligado por `ligarCombos`: ao perguntar "tem algo
