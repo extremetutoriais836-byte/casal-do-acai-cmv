@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Check, Plus, X } from "lucide-react";
+import { useVocab } from "@/components/AppContext";
 import { ContadorItens } from "@/components/ContadorItens";
 import { Botao, Card } from "@/components/ui";
 import { brl } from "@/lib/format";
@@ -37,6 +38,7 @@ export function QuadroCardapio({
   onDescartar: (p: ItemPlanejado) => void;
   onNumero: (n: number) => Promise<string | null>;
 }) {
+  const { t } = useVocab();
   const { montados, total, fichas, planejados, semNome, proximo } = progresso;
   const conhecidos = fichas.length + planejados.length;
   const [numero, setNumero] = useState<number | null>(null);
@@ -173,7 +175,7 @@ export function QuadroCardapio({
       )}
       {!bloqueado && faltaExemplo && (
         <p className="mt-3 text-xs text-muted">
-          Copo do cardápio padrão só conta quando você troca ou confirma os preços de exemplo, em “O que você compra”.
+          {t("{Copo} do cardápio padrão só conta quando você troca ou confirma os preços de exemplo, em “O que você compra”.")}
         </p>
       )}
     </Card>

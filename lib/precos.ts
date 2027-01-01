@@ -45,7 +45,7 @@ function comDesconto(r: ResultadoCopo): string {
   return r.descontoPct > 0 ? `com ${textoNumero(r.descontoPct)} % de desconto, ${brl(r.precoSugerido)}; ` : "";
 }
 
-export function textoDaLista(canais: PrecosDoCanal[], nomeLoja: string): string {
+export function textoDaLista(canais: PrecosDoCanal[], nomeLoja: string, copo = "copo"): string {
   // A sobra REAL de cada copo: o preço sobe até terminar em ,90, então sobra
   // um pouco mais do que o lucro pedido.
   const linhas = (c: PrecosDoCanal) =>
@@ -55,7 +55,7 @@ export function textoDaLista(canais: PrecosDoCanal[], nomeLoja: string): string 
       `Preços — ${nomeLoja}`,
       ...canais.flatMap((c) => ["", tituloCanal(c.id), ...linhas(c)]),
       "",
-      "O que sobra já está sem a taxa de cada lugar e sem o custo de cada copo.",
+      `O que sobra já está sem a taxa de cada lugar e sem o custo de cada ${copo}.`,
     ].join("\n");
   }
   const [c] = canais;
@@ -63,7 +63,7 @@ export function textoDaLista(canais: PrecosDoCanal[], nomeLoja: string): string 
   return [
     `Preços para ${noCanal(c.id).slice(1)} — ${nomeLoja}`,
     ...linhas(c),
-    `O que sobra já está ${taxa > 0 ? `sem a taxa de ${num(taxa, 1)} % e ` : ""}sem o custo de cada copo.`,
+    `O que sobra já está ${taxa > 0 ? `sem a taxa de ${num(taxa, 1)} % e ` : ""}sem o custo de cada ${copo}.`,
   ].join("\n");
 }
 
@@ -84,16 +84,16 @@ export function linkWhatsApp(texto: string): string {
  * Uma linha por copo, com a conta do lugar principal. Vendendo em mais de um
  * (ou com entrega ou promoção), cada lugar ganha as suas colunas no fim.
  */
-export function csvDosPrecos(canais: PrecosDoCanal[]): string {
+export function csvDosPrecos(canais: PrecosDoCanal[], copo = "copo"): string {
   const resultados = canais[0]?.resultados ?? [];
   const varios = canais.length > 1 || resultados.some((r) => r.entrega > 0 || r.descontoPct > 0) ? canais : [];
   const promocao = canais.some((c) => c.resultados.some((r) => r.descontoPct > 0));
   const cabecalho = [
-    "copo",
+    copo,
     "custo_ingredientes",
     "folga",
-    "custo_copo",
-    "fixo_por_copo",
+    `custo_${copo}`,
+    `fixo_por_${copo}`,
     "custo_total",
     "taxa_pct",
     "meta_lucro",

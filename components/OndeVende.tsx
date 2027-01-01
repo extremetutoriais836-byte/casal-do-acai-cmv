@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Bike, Smartphone } from "lucide-react";
-import { useApp } from "@/components/AppContext";
+import { useApp, useVocab } from "@/components/AppContext";
 import { CampoNumero } from "@/components/CampoNumero";
 import { Card, Dica } from "@/components/ui";
 import {
@@ -27,6 +27,7 @@ import { supabase } from "@/lib/supabase";
 /** "Onde você vende?": liga cada lugar e diz quanto ele fica de cada venda. */
 export function OndeVende({ onErro }: { onErro: (m: string | null) => void }) {
   const { restaurante, canais, recarregarRestaurante } = useApp();
+  const { t } = useVocab();
   const [salvando, setSalvando] = useState<string | null>(null);
   const [recusa, setRecusa] = useState<{ id: string; texto: string } | null>(null);
 
@@ -76,7 +77,7 @@ export function OndeVende({ onErro }: { onErro: (m: string | null) => void }) {
       <h2 className="flex items-center text-sm font-bold text-ink">
         Onde você vende?
         <Dica>
-          Cada lugar fica com uma parte da venda, por isso o mesmo copo tem um preço em cada um. As taxas são de
+          Cada lugar fica com uma parte da venda, por isso {t("{o mesmo|a mesma} {copo}")} tem um preço em cada um. As taxas são de
           referência; se o seu contrato for diferente, digite a sua.
         </Dica>
       </h2>

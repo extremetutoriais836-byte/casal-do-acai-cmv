@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Check, ChevronDown, Pencil, Plus, Star } from "lucide-react";
 import { AcoesPrecos } from "@/components/AcoesPrecos";
-import { DesenhoCopo } from "@/components/DesenhoCopo";
+import { useVocab } from "@/components/AppContext";
+import { DesenhoItem } from "@/components/DesenhoCopo";
 import { MetaDoCopo } from "@/components/MetaDoCopo";
 import { PiorCaso, PrecoPorCanal } from "@/components/PrecoPorCanal";
 import { CampoBusca, Chip, normalizar } from "@/components/ui";
@@ -138,7 +139,7 @@ export function CardapioVisual({
 function Falta({ nome }: { nome: string }) {
   return (
     <Link href="/fichas" className="flex items-center gap-3 rounded-2xl border border-dashed border-line p-4 hover:bg-line/30">
-      <DesenhoCopo ml={null} apagado />
+      <DesenhoItem ml={null} apagado />
       <span className="min-w-0">
         <span className="block break-words text-sm font-semibold text-muted">{nome}</span>
         <span className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-brand">
@@ -169,6 +170,7 @@ function Item({
   onMeta: (v: number | null) => Promise<void>;
 }) {
   const { ficha, r, estado, motivo } = i;
+  const { t } = useVocab();
   const [mudandoMeta, setMudandoMeta] = useState(false);
   const precos = filtro ? i.precos.filter((p) => p.canal.id === filtro) : i.precos;
   const semPreco = estado === "incompleto" || estado === "lucro";
@@ -181,7 +183,7 @@ function Item({
     >
       <div className="p-4">
         <div className="flex items-start gap-3">
-          <DesenhoCopo ml={i.tamanhoMl} apagado={vazio} />
+          <DesenhoItem ml={i.tamanhoMl} apagado={vazio} />
           <div className="min-w-0 flex-1">
             <h3 className="flex items-start gap-1.5 text-sm font-bold leading-snug text-brand-deep">
               <span className="min-w-0 break-words">{ficha.nome_prato}</span>
@@ -190,7 +192,7 @@ function Item({
             {estado !== "incompleto" && (
               <p className="mt-0.5 text-xs text-muted">
                 custa <strong className="text-ink">{brl(r.custoCopo)}</strong>
-                {r.metaPropria && <> · lucro só dele: {brl(r.metaLucro)}</>}
+                {r.metaPropria && <> · lucro só {t("d{ele|ela}")}: {brl(r.metaLucro)}</>}
               </p>
             )}
             <Aviso i={i} onDestacar={onDestacar} />
@@ -225,7 +227,7 @@ function Item({
             </Link>
             {estado !== "incompleto" && (
               <button type="button" onClick={() => setMudandoMeta((v) => !v)} aria-expanded={mudandoMeta} className={ACAO}>
-                Mudar o lucro só dele
+                {t("Mudar o lucro só d{ele|ela}")}
               </button>
             )}
             {!destaque && estado !== "incompleto" && (
@@ -296,11 +298,12 @@ function Aviso({ i, onDestacar }: { i: ItemCardapio; onDestacar: () => void }) {
  * ================================================================== */
 
 function Custo({ r, incompleto }: { r: ResultadoCopo; incompleto: boolean }) {
+  const { t } = useVocab();
   const conta = contaDoCusto(r);
   const parte = (v: number) => (r.custoCopo > 0 ? (v / r.custoCopo) * 100 : 0);
   return (
     <div>
-      <h4 className="mb-3 text-xs font-bold uppercase tracking-wide text-brand">O que vai no copo</h4>
+      <h4 className="mb-3 text-xs font-bold uppercase tracking-wide text-brand">{t("O que vai n{o|a} {copo}")}</h4>
       <ul className="space-y-2.5">
         {r.itensBase.map((l, k) => (
           <Linha key={l.insumoId} nome={l.nome} detalhe={quantidade(l)} valor={conta.base[k]} pctBarra={parte(l.custo)} sumiu={l.orfao} />
@@ -336,7 +339,7 @@ function Custo({ r, incompleto }: { r: ResultadoCopo; incompleto: boolean }) {
         )}
       </ul>
       <p className="mt-3 flex justify-between border-t border-line pt-2 text-sm font-extrabold text-brand-deep">
-        <span>{incompleto ? "Custo até aqui" : "Custo do copo"}</span>
+        <span>{incompleto ? "Custo até aqui" : t("Custo d{o|a} {copo}")}</span>
         <span className="tabular-nums">{brl(r.custoCopo)}</span>
       </p>
     </div>
@@ -389,6 +392,7 @@ const CORES: Record<ParteDoPreco["chave"], string> = {
 };
 
 function Venda({ i, filtro }: { i: ItemCardapio; filtro: CanalId | null }) {
+  const { t } = useVocab();
   const comPreco = i.precos.flatMap((p) => (p.r ? [{ id: p.canal.id, r: p.r }] : []));
   const [escolhido, setEscolhido] = useState<CanalId | null>(filtro);
   // Filtro num lugar sem taxa (Keeta): não há venda para dividir.
@@ -397,7 +401,7 @@ function Venda({ i, filtro }: { i: ItemCardapio; filtro: CanalId | null }) {
   if (!atual) return null;
   const { id, r } = atual;
   const nomes: Record<ParteDoPreco["chave"], string> = {
-    copo: "paga o copo",
+    copo: t("paga {o|a} {copo}"),
     loja: "paga a loja",
     taxa: `${id === "balcao" ? "maquininha" : tituloCanal(id)} (${num(r.taxa, 1)} %)`,
     entrega: "entrega",
@@ -447,7 +451,7 @@ function Venda({ i, filtro }: { i: ItemCardapio; filtro: CanalId | null }) {
         ))}
       </dl>
       <p className="mt-3 text-[11px] text-muted">
-        O custo do copo é {pct(r.cmvPct)} do preço. Abaixo de {brl(r.piso)} você paga para vender.
+        {t("O custo d{o|a} {copo}")} é {pct(r.cmvPct)} do preço. Abaixo de {brl(r.piso)} você paga para vender.
         {r.fixoPorCopo === 0 && <> Sem a conta do aluguel e da luz, que ficam em Minha loja.</>}
       </p>
     </div>

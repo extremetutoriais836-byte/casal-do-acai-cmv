@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { BookOpen, Clock, Download, FileText } from "lucide-react";
 import { MATERIAIS, type Material } from "@/lib/materiais";
-import { useApp } from "@/components/AppContext";
+import { useApp, useVocab } from "@/components/AppContext";
 import { dataBR } from "@/lib/format";
 import { PageTitulo, Card } from "@/components/ui";
 
@@ -27,6 +27,7 @@ function mb(bytes: number): string {
 
 export default function BonusPage() {
   const { restaurante } = useApp();
+  const { t } = useVocab();
   const [situacao, setSituacao] = useState<Map<string, Situacao> | null>(null);
   const [liberado, setLiberado] = useState(true);
 
@@ -100,7 +101,7 @@ export default function BonusPage() {
           Comece por <strong className="text-accent">A montagem</strong>: a tabela mestre de
           gramaturas dela é exatamente o que você cadastra em{" "}
           <Link href="/fichas" className="font-semibold text-accent underline">
-            O que vai em cada copo
+            {t("O que vai em cada {copo}")}
           </Link>
           .
         </p>

@@ -3,9 +3,9 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ArrowRight, Check, ClipboardList, Pencil, Plus, Trash2, X } from "lucide-react";
+import { ArrowRight, Check, ClipboardList, Copy, Pencil, Plus, Trash2, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
-import { useApp } from "@/components/AppContext";
+import { useApp, useVocab } from "@/components/AppContext";
 import { traduzErroBanco } from "@/lib/erros";
 import { brl, unidadeDigitacao } from "@/lib/format";
 import { lerNumeroBR, numeroParaCampo, type LeituraNumero } from "@/lib/numero";
@@ -46,6 +46,7 @@ import { PrecoDeHoje } from "@/components/PrecoDeHoje";
 import { perguntarLucro } from "@/lib/lucro";
 import { QuadroCardapio } from "@/components/QuadroCardapio";
 import { carregarPlanejados } from "@/lib/planejados";
+import { fichaDuplicada, itensDuplicados } from "@/lib/duplicar";
 import { calcularProgresso, copoDoPlanejado, limitarItens, type ItemPlanejado } from "@/lib/progresso";
 import { carregarTemplates, precosDeExemplo } from "@/lib/templates";
 
@@ -74,6 +75,7 @@ export default function FichasPage() {
 function Fichas() {
   const copoDoLink = useSearchParams().get("copo");
   const { restaurante, principal, recarregarContadores, recarregarRestaurante, definirItensCardapio } = useApp();
+  const { v, t } = useVocab();
   const declarado = restaurante?.itens_cardapio ?? null;
 
   const [dados, setDados] = useState<DadosCardapio | null>(null);
@@ -93,7 +95,7 @@ function Fichas() {
   const carregar = useCallback(async () => {
     if (!restaurante) return;
     const comQuadro = restaurante.itens_cardapio !== null;
-    const [d, g, p, t] = await Promise.all([
+    const [d, g, p, modelos] = await Promise.all([
       carregarCardapio(supabase, restaurante.id),
       carregarGastoFixo(supabase, restaurante.id),
       comQuadro ? carregarPlanejados(supabase, restaurante.id) : [],
@@ -102,7 +104,7 @@ function Fichas() {
     setDados(d);
     setGastoFixo(g);
     setPlanejados(p);
-    setExemplos(precosDeExemplo(t));
+    setExemplos(precosDeExemplo(modelos));
   }, [restaurante]);
 
   useEffect(() => {
@@ -111,10 +113,10 @@ function Fichas() {
         await carregar();
       } catch (e) {
         console.error("[fichas] falha ao carregar:", e);
-        setErro(traduzErroBanco(e as never, "carregar seus copos"));
+        setErro(traduzErroBanco(e as never, t("carregar {seus|suas} {copos}")));
       }
     })();
-  }, [carregar]);
+  }, [carregar, t]);
 
   // Derivado, não guardado num efeito: a aba ativa é a escolhida se ela
   // ainda existe, senão a primeira. Assim apagar um copo não deixa a tela
@@ -136,9 +138,9 @@ function Fichas() {
   const progresso = useMemo(
     () =>
       dados && declarado !== null
-        ? calcularProgresso({ declarado, fichas: dados.fichas, insumoPorId: dados.insumoPorId, planejados, exemplos })
+        ? calcularProgresso({ declarado, fichas: dados.fichas, insumoPorId: dados.insumoPorId, planejados, exemplos, vocab: v })
         : null,
-    [dados, declarado, planejados, exemplos]
+    [dados, declarado, planejados, exemplos, v]
   );
 
   const custos = useMemo(() => {
@@ -274,7 +276,7 @@ function Fichas() {
     planejado?: ItemPlanejado
   ) {
     let novoId: string | null = null;
-    const ok = await comErro("criar o copo", async () => {
+    const ok = await comErro(t("criar {o|a} {copo}"), async () => {
       const r = await supabase
         .from("fichas_tecnicas")
         .insert({
@@ -304,7 +306,7 @@ function Fichas() {
   async function montarPlanejado(p: ItemPlanejado) {
     if (montando.current) return; // toque duplo não cria dois copos
     montando.current = true;
-    const { nome, tamanhoMl } = copoDoPlanejado(p.nome);
+    const { nome, tamanhoMl } = copoDoPlanejado(p.nome, v);
     await criarCopo(nome, tamanhoMl, null, p);
     montando.current = false;
   }
@@ -326,16 +328,46 @@ function Fichas() {
     });
   }
 
+  /** Mesmos ingredientes, adicionais e lucro, com outro nome. O preço de hoje não vai junto: é outro item. */
+  async function duplicarCopo(f: FichaRow, nome: string): Promise<string | null> {
+    const limpo = nome.trim().replace(/\s+/g, " ");
+    const problema = nomeInvalido(limpo);
+    if (problema) return problema;
+    let novoId: string | null = null;
+    const ok = await comErro(t("duplicar {o|a} {copo}"), async () => {
+      const r = await supabase
+        .from("fichas_tecnicas")
+        .insert(fichaDuplicada(f, restaurante!.id, limpo, (dados?.fichas.length ?? 0) + 1))
+        .select("id")
+        .single();
+      if (r.error) return r;
+      const id = (r.data as { id: string }).id;
+      const itens = itensDuplicados(f, id);
+      const i = itens.length > 0 ? await supabase.from("ingredientes_ficha").insert(itens) : { error: null };
+      // Sem os ingredientes, a cópia seria um item vazio que ninguém pediu.
+      if (i.error) await supabase.from("fichas_tecnicas").delete().eq("id", id);
+      else novoId = id;
+      return i;
+    });
+    if (!ok || !novoId) return "Não foi possível duplicar agora. Tente de novo.";
+    abrir(novoId);
+    await recarregarContadores();
+    return null;
+  }
+
+  function nomeInvalido(limpo: string, menos?: string): string | null {
+    if (!limpo) return t("Digite um nome para {o|a} {copo}.");
+    if (limpo.length > 60) return "Nome muito longo (até 60 letras).";
+    const repetido = dados?.fichas.some((f) => f.id !== menos && f.nome_prato.trim().toLowerCase() === limpo.toLowerCase());
+    return repetido ? t("Já existe {um|uma} {copo} com esse nome.") : null;
+  }
+
   /** Troca só o nome: ingredientes, preço e o vínculo com o cardápio padrão ficam. */
   async function renomearCopo(id: string, nome: string): Promise<string | null> {
     const limpo = nome.trim().replace(/\s+/g, " ");
-    if (!limpo) return "Digite um nome para o copo.";
-    if (limpo.length > 60) return "Nome muito longo (até 60 letras).";
-    const repetido = dados?.fichas.some(
-      (f) => f.id !== id && f.nome_prato.trim().toLowerCase() === limpo.toLowerCase()
-    );
-    if (repetido) return "Já existe um copo com esse nome.";
-    const ok = await comErro("renomear o copo", () =>
+    const problema = nomeInvalido(limpo, id);
+    if (problema) return problema;
+    const ok = await comErro(t("renomear {o|a} {copo}"), () =>
       supabase.from("fichas_tecnicas").update({ nome_prato: limpo }).eq("id", id).then((r) => r)
     );
     return ok ? null : "Não foi possível renomear agora. Tente de novo.";
@@ -347,7 +379,7 @@ function Fichas() {
     setExcluir(null);
     // Ingredientes primeiro: a FK não deixa apagar a ficha com itens.
     await supabase.from("ingredientes_ficha").delete().eq("ficha_tecnica_id", alvo.id);
-    const ok = await comErro("excluir o copo", () =>
+    const ok = await comErro(t("excluir {o|a} {copo}"), () =>
       supabase.from("fichas_tecnicas").delete().eq("id", alvo.id).then((r) => r)
     );
     if (ok) await recarregarContadores();
@@ -360,10 +392,10 @@ function Fichas() {
       <>
         <PageTitulo
           etapa="Etapa 2 de 4"
-          titulo="O que vai em cada copo"
-          subtitulo="Monte o copo como você serve. O custo aparece sozinho."
+          titulo={t("O que vai em cada {copo}")}
+          subtitulo={t("Monte {o|a} {copo} como você serve. O custo aparece sozinho.")}
         />
-        <Vazio>Carregando seus copos…</Vazio>
+        <Vazio>{t("Carregando {seus|suas} {copos}…")}</Vazio>
       </>
     );
   }
@@ -380,8 +412,8 @@ function Fichas() {
     <>
       <PageTitulo
         etapa="Etapa 2 de 4"
-        titulo="O que vai em cada copo"
-        subtitulo="Monte o copo como você serve. O custo aparece sozinho."
+        titulo={t("O que vai em cada {copo}")}
+        subtitulo={t("Monte {o|a} {copo} como você serve. O custo aparece sozinho.")}
       />
 
       {erro && (
@@ -431,9 +463,9 @@ function Fichas() {
                 {f.nome_prato}
               </Chip>
             ))}
-            <Chip onClick={() => setCriandoCopo(true)} aria-label="Criar um copo novo">
+            <Chip onClick={() => setCriandoCopo(true)} aria-label={t("Criar {um|uma} {copo} {novo|nova}")}>
               <span className="flex items-center gap-1">
-                <Plus size={14} /> Novo copo
+                <Plus size={14} /> {t("{Novo|Nova} {copo}")}
               </span>
             </Chip>
           </div>
@@ -449,7 +481,7 @@ function Fichas() {
           {!selecionada ? (
             !progresso && (
               <Vazio>
-                Você ainda não tem copo nenhum. Crie o primeiro em “Novo copo”.
+                {t("Você ainda não tem {copo} {nenhum|nenhuma}. Crie {o primeiro|a primeira} em “{Novo|Nova} {copo}”.")}
               </Vazio>
             )
           ) : (
@@ -459,6 +491,7 @@ function Fichas() {
                   key={selecionada.id}
                   nome={selecionada.nome_prato}
                   onSalvar={(nome) => renomearCopo(selecionada.id, nome)}
+                  onDuplicar={(nome) => duplicarCopo(selecionada, nome)}
                 />
 
                 {selecionada.itens.length === 0 && outrosComItens.length > 0 && (
@@ -477,7 +510,7 @@ function Fichas() {
                     <Ajuda sobre="gramas" />
                   </h2>
                   <div className="mb-4 text-xs text-muted">
-                    Açaí, leite, embalagem — tudo que entra em todo copo deste tamanho.{" "}
+                    {v.sempreVai}{" "}
                     <Ajuda sobre="embalagem" texto="O que entra de embalagem?" />
                   </div>
 
@@ -487,7 +520,7 @@ function Fichas() {
                     itens={selecionada.itens}
                     onQuantidade={mudarQuantidade}
                     onRemover={removerItem}
-                    vazio="Nada aqui ainda. Comece pelo açaí."
+                    vazio={t("Nada aqui ainda. Comece {comece}.")}
                   />
 
                   <SeletorInsumo
@@ -557,7 +590,7 @@ function Fichas() {
 
                   {resultado.adicionais.length === 0 ? (
                     <p className="rounded-lg border border-dashed border-line px-4 py-6 text-center text-sm text-muted">
-                      Este copo não tem adicionais grátis.
+                      {t("Est{e|a} {copo} não tem adicionais grátis.")}
                     </p>
                   ) : (
                     <ListaItens
@@ -610,7 +643,7 @@ function Fichas() {
                         </Dica>
                       </p>
                       <p className="mt-0.5 text-xs text-muted">
-                        Aquele pouquinho a mais que vai em cada copo.
+                        {t("Aquele pouquinho a mais que vai em cada {copo}.")}
                       </p>
                     </div>
                     <Interruptor
@@ -622,8 +655,8 @@ function Fichas() {
                   </div>
                   {resultado.folga > 0 && (
                     <p className="mt-3 text-xs text-muted">
-                      Hoje a folga acrescenta <strong>{brl(resultado.folga)}</strong> a
-                      este copo. Vale para todos os copos.
+                      Hoje a folga acrescenta <strong>{brl(resultado.folga)}</strong> a{" "}
+                      {t("est{e|a} {copo}. Vale para {todos os|todas as} {copos}.")}
                     </p>
                   )}
                 </Card>
@@ -649,7 +682,7 @@ function Fichas() {
                   <div className="flex items-end justify-between gap-4">
                     <div>
                       <p className="text-xs uppercase tracking-wide text-white/70">
-                        Custo do {selecionada.nome_prato.toLowerCase()}
+                        {t("Custo d{o|a}")} {selecionada.nome_prato.toLowerCase()}
                       </p>
                       <p className="text-3xl font-extrabold">{brl(resultado.custoCopo)}</p>
                     </div>
@@ -662,7 +695,7 @@ function Fichas() {
                   </div>
                   {resultado.incompleto && (
                     <p className="mt-2 rounded-lg bg-white/15 px-3 py-2 text-xs font-semibold text-white">
-                      Conta incompleta: um item deste copo saiu da sua lista de ingredientes.
+                      {t("Conta incompleta: um item dest{e|a} {copo} saiu da sua lista de ingredientes.")}{" "}
                       Tire ou troque esse item para o custo ficar certo.
                     </p>
                   )}
@@ -678,7 +711,7 @@ function Fichas() {
                     onClick={() => setExcluir(selecionada)}
                     className="text-xs font-medium text-muted underline hover:text-loss"
                   >
-                    Excluir o {selecionada.nome_prato.toLowerCase()}
+                    {t("Excluir {o|a}")} {selecionada.nome_prato.toLowerCase()}
                   </button>
                 </div>
               </div>
@@ -696,7 +729,7 @@ function Fichas() {
 
       <ConfirmDialog
         aberto={excluir !== null}
-        titulo="Excluir este copo?"
+        titulo={t("Excluir est{e|a} {copo}?")}
         mensagem={`"${excluir?.nome_prato}" e seus ingredientes serão apagados. Os ingredientes do seu estoque continuam.`}
         onConfirmar={confirmarExcluir}
         onCancelar={() => setExcluir(null)}
@@ -1069,6 +1102,7 @@ function FormNovoCopo({
   onCriar: (nome: string, tamanhoMl: number | null, preco: number | null) => Promise<boolean>;
   onCancelar: () => void;
 }) {
+  const { v, t } = useVocab();
   const [nome, setNome] = useState("");
   const [ml, setMl] = useState("");
   const [preco, setPreco] = useState("");
@@ -1078,7 +1112,7 @@ function FormNovoCopo({
   async function criar(e: React.FormEvent) {
     e.preventDefault();
     if (!nome.trim()) {
-      setErro("Dê um nome ao copo.");
+      setErro(t("Dê um nome {ao|à} {copo}."));
       return;
     }
     // Campos opcionais: vazio = não informado; preenchido errado = avisa.
@@ -1100,25 +1134,27 @@ function FormNovoCopo({
 
   return (
     <Card className="mb-5 border-brand/40">
-      <h2 className="mb-3 text-sm font-bold text-ink">Novo copo</h2>
+      <h2 className="mb-3 text-sm font-bold text-ink">{t("{Novo|Nova} {copo}")}</h2>
       <form onSubmit={criar} className="grid gap-3 sm:grid-cols-3">
         <label className="sm:col-span-3">
           <Rotulo>Nome</Rotulo>
           <Input
             value={nome}
             onChange={(e) => setNome(e.target.value)}
-            placeholder="Ex: Copo de açaí 400 ml"
+            placeholder={`Ex: ${v.exemploNome}`}
           />
         </label>
-        <label>
-          <Rotulo ajuda="Opcional">Tamanho (ml)</Rotulo>
-          <Input
-            inputMode="numeric"
-            value={ml}
-            onChange={(e) => setMl(e.target.value)}
-            placeholder="400"
-          />
-        </label>
+        {v.temMl && (
+          <label>
+            <Rotulo ajuda="Opcional">Tamanho (ml)</Rotulo>
+            <Input
+              inputMode="numeric"
+              value={ml}
+              onChange={(e) => setMl(e.target.value)}
+              placeholder="400"
+            />
+          </label>
+        )}
         <label>
           <Rotulo ajuda="Opcional — o que você cobra hoje">Preço de venda</Rotulo>
           <Input
@@ -1131,7 +1167,7 @@ function FormNovoCopo({
         {erro && <p className="text-sm font-medium text-loss sm:col-span-3">{erro}</p>}
         <div className="flex items-end gap-2">
           <Botao type="submit" disabled={salvando}>
-            {salvando ? "Criando…" : "Criar copo"}
+            {salvando ? "Criando…" : t("Criar {copo}")}
           </Botao>
           <Botao type="button" variante="secundario" onClick={onCancelar}>
             Cancelar
@@ -1149,57 +1185,65 @@ function FormNovoCopo({
 function NomeDoCopo({
   nome,
   onSalvar,
+  onDuplicar,
 }: {
   nome: string;
-  /** Devolve a mensagem de erro, ou null se salvou. */
+  /** Devolvem a mensagem de erro, ou null se salvou. */
   onSalvar: (nome: string) => Promise<string | null>;
+  onDuplicar: (nome: string) => Promise<string | null>;
 }) {
-  const [editando, setEditando] = useState(false);
+  const { v, t } = useVocab();
+  const [modo, setModo] = useState<"renomear" | "duplicar" | null>(null);
   const [valor, setValor] = useState(nome);
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
 
+  function abrir(m: "renomear" | "duplicar") {
+    setValor(m === "renomear" ? nome : `${nome} 2`.slice(0, 60));
+    setErro(null);
+    setModo(m);
+  }
+
   async function salvar(e: React.FormEvent) {
     e.preventDefault();
-    if (valor.trim() === nome.trim()) {
-      setEditando(false);
+    if (modo === "renomear" && valor.trim() === nome.trim()) {
+      setModo(null);
       return;
     }
     setSalvando(true);
-    const problema = await onSalvar(valor);
+    const problema = await (modo === "duplicar" ? onDuplicar : onSalvar)(valor);
     setSalvando(false);
     if (problema) setErro(problema);
-    else setEditando(false);
+    else setModo(null);
   }
 
-  if (!editando) {
+  if (!modo) {
+    const botao = "flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold text-brand ring-1 ring-line hover:bg-brand/5";
     return (
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <h2 className="min-w-0 truncate text-lg font-extrabold text-brand-deep" title={nome}>
           {nome}
         </h2>
-        <button
-          onClick={() => {
-            setValor(nome);
-            setErro(null);
-            setEditando(true);
-          }}
-          className="flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold text-brand ring-1 ring-line hover:bg-brand/5"
-        >
-          <Pencil size={14} /> Renomear
-        </button>
+        <div className="flex gap-2">
+          <button type="button" onClick={() => abrir("renomear")} className={botao}>
+            <Pencil size={14} /> Renomear
+          </button>
+          <button type="button" onClick={() => abrir("duplicar")} className={botao}>
+            <Copy size={14} /> Duplicar
+          </button>
+        </div>
       </div>
     );
   }
 
   return (
     <form onSubmit={salvar} className="rounded-2xl border border-profit bg-card p-4 ring-1 ring-profit/30">
-      <label htmlFor="nome-copo" className="text-xs font-semibold text-ink">
-        Novo nome do copo
+      <label htmlFor="nome-item" className="text-xs font-semibold text-ink">
+        {modo === "duplicar" ? "Nome da cópia" : t("Novo nome d{o|a} {copo}")}
       </label>
       <div className="mt-1.5 flex gap-2">
         <input
-          id="nome-copo"
+          id="nome-item"
           autoFocus
           value={valor}
           maxLength={60}
@@ -1208,9 +1252,9 @@ function NomeDoCopo({
             setErro(null);
           }}
           onKeyDown={(e) => {
-            if (e.key === "Escape") setEditando(false);
+            if (e.key === "Escape") setModo(null);
           }}
-          placeholder="Ex.: Açaí 300 ml tradicional"
+          placeholder={`Ex.: ${v.exemploNome2}`}
           className="min-w-0 flex-1 rounded-lg border border-line bg-surface px-3 py-2.5 text-sm text-ink outline-none focus:border-brand focus:ring-2 focus:ring-brand/20"
         />
         <button
@@ -1218,11 +1262,11 @@ function NomeDoCopo({
           disabled={salvando}
           className="flex shrink-0 items-center gap-1 rounded-lg bg-brand px-3 py-2 text-sm font-semibold text-white hover:bg-brand-vivid disabled:opacity-60"
         >
-          <Check size={15} /> {salvando ? "Salvando..." : "Salvar"}
+          <Check size={15} /> {salvando ? "Salvando..." : modo === "duplicar" ? "Duplicar" : "Salvar"}
         </button>
         <button
           type="button"
-          onClick={() => setEditando(false)}
+          onClick={() => setModo(null)}
           aria-label="Cancelar"
           className="shrink-0 rounded-lg px-2 text-muted hover:bg-line/60"
         >
@@ -1231,7 +1275,9 @@ function NomeDoCopo({
       </div>
       {erro && <p className="mt-2 text-xs font-medium text-loss">{erro}</p>}
       <p className="mt-2 text-[11px] text-muted">
-        Só o nome muda: ingredientes, adicionais e preços do copo continuam iguais.
+        {modo === "duplicar"
+          ? "Vai com os mesmos ingredientes, adicionais e lucro. Só o preço que você cobra hoje fica em branco."
+          : t("Só o nome muda: ingredientes, adicionais e preços d{o|a} {copo} continuam iguais.")}
       </p>
     </form>
   );

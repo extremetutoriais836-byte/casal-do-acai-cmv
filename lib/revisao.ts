@@ -9,7 +9,9 @@ import { indexarCalc, paraFichaCalc, type FichaRow, type InsumoRow, type ItemRow
 import { normalizarNome } from "./categorias";
 import { custoLegivel } from "./compra";
 import { precoPorConferir } from "./conferencia";
+import type { Nicho } from "./categorias";
 import { papelDoInsumo } from "./papel";
+import { VOCABULARIOS } from "./vocabulario";
 import {
   alertasPendentes,
   categoriaSalva,
@@ -65,18 +67,18 @@ export interface Revisao {
   total: number;
 }
 
-function alertasDoItem(insumo: InsumoRow, u: UsoNoCopo, quantidade = Number(u.item.quantidade_utilizada)): Alerta[] {
+function alertasDoItem(insumo: InsumoRow, u: UsoNoCopo, nicho?: Nicho, quantidade = Number(u.item.quantidade_utilizada)): Alerta[] {
   return conferirItem(
     { nomeInsumo: insumo.nome, categoria: categoriaSalva(insumo.categoria), unidadeInsumo: comoUnidade(insumo.unidade_medida), quantidade },
-    { tamanhoMl: u.ficha.tamanho_ml }
+    { tamanhoMl: u.ficha.tamanho_ml, nicho }
   );
 }
 
-function cartaoIngrediente(insumo: InsumoRow, usos: UsoNoCopo[], faixas: FaixaInsumo[]): CartaoIngrediente | null {
+function cartaoIngrediente(insumo: InsumoRow, usos: UsoNoCopo[], faixas: FaixaInsumo[], nicho?: Nicho): CartaoIngrediente | null {
   const confirmados = insumo.alertas_confirmados ?? [];
-  const doInsumo = alertasPendentes(conferirInsumo(deInsumoSalvo(insumo), { faixas }), confirmados);
+  const doInsumo = alertasPendentes(conferirInsumo(deInsumoSalvo(insumo), { faixas, nicho }), confirmados);
   const doItem = usos.flatMap((uso) =>
-    alertasPendentes(alertasDoItem(insumo, uso), confirmados).map((alerta) => ({ uso, alerta }))
+    alertasPendentes(alertasDoItem(insumo, uso, nicho), confirmados).map((alerta) => ({ uso, alerta }))
   );
   const alertas = [...doInsumo, ...doItem.map((x) => x.alerta)];
   if (alertas.length === 0) return null;
@@ -101,8 +103,8 @@ function cartaoIngrediente(insumo: InsumoRow, usos: UsoNoCopo[], faixas: FaixaIn
   const depois = { ...insumo, ...dados };
   const resolve =
     (novas.size > 0 || dados.quantidade_embalagem !== undefined) &&
-    alertasPendentes(conferirInsumo(deInsumoSalvo(depois), { faixas }), confirmados).length === 0 &&
-    usos.every((u) => alertasPendentes(alertasDoItem(depois, u, novas.get(u.item.id)), confirmados).length === 0);
+    alertasPendentes(conferirInsumo(deInsumoSalvo(depois), { faixas, nicho }), confirmados).length === 0 &&
+    usos.every((u) => alertasPendentes(alertasDoItem(depois, u, nicho, novas.get(u.item.id)), confirmados).length === 0);
 
   return {
     insumo,
@@ -155,16 +157,18 @@ export function revisar(p: {
   fichas: FichaRow[];
   faixas: FaixaInsumo[];
   exemplos: Map<string, number>;
+  /** Ausente = açaiteria. */
+  nicho?: Nicho;
 }): Revisao {
   const usos = usosPorInsumo(p.fichas);
   const porId = new Map(p.insumos.map((i) => [i.id, i]));
   const ingredientes = p.insumos.flatMap((i) => {
-    const c = i.oculto ? null : cartaoIngrediente(i, usos.get(i.id) ?? [], p.faixas);
+    const c = i.oculto ? null : cartaoIngrediente(i, usos.get(i.id) ?? [], p.faixas, p.nicho);
     return c ? [c] : [];
   });
   // Copo com quantidade errada: a soma dele também sai errada. Primeiro o item.
   const comItemErrado = new Set(
-    ingredientes.flatMap((c) => c.usos.filter((u) => alertasDoItem(c.insumo, u).length > 0).map((u) => u.ficha.id))
+    ingredientes.flatMap((c) => c.usos.filter((u) => alertasDoItem(c.insumo, u, p.nicho).length > 0).map((u) => u.ficha.id))
   );
   const copos = p.fichas.flatMap((ficha) => {
     if (ficha.itens.length === 0 || comItemErrado.has(ficha.id)) return [];
@@ -183,7 +187,7 @@ export function revisar(p: {
               }]
             : [];
         }),
-      }),
+      }, p.nicho),
       ficha.alertas_confirmados ?? []
     );
     return alertas.length > 0 ? [{ ficha, alertas }] : [];
@@ -336,11 +340,11 @@ export function comoDesfazer(
 }
 
 /** "Banana: R$ 832,50 o quilo → R$ 11,10 o quilo", "Banana → Banana prata, em 3 copos". */
-export function textoHistorico(h: LinhaHistorico, nomes: Map<string, string>): string {
+export function textoHistorico(h: LinhaHistorico, nomes: Map<string, string>, v = VOCABULARIOS.acaiteria): string {
   if (h.depois.regra) return h.depois.regra === 2 ? "Nova conta do CMV ligada, na loja toda" : "Voltou para a conta do CMV de antes";
   if (h.antes.troca) {
     const n = h.antes.itens?.length ?? 0;
-    const t = `${nomes.get(h.antes.troca.de) ?? "Ingrediente"} → ${nomes.get(h.antes.troca.para) ?? "outro"}, em ${n} ${n === 1 ? "copo" : "copos"}`;
+    const t = `${nomes.get(h.antes.troca.de) ?? "Ingrediente"} → ${nomes.get(h.antes.troca.para) ?? "outro"}, em ${n} ${n === 1 ? v.copo : v.copos}`;
     return h.motivo === "desfazer" ? `Desfeito: ${t}` : t;
   }
   const a = h.antes.insumo;
@@ -354,7 +358,7 @@ export function textoHistorico(h: LinhaHistorico, nomes: Map<string, string>): s
   if (antes === depois) {
     const foi = new Map((h.antes.itens ?? []).map((i) => [i.id, i.quantidade]));
     const n = (h.depois.itens ?? []).filter((i) => !igual(foi.get(i.id), i.quantidade)).length;
-    return `${prefixo}${d.nome}: ${n > 0 ? `quantidade em ${n} ${n === 1 ? "copo" : "copos"}` : "compra conferida"}`;
+    return `${prefixo}${d.nome}: ${n > 0 ? `quantidade em ${n} ${n === 1 ? v.copo : v.copos}` : "compra conferida"}`;
   }
   return `${prefixo}${d.nome}: ${antes ?? "sem preço"} → ${depois ?? "sem preço"}`;
 }

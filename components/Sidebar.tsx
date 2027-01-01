@@ -6,10 +6,10 @@ import { CalendarCheck2, Check, ClipboardCheck, ClipboardList, Gift, Lock, LogOu
 import { dataBR } from "@/lib/format";
 import { supabase } from "@/lib/supabase";
 import { Logo } from "./Logo";
-import { NAV_ITENS, type NavItem } from "./nav";
+import { ICONE_NICHO, NAV_ITENS, type NavItem } from "./nav";
 import { ROTAS_DEPOIS_DOS_INGREDIENTES } from "@/lib/conferencia";
 import { FalarComLocus } from "./FalarComLocus";
-import { useApp, type Contadores } from "./AppContext";
+import { useApp, useVocab, type Contadores } from "./AppContext";
 import type { Restaurante } from "@/lib/restaurante";
 
 /**
@@ -47,6 +47,7 @@ export function Sidebar({
   const pathname = usePathname();
   const router = useRouter();
   const { contadores, abrirTutorial, restaurante, config, fechadas } = useApp();
+  const { v, t } = useVocab();
 
   const feitas = NAV_ITENS.filter(
     (i) => i.requer && etapaConcluida(i, contadores, restaurante, fechadas)
@@ -92,7 +93,7 @@ export function Sidebar({
           const ativo = pathname === item.href;
           const concluida = item.requer ? etapaConcluida(item, contadores, restaurante, fechadas) : false;
           const trancada = fechadas && ROTAS_DEPOIS_DOS_INGREDIENTES.includes(item.href);
-          const Icone = item.icon;
+          const Icone = item.requer === "fichas" ? ICONE_NICHO[v.nicho] : item.icon;
           return (
             <Link
               key={item.href}
@@ -112,7 +113,7 @@ export function Sidebar({
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-1.5">
                   <Icone size={15} className={ativo ? "text-brand" : "text-muted"} />
-                  <span className="truncate text-sm font-semibold">{item.label}</span>
+                  <span className="truncate text-sm font-semibold">{t(item.label)}</span>
                 </span>
                 <span className="block truncate text-xs text-muted">
                   {trancada

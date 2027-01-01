@@ -11,6 +11,7 @@
  */
 
 import type { TutorialVideos } from "./config";
+import { falar, VOCABULARIOS } from "./vocabulario";
 
 export interface AlvoTour {
   id: string;
@@ -29,12 +30,13 @@ export interface PassoTour {
   video?: keyof TutorialVideos;
 }
 
+/** Os textos usam as marcas de `falar`. */
 export const PASSOS_TOUR: PassoTour[] = [
   {
     rota: null,
     alvos: [],
     etiqueta: "Boas-vindas",
-    titulo: "Vamos achar o preço certo do seu açaí",
+    titulo: "Vamos achar o preço certo {doSeu}",
     texto: "Em 1 minuto eu mostro onde fica cada coisa. São 4 passos, sempre nesta ordem.",
     video: "boas_vindas",
   },
@@ -49,7 +51,7 @@ export const PASSOS_TOUR: PassoTour[] = [
     ],
     etiqueta: "Passo 1 de 4",
     titulo: "O que você compra",
-    texto: "Comece aqui: “Usar o cardápio padrão” cria 14 ingredientes e 4 copos de açaí. Depois é só trocar pelos preços da sua última compra.",
+    texto: "{padraoCria}",
     video: "passo_1",
   },
   {
@@ -59,12 +61,12 @@ export const PASSOS_TOUR: PassoTour[] = [
       { id: "quadro-cardapio", texto: "Aqui ficam todos os itens do seu cardápio. Monte um de cada vez: o app mostra quantos já estão prontos e qual é o próximo." },
       {
         id: "titulo-pagina",
-        texto: "Aqui você monta cada copo: o que sempre vai e os adicionais grátis. O cardápio padrão do passo 1 já traz 4 copos prontos.",
+        texto: "Aqui você monta cada {copo}: o que sempre vai e os adicionais grátis.{padraoPronto}",
       },
     ],
     etiqueta: "Passo 2 de 4",
-    titulo: "Monte cada copo",
-    texto: "Quanto vai de açaí, leite, copo e colher — e os adicionais grátis que o cliente escolhe. O custo aparece na hora.",
+    titulo: "Monte cada {copo}",
+    texto: "Quanto vai de {quantoVai} — e os adicionais grátis que o cliente escolhe. O custo aparece na hora.",
     video: "passo_2",
   },
   {
@@ -72,14 +74,14 @@ export const PASSOS_TOUR: PassoTour[] = [
     alvos: [{ id: "loja-entrega" }],
     etiqueta: "Passo 3 de 4",
     titulo: "Conte como é a sua loja",
-    texto: "Três perguntas: onde você vende (iFood, 99Food, Keeta, balcão), quanto gasta no mês e quantos copos vende.",
+    texto: "Três perguntas: onde você vende (iFood, 99Food, Keeta, balcão), quanto gasta no mês e {quantos|quantas} {copos} vende.",
     video: "passo_3",
   },
   {
     rota: "/dashboard",
     alvos: [
       { id: "preco-ifood" },
-      { id: "meta-copo", texto: "Diga quanto quer ganhar por copo. Com os passos 1 a 3 feitos, aqui embaixo aparece o preço de cada lugar." },
+      { id: "meta-copo", texto: "Diga quanto quer ganhar por {copo}. Com os passos 1 a 3 feitos, aqui embaixo aparece o preço de cada lugar." },
       {
         id: "titulo-pagina",
         texto: "Aqui aparece o preço de cada lugar onde você vende, já com a taxa e o seu lucro, assim que os passos 1 a 3 estiverem feitos.",
@@ -110,7 +112,17 @@ export const PASSOS_TOUR: PassoTour[] = [
  */
 export type ParteTour = "completo" | "inicio" | "depois";
 
-export function passosDoTour(parte: ParteTour): PassoTour[] {
+export function passosDoTour(parte: ParteTour, v = VOCABULARIOS.acaiteria): PassoTour[] {
+  const t = (texto: string) => falar(v, texto);
+  return partes(parte).map((p) => ({
+    ...p,
+    titulo: t(p.titulo),
+    texto: t(p.texto),
+    alvos: p.alvos.map((a) => (a.texto ? { ...a, texto: t(a.texto) } : a)),
+  }));
+}
+
+function partes(parte: ParteTour): PassoTour[] {
   if (parte === "completo") return PASSOS_TOUR;
   const k = PASSOS_TOUR.findIndex((p) => p.rota === "/insumos");
   if (parte === "depois") return PASSOS_TOUR.slice(k + 1);
@@ -118,8 +130,7 @@ export function passosDoTour(parte: ParteTour): PassoTour[] {
     p.rota === "/insumos"
       ? {
           ...p,
-          texto:
-            "Comece aqui: “Usar o cardápio padrão” traz 14 ingredientes com preços de exemplo. Troque ou confirme cada preço. Os copos abrem depois.",
+          texto: "{padraoTraz}",
         }
       : { ...p, texto: "São 4 passos, sempre nesta ordem. Você começa pelo que compra; os outros abrem em seguida." }
   );

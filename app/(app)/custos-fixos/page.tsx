@@ -4,11 +4,12 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, ChevronDown, Plus, Trash2 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
-import { useApp } from "@/components/AppContext";
+import { useApp, useVocab } from "@/components/AppContext";
 import { traduzErroBanco } from "@/lib/erros";
 import { brl } from "@/lib/format";
 import { lerNumeroBR } from "@/lib/numero";
 import { CampoNumero } from "@/components/CampoNumero";
+import { OQueVende } from "@/components/OQueVende";
 import { OndeVende } from "@/components/OndeVende";
 import { Ajuda } from "@/components/Ajuda";
 import { PageTitulo, Card, Input, Botao } from "@/components/ui";
@@ -39,6 +40,7 @@ interface Custo {
 
 export default function CustosFixosPage() {
   const { restaurante, recarregarRestaurante, recarregarContadores } = useApp();
+  const { v, t } = useVocab();
 
   const [custos, setCustos] = useState<Custo[]>([]);
   const [carregando, setCarregando] = useState(true);
@@ -205,17 +207,17 @@ export default function CustosFixosPage() {
 
         {/* ============ 3. Quantos copos por mês ============ */}
         <Card>
-          <h2 className="text-sm font-bold text-ink">Quantos copos você vende por mês?</h2>
+          <h2 className="text-sm font-bold text-ink">{t("{Quantos|Quantas} {copos} você vende por mês?")}</h2>
           <p className="mt-1 text-xs text-muted">Uma estimativa já ajuda.</p>
 
           <div className="mt-3">
             <CampoNumero
               key={`copos-${restaurante.copos_mes ?? ""}`}
               inicial={restaurante.copos_mes}
-              sufixo="copos"
+              sufixo={v.copos}
               placeholder="Ex: 400"
               inteiro
-              rotuloAria="Copos vendidos por mês"
+              rotuloAria={t("{Copos} {vendidos|vendidas} por mês")}
               ocupado={salvando === "copos"}
               onSalvar={(v) =>
                 gravarRestaurante({ copos_mes: v > 0 ? Math.trunc(v) : null }, "copos")
@@ -227,17 +229,19 @@ export default function CustosFixosPage() {
             {fixoPorCopo === null ? (
               <p className="text-sm text-muted">
                 {gastoTotal > 0
-                  ? `Seus ${brl(gastoTotal)} de gastos ainda estão fora do preço. Diga quantos copos vende para eles entrarem.`
-                  : "Preencha os dois pra ver quanto pesa em cada copo."}
+                  ? `Seus ${brl(gastoTotal)} de gastos ainda estão fora do preço. ${t("Diga {quantos|quantas} {copos} vende para eles entrarem.")}`
+                  : t("Preencha os dois pra ver quanto pesa em cada {copo}.")}
               </p>
             ) : (
               <p className="text-sm text-ink">
-                Isso dá <strong className="text-brand-deep">{brl(fixoPorCopo)}</strong> de
-                custo fixo em cada copo.
+                Isso dá <strong className="text-brand-deep">{brl(fixoPorCopo)}</strong>{" "}
+                {t("de custo fixo em cada {copo}")}.
               </p>
             )}
           </div>
         </Card>
+
+        <OQueVende />
       </div>
 
       <Link

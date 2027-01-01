@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { PlayCircle, X } from "lucide-react";
-import { useApp } from "@/components/AppContext";
+import { useApp, useVocab } from "@/components/AppContext";
 import { AJUDAS, enderecoDoVideo, idDoVideo, type ChaveAjuda } from "@/lib/ajuda";
 
 /**
@@ -14,7 +14,8 @@ export function Ajuda({ sobre, escuro = false, texto }: { sobre: ChaveAjuda; esc
   const { config } = useApp();
   const dialogo = useRef<HTMLDialogElement>(null);
   const [tocando, setTocando] = useState(false);
-  const a = AJUDAS[sobre];
+  const { t } = useVocab();
+  const a = { ...AJUDAS[sobre], titulo: t(AJUDAS[sobre].titulo), texto: t(AJUDAS[sobre].texto) };
   const video = idDoVideo(config.tutorialVideos[a.video]);
 
   return (

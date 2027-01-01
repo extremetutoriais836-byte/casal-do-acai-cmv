@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { Check, X } from "lucide-react";
 
 /**
@@ -17,11 +17,17 @@ export function Toast({
   onFechar: () => void;
   segundos?: number;
 }) {
+  // A tela redesenha a cada toque: sem isto, o tempo recomeçaria sempre e o
+  // aviso ficaria em cima do botão de continuar.
+  const fechar = useRef(onFechar);
+  useEffect(() => {
+    fechar.current = onFechar;
+  });
   useEffect(() => {
     if (!mensagem) return;
-    const t = setTimeout(onFechar, segundos * 1000);
+    const t = setTimeout(() => fechar.current(), segundos * 1000);
     return () => clearTimeout(t);
-  }, [mensagem, onFechar, segundos]);
+  }, [mensagem, segundos]);
 
   if (!mensagem) return null;
 

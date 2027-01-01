@@ -8,6 +8,7 @@
 
 import type { InsumoRow } from "./cardapio";
 import { papelDoInsumo } from "./papel";
+import { falar, VOCABULARIOS } from "./vocabulario";
 import { conferirInsumo, deInsumoSalvo } from "./sanidade";
 import { ehPrecoDeExemplo } from "./templates";
 import { diasDesdeVisita } from "./visita";
@@ -48,15 +49,15 @@ export function conferenciaDe(insumos: InsumoRow[], exemplos: Map<string, number
 }
 
 /** O que falta para concluir a etapa 1, em frase. null = pode concluir. */
-export function faltaParaConcluir(c: Conferencia): string | null {
+export function faltaParaConcluir(c: Conferencia, v = VOCABULARIOS.acaiteria): string | null {
   if (c.total === 0) return "Cadastre primeiro o que você usa: a comida e a embalagem.";
   if (c.porConferir.length > 0) {
     return c.porConferir.length === 1
       ? "Falta conferir 1 ingrediente. Ele está no começo desta página."
       : `Faltam ${c.porConferir.length} ingredientes para conferir. Eles estão no começo desta página.`;
   }
-  if (!c.temComida) return "Falta a comida: açaí, fruta, leite em pó… Cadastre pelo menos uma.";
-  if (!c.temEmbalagem) return "Falta a embalagem: copo, tampa, colher… Ela também entra no custo.";
+  if (!c.temComida) return falar(v, "Falta a comida: {comidas}… Cadastre pelo menos uma.");
+  if (!c.temEmbalagem) return falar(v, "Falta a embalagem: {embalagens}… Ela também entra no custo.");
   return null;
 }
 

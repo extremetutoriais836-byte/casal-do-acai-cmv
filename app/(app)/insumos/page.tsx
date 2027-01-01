@@ -5,12 +5,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Pencil, Trash2 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
-import { useApp } from "@/components/AppContext";
+import { useApp, useVocab } from "@/components/AppContext";
 import { traduzErroBanco } from "@/lib/erros";
 import { brl } from "@/lib/format";
 import { contaDaLista, textoCompraSalva } from "@/lib/compra";
 import { alertasPendentes, conferirInsumo, deInsumoSalvo } from "@/lib/sanidade";
 import { conferenciaDe, faltaParaConcluir, precoPorConferir } from "@/lib/conferencia";
+import { LinhaOQueVende } from "@/components/OQueVende";
 import { ConferirIngredientes } from "@/components/ConferirIngredientes";
 import { FormIngrediente } from "@/components/FormIngrediente";
 import { custoPor100, rotuloPor100 } from "@/lib/calculo";
@@ -43,6 +44,7 @@ export default function InsumosPage() {
   const {
     restaurante, config, contadores, carregando: carregandoApp, recarregarContadores, fechadas, concluirIngredientes,
   } = useApp();
+  const { v, t } = useVocab();
   const router = useRouter();
   const formulario = useRef<HTMLDivElement>(null);
   const [insumos, setInsumos] = useState<Insumo[]>([]);
@@ -124,7 +126,7 @@ export default function InsumosPage() {
 
   /** "Já cadastrei tudo o que uso": abre os copos ou diz o que falta. */
   async function concluir() {
-    const motivo = faltaParaConcluir(conferencia);
+    const motivo = faltaParaConcluir(conferencia, v);
     setFalta(motivo);
     if (motivo) return;
     setConcluindo(true);
@@ -143,7 +145,7 @@ export default function InsumosPage() {
     if (error) {
       // Provável: insumo em uso numa ficha (FK restrict).
       setErro(
-        `"${alvo.nome}" está em uso em algum copo. Remova-o das fichas antes de excluir.`
+        `"${alvo.nome}" está em uso ${t("em {algum|alguma} {copo}. Tire de lá antes de excluir.")}`
       );
       await carregar();
       return;
@@ -166,7 +168,8 @@ export default function InsumosPage() {
         subtitulo="Só o preço da última compra. A conta por grama a gente faz."
       />
 
-      {mostrarCardPadrao && restaurante && (
+      {mostrarCardPadrao && contadores.fichas === 0 && <LinhaOQueVende />}
+      {mostrarCardPadrao && restaurante && templates?.some((x) => x.nicho === v.nicho) && (
         <div data-tour="cardapio-padrao">
         <CardCardapioPadrao
           restauranteId={restaurante.id}
@@ -231,7 +234,7 @@ export default function InsumosPage() {
             const conta = contaDaLista(i);
             const exemplo = precoPorConferir(i, exemplos);
             const confira = alertasPendentes(
-              conferirInsumo(deInsumoSalvo(i), { faixas: config.faixasInsumo }),
+              conferirInsumo(deInsumoSalvo(i), { faixas: config.faixasInsumo, nicho: v.nicho }),
               i.alertas_confirmados ?? []
             )[0]?.mensagem;
             return (
@@ -323,7 +326,7 @@ export default function InsumosPage() {
             onClick={() => void concluir()}
             className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand px-5 py-4 text-base font-bold text-white transition-colors hover:bg-brand-vivid disabled:opacity-60"
           >
-            {concluindo ? "Abrindo seus copos…" : "Já cadastrei tudo o que uso"} <ArrowRight size={18} />
+            {concluindo ? t("Abrindo {seus|suas} {copos}…") : "Já cadastrei tudo o que uso"} <ArrowRight size={18} />
           </button>
         </div>
       ) : (
@@ -331,7 +334,7 @@ export default function InsumosPage() {
         href="/fichas"
         className="mt-8 flex w-full items-center justify-center gap-2 rounded-xl bg-brand px-5 py-4 text-base font-bold text-white transition-colors hover:bg-brand-vivid"
       >
-        Próximo: montar meus copos <ArrowRight size={18} />
+        {t("Próximo: montar {meus|minhas} {copos}")} <ArrowRight size={18} />
       </Link>
       )}
 

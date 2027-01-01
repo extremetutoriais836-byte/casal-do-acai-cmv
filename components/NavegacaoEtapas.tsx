@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
+import { useVocab } from "./AppContext";
 import { NAV_ITENS } from "./nav";
 
 /**
@@ -16,6 +17,7 @@ import { NAV_ITENS } from "./nav";
  */
 export function NavegacaoEtapas() {
   const pathname = usePathname();
+  const { t } = useVocab();
   const idx = NAV_ITENS.findIndex((i) => i.href === pathname);
   if (idx === -1) return null;
 
@@ -35,7 +37,7 @@ export function NavegacaoEtapas() {
         <span className="min-w-0">
           <span className="block text-[11px] text-muted">Voltar</span>
           <span className="block truncate text-sm font-semibold text-ink">
-            {anterior.label}
+            {t(anterior.label)}
           </span>
         </span>
       </Link>

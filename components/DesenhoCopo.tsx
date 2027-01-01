@@ -1,5 +1,24 @@
+"use client";
+
+import { ICONE_NICHO } from "@/components/nav";
+import { useVocab } from "@/components/AppContext";
+
+/** O desenho do item no cardápio, conforme o que a loja vende. */
+export function DesenhoItem({ ml, apagado = false }: { ml: number | null; apagado?: boolean }) {
+  const { v } = useVocab();
+  if (v.nicho === "acaiteria") return <DesenhoCopo ml={ml} apagado={apagado} />;
+  const Icone = ICONE_NICHO[v.nicho];
+  return (
+    <span className="flex h-20 w-14 shrink-0 items-center justify-center" aria-hidden="true">
+      <span className={`flex h-14 w-14 items-center justify-center rounded-2xl ${apagado ? "bg-line/60 text-muted" : "bg-brand/10 text-brand"}`}>
+        <Icone size={30} strokeWidth={1.6} />
+      </span>
+    </span>
+  );
+}
+
 /** Copo desenhado na proporção do tamanho: 1 litro é o maior, 300 ml bem menor. */
-export function DesenhoCopo({ ml, apagado = false }: { ml: number | null; apagado?: boolean }) {
+function DesenhoCopo({ ml, apagado = false }: { ml: number | null; apagado?: boolean }) {
   const escala = Math.min(1, Math.max(0.42, Math.sqrt((ml ?? 500) / 1000)));
   return (
     <span className="flex h-20 w-14 shrink-0 items-end justify-center" aria-hidden="true">

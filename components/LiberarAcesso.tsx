@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { BookOpen, Calculator, Check, ExternalLink, LogOut } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
-import { useApp } from "@/components/AppContext";
+import { useApp, useVocab } from "@/components/AppContext";
 import { dataBR } from "@/lib/format";
 import { MATERIAIS } from "@/lib/materiais";
 import { diasGratis, mensal } from "@/lib/oferta";
@@ -24,6 +24,7 @@ const PAGOS = ["CONFIRMED", "RECEIVED", "RECEIVED_IN_CASH"];
 
 export function LiberarAcesso() {
   const { restaurante, config } = useApp();
+  const { t } = useVocab();
   const router = useRouter();
   const [situacao, setSituacao] = useState<{ jaPagou: boolean; emAberto: string | null } | null>(null);
 
@@ -86,7 +87,7 @@ export function LiberarAcesso() {
                 {comTeste ? `Comece seus ${diasGratis(config.diasTeste)}` : "Assine a calculadora"}
               </h1>
               <p className="mt-2 text-sm leading-relaxed text-white/80">
-                Descubra quanto custa cada copo e por quanto vender no iFood, na 99Food ou na Keeta.
+                {t("Descubra quanto custa cada {copo} e por quanto vender no iFood, na 99Food ou na Keeta.")}
               </p>
             </>
           ) : (
@@ -96,7 +97,7 @@ export function LiberarAcesso() {
               </h1>
               <p className="mt-2 text-sm leading-relaxed text-white/80">
                 {restaurante.acesso_ate ? `O acesso valeu até ${dataBR(restaurante.acesso_ate)}. ` : ""}
-                Assine para voltar a usar a calculadora. Seus copos, preços e gastos continuam salvos.
+                {t("Assine para voltar a usar a calculadora. {Seus|Suas} {copos}, preços e gastos continuam salvos.")}
               </p>
             </>
           )}
@@ -122,7 +123,7 @@ export function LiberarAcesso() {
             <li className="flex gap-3">
               <Calculator size={18} className="mt-0.5 shrink-0 text-brand" />
               <span>
-                <strong>Calculadora de CMV completa</strong> — o preço de cada copo pronto para digitar
+                <strong>Calculadora de CMV completa</strong> — {t("o preço de cada {copo}")} pronto para digitar
                 no app de delivery, com a taxa dele e os seus gastos fixos na conta.
               </span>
             </li>
