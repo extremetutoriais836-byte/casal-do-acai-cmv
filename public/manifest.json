@@ -1,7 +1,7 @@
 {
   "name": "Locus · Calculadora de CMV",
   "short_name": "Locus CMV",
-  "description": "A calculadora de custo e preço do seu copo de açaí.",
+  "description": "A calculadora de custo e preço do seu cardápio.",
   "start_url": "/dashboard",
   "display": "standalone",
   "background_color": "#F5F6F8",

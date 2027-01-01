@@ -27,7 +27,7 @@ function mb(bytes: number): string {
 
 export default function BonusPage() {
   const { restaurante } = useApp();
-  const { t } = useVocab();
+  const { v, t } = useVocab();
   const [situacao, setSituacao] = useState<Map<string, Situacao> | null>(null);
   const [liberado, setLiberado] = useState(true);
 
@@ -90,7 +90,7 @@ export default function BonusPage() {
 
       <Secao
         titulo="E-books do Casal do Açaí"
-        apoio="Os bastidores da operação do Casal do Açaí, em quatro e-books curtos."
+        apoio={`Os bastidores da operação do Casal do Açaí, em quatro e-books curtos.${v.nicho === "acaiteria" ? "" : " Os exemplos são de açaí."}`}
         itens={ebooks}
         situacao={situacao}
       />
@@ -98,12 +98,21 @@ export default function BonusPage() {
       <div className="mt-6 rounded-2xl bg-brand-deep p-5 text-sm leading-relaxed text-white">
         <p className="font-semibold">Por onde começar</p>
         <p className="mt-1 text-white/80">
-          Comece por <strong className="text-accent">A montagem</strong>: a tabela mestre de
-          gramaturas dela é exatamente o que você cadastra em{" "}
-          <Link href="/fichas" className="font-semibold text-accent underline">
-            {t("O que vai em cada {copo}")}
-          </Link>
-          .
+          {v.nicho === "acaiteria" ? (
+            <>
+              Comece por <strong className="text-accent">A montagem</strong>: a tabela mestre de
+              gramaturas dela é exatamente o que você cadastra em{" "}
+              <Link href="/fichas" className="font-semibold text-accent underline">
+                {t("O que vai em cada {copo}")}
+              </Link>
+              .
+            </>
+          ) : (
+            <>
+              Comece pelo <strong className="text-accent">Guia de boas práticas do iFood</strong>. Dos e-books, Operação
+              de pico e Estoque e fornecedor são os que mais servem para qualquer cozinha.
+            </>
+          )}
         </p>
       </div>
     </>

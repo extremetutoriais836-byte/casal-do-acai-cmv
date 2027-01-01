@@ -62,9 +62,11 @@ export async function proxy(request: NextRequest) {
     );
   }
 
-  // Rotas que dispensam sessão. "/" é exata: é a página de venda.
+  // Rotas que dispensam sessão. "/" é exata: é a página de venda; "/para/..." é
+  // ela falando com um ramo só (aberta também para quem está logado).
   const publica =
     path === "/" ||
+    path.startsWith("/para/") ||
     path.startsWith("/login") ||
     path.startsWith("/cadastro") ||
     path.startsWith("/esqueci-senha") ||

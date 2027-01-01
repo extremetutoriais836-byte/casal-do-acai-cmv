@@ -24,7 +24,7 @@ const PAGOS = ["CONFIRMED", "RECEIVED", "RECEIVED_IN_CASH"];
 
 export function LiberarAcesso() {
   const { restaurante, config } = useApp();
-  const { t } = useVocab();
+  const { v, t } = useVocab();
   const router = useRouter();
   const [situacao, setSituacao] = useState<{ jaPagou: boolean; emAberto: string | null } | null>(null);
 
@@ -132,6 +132,7 @@ export function LiberarAcesso() {
               <span>
                 <strong>Bônus para baixar</strong> ({MATERIAIS.map((m) => m.titulo).join(", ")})
                 {situacao.jaPagou ? "." : " — liberados no 1º pagamento."}
+                {v.nicho !== "acaiteria" && " Os e-books têm exemplos de açaí."}
               </span>
             </li>
           </ul>

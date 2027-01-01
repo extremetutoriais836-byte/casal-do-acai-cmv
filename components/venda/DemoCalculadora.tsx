@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import { brl } from "@/lib/format";
-import { COPO_EXEMPLO, LINHAS_DEMO, TAXA_NO_PRECO } from "@/lib/exemploVenda";
 
 /**
  * A conta sendo feita, linha a linha: ingredientes, adicionais, folga e
@@ -13,11 +12,34 @@ import { COPO_EXEMPLO, LINHAS_DEMO, TAXA_NO_PRECO } from "@/lib/exemploVenda";
 
 const PASSO_MS = 650;
 const PAUSA_MS = 3200;
-const TOTAL = LINHAS_DEMO.length + 3; // linhas + custo + taxa + resultado
 
-export function DemoCalculadora() {
+/** Só números e textos prontos: o motor fica no servidor. */
+export function DemoCalculadora({
+  rotulo,
+  linhas,
+  custoTotal,
+  taxa,
+  taxaNoPreco,
+  preco,
+  sobra,
+  custoDe,
+  emCada,
+}: {
+  rotulo: string;
+  linhas: { rotulo: string; valor: number }[];
+  custoTotal: number;
+  taxa: number;
+  taxaNoPreco: number;
+  preco: number;
+  sobra: number;
+  /** "Custo total do copo" */
+  custoDe: string;
+  /** "em cada copo" */
+  emCada: string;
+}) {
+  const total = linhas.length + 3; // linhas + custo + taxa + resultado
   const ref = useRef<HTMLDivElement>(null);
-  const [passo, setPasso] = useState(TOTAL);
+  const [passo, setPasso] = useState(total);
   const [ativa, setAtiva] = useState(false);
 
   useEffect(() => {
@@ -31,21 +53,19 @@ export function DemoCalculadora() {
   useEffect(() => {
     if (!ativa) return;
     const t = setTimeout(
-      () => setPasso((p) => (p >= TOTAL ? 0 : p + 1)),
-      passo >= TOTAL ? PAUSA_MS : PASSO_MS
+      () => setPasso((p) => (p >= total ? 0 : p + 1)),
+      passo >= total ? PAUSA_MS : PASSO_MS
     );
     return () => clearTimeout(t);
-  }, [ativa, passo]);
-
-  const r = COPO_EXEMPLO;
+  }, [ativa, passo, total]);
 
   return (
     <div ref={ref} className="rounded-2xl border border-line bg-card p-5 shadow-sm">
       <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">
-        Copo de 300 ml · exemplo
+        {rotulo} · exemplo
       </p>
       <ul className="mt-3 min-h-[13.5rem] space-y-2 text-sm">
-        {LINHAS_DEMO.map((l, i) =>
+        {linhas.map((l, i) =>
           passo > i ? (
             <li key={l.rotulo} className="venda-linha flex justify-between gap-3">
               <span className="text-muted">{l.rotulo}</span>
@@ -58,24 +78,24 @@ export function DemoCalculadora() {
       </ul>
 
       <div className="mt-3 space-y-2 border-t border-line pt-3 text-sm">
-        <Linha visivel={passo > LINHAS_DEMO.length} rotulo="Custo total do copo" valor={brl(r.custoTotal)} forte />
+        <Linha visivel={passo > linhas.length} rotulo={custoDe} valor={brl(custoTotal)} forte />
         <Linha
-          visivel={passo > LINHAS_DEMO.length + 1}
-          rotulo={`O iFood fica com ${String(r.taxa).replace(".", ",")} %`}
-          valor={`− ${brl(TAXA_NO_PRECO)}`}
+          visivel={passo > linhas.length + 1}
+          rotulo={`O iFood fica com ${String(taxa).replace(".", ",")} %`}
+          valor={`− ${brl(taxaNoPreco)}`}
           cor="text-loss"
         />
       </div>
 
       <div
         className={`mt-4 rounded-xl bg-brand-deep p-4 text-white transition-all duration-500 ${
-          passo >= TOTAL ? "opacity-100" : "translate-y-1 opacity-0"
+          passo >= total ? "opacity-100" : "translate-y-1 opacity-0"
         }`}
       >
         <p className="text-xs text-white/70">Preço para o iFood</p>
-        <p className="text-2xl font-extrabold">{brl(r.precoSugerido)}</p>
+        <p className="text-2xl font-extrabold">{brl(preco)}</p>
         <p className="mt-1 text-sm text-white/80">
-          Sobram <strong className="text-brand-light">{brl(r.sobra)}</strong> para você em cada copo.
+          Sobram <strong className="text-brand-light">{brl(sobra)}</strong> para você {emCada}.
         </p>
       </div>
     </div>
