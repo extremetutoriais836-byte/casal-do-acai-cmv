@@ -742,6 +742,7 @@ function AvisoIncompleto({ item }: { item: ItemCardapio }) {
     bloqueio: "Um ingrediente dest{e|a} {copo} está sem preço ou sem quantidade.",
     sem_comida: "Est{e|a} {copo} só tem embalagem. Falta colocar a comida.",
     sem_embalagem: "Est{e|a} {copo} está sem embalagem. Coloque {asEmbalagens}.",
+    item_incompleto: "Um dos itens deste combo ainda não está pronto. Termine {ele|ela} primeiro, ou tire do combo.",
   };
   return (
     <div className="flex items-start gap-3 rounded-2xl border border-warn/30 bg-warn-soft p-5">

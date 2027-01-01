@@ -202,8 +202,11 @@ Os `.sql` na raiz são migrações idempotentes:
 37. `schema_ajuda.sql` — **só aditiva**. Gatilho `marcar_alteracao` em `insumos` e `fichas_tecnicas`:
     `updated_at` vira agora quando algo muda de verdade (antes nunca mudava). Config `whatsapp_ajuda` e
     `convite_gestao`, preenchidas no `/admin`.
-38. `seed_cardapio_hamburgueria.sql` — **só aditiva**. Cardápio modelo de hambúrguer (2 lanches, 9 ingredientes de
+38. `schema_combo.sql` — **só aditiva**. Tabela `itens_combo` (RLS pela ficha) e gatilho `conferir_combo`. Rodar
+    ANTES do app: a leitura do cardápio usa a tabela.
+39. `seed_cardapio_hamburgueria.sql` — **só aditiva**. Cardápio modelo de hambúrguer (3 lanches, 12 ingredientes de
     exemplo) em `templates_ficha`. As receitas antigas (X-Burger…) ficam, no formato que o app ignora.
+40. `seed_cardapio_marmita_pizza.sql` — **só aditiva**. Marmita P, M e G; pizza broto e grande em três sabores.
 
 > **Dois formatos em `templates_ficha`.** Os 5 modelos da v1 têm `insumos` como
 > **array**; os 4 da v2, como **objeto** com `catalogo` e `itens`. Os antigos ficam
@@ -304,6 +307,14 @@ public/locus-logo-escuro.svg · locus-logo-claro.svg · locus-simbolo.svg   a ma
   "copo" ou "açaí" fixo numa tela**; o teste confere. Nome interno continua `copo` (colunas, funções). Categorias novas
   (carne, pão, verdura, molho) só são reconhecidas fora da açaiteria. `carregarTemplates` traz os modelos de todos
   os tipos: quem trocou de tipo continua vendo "preço de exemplo" no que importou.
+- **Combo** (`itens_combo`, Etapa 5B): item formado por outros itens. O custo do outro item é calculado na hora pelo
+  motor (`linhasDoCombo`), com a folga dele dentro; nada é copiado. Combo não entra em combo (gatilho no banco) e
+  item que está num combo não é apagado. `FichaRow.produtos` é ligado por `ligarCombos`: ao perguntar "tem algo
+  dentro?", usar `temConteudo(f)`/`todosOsItens(f)`, nunca só `f.itens`. A view `vw_cmv_ficha` não soma combos.
+- **Peso pronto** (arroz, feijão, macarrão, carne): mesmo campo de rendimento da 2C, pergunta opcional em
+  `perguntaRendimento`. Nos modelos, `compra` é o que se compra e `quantidade` o que rende.
+- **Excluir item**: apagar só a ficha (os ingredientes saem em cascata, no mesmo passo) e antes soltar o
+  `copo_principal`, que não tem cascata.
 - **Duplicar item** (`lib/duplicar.ts`): mesmos ingredientes e regras, sem preço de hoje nem vínculo com o modelo.
 - **Ajuda no campo** (`lib/ajuda.ts`): textos do "?" e a chave do vídeo de cada um em `tutorial_videos`.
   `<Ajuda sobre="…">` fica FORA do `<label>` e nunca dentro de `<p>` (é um `<dialog>`). O vídeo toca na página,

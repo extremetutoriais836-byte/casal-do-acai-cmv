@@ -65,6 +65,55 @@ export interface FichaRow {
   /** Alertas do copo em que o lojista respondeu "está certo". */
   alertas_confirmados?: string[];
   itens: ItemRow[];
+  /** Combo: outros itens do cardápio que vão junto. Ausente ou vazio = não é combo. */
+  produtos?: ProdutoDoCombo[];
+}
+
+/** Linha de `itens_combo`. */
+export interface LinhaCombo {
+  id: string;
+  ficha_tecnica_id: string;
+  produto_id: string;
+  quantidade: number;
+}
+
+export interface ProdutoDoCombo {
+  id: string;
+  produto_id: string;
+  quantidade: number;
+  /** null = não existe mais: a conta fica incompleta. */
+  ficha: FichaRow | null;
+}
+
+/** Liga cada combo aos itens que ele leva. */
+export function ligarCombos(fichas: FichaRow[], linhas: LinhaCombo[]): FichaRow[] {
+  if (linhas.length === 0) return fichas;
+  const porId = new Map(fichas.map((f) => [f.id, f]));
+  const doCombo = Map.groupBy(linhas, (l) => l.ficha_tecnica_id);
+  return fichas.map((f) => {
+    const juntos = doCombo.get(f.id);
+    if (!juntos) return f;
+    return {
+      ...f,
+      produtos: juntos.map((l) => ({
+        id: l.id,
+        produto_id: l.produto_id,
+        quantidade: Number(l.quantidade),
+        // Combo dentro de combo o banco recusa; aqui vira conta incompleta.
+        ficha: doCombo.has(l.produto_id) ? null : porId.get(l.produto_id) ?? null,
+      })),
+    };
+  });
+}
+
+/** Tem algo dentro: ingrediente próprio ou outro item. */
+export function temConteudo(f: FichaRow): boolean {
+  return f.itens.length > 0 || (f.produtos?.length ?? 0) > 0;
+}
+
+/** Os ingredientes próprios e os dos itens que vão junto. */
+export function todosOsItens(f: FichaRow): ItemRow[] {
+  return [...f.itens, ...(f.produtos ?? []).flatMap((p) => p.ficha?.itens ?? [])];
 }
 
 /* ------------------------------------------------------------------ *
@@ -122,6 +171,7 @@ export function paraFichaCalc(f: FichaRow, porId: Map<string, InsumoRow>): Ficha
     adicionalRepete: f.adicional_repete ?? false,
     metaLucro: f.meta_lucro,
     precoVenda: f.preco_venda,
+    produtos: (f.produtos ?? []).map((p) => ({ id: p.id, quantidade: p.quantidade, ficha: p.ficha && paraFichaCalc(p.ficha, porId) })),
     itens: f.itens.map((it) => {
       const ins = porId.get(it.insumo_id);
       return {
@@ -186,15 +236,20 @@ export async function carregarCardapio(
   const base = (ficRes.data as unknown as Omit<FichaRow, "itens">[]) ?? [];
 
   const porFicha = new Map<string, ItemRow[]>();
+  let combos: LinhaCombo[] = [];
   if (base.length > 0) {
-    const { data: itens, error } = await supabase
-      .from("ingredientes_ficha")
-      .select("id, ficha_tecnica_id, insumo_id, quantidade_utilizada, tipo, quase_sempre")
-      .in(
-        "ficha_tecnica_id",
-        base.map((f) => f.id)
-      );
+    const ids = base.map((f) => f.id);
+    const [{ data: itens, error }, cmb] = await Promise.all([
+      supabase
+        .from("ingredientes_ficha")
+        .select("id, ficha_tecnica_id, insumo_id, quantidade_utilizada, tipo, quase_sempre")
+        .in("ficha_tecnica_id", ids),
+      supabase.from("itens_combo").select("id, ficha_tecnica_id, produto_id, quantidade").in("ficha_tecnica_id", ids).order("criado_em"),
+    ]);
     if (error) throw error;
+    // Sem os combos, o preço deles sairia baixo demais: melhor não mostrar nada.
+    if (cmb.error) throw cmb.error;
+    combos = (cmb.data as LinhaCombo[]) ?? [];
     for (const it of (itens as (ItemRow & { ficha_tecnica_id: string })[]) ?? []) {
       const lista = porFicha.get(it.ficha_tecnica_id);
       if (lista) lista.push(it);
@@ -204,14 +259,15 @@ export async function carregarCardapio(
 
   // Ordena por tamanho quando houver: 300 antes de 1000, e não "1 litro"
   // antes de "300 ml" como a ordem alfabética faria.
-  const fichas = base
-    .map((f) => ({ ...f, itens: porFicha.get(f.id) ?? [] }))
-    .sort(
+  const fichas = ligarCombos(
+    base.map((f) => ({ ...f, itens: porFicha.get(f.id) ?? [] })),
+    combos
+  ).sort(
       (a, b) =>
         (a.ordem ?? 0) - (b.ordem ?? 0) ||
         (a.tamanho_ml ?? Infinity) - (b.tamanho_ml ?? Infinity) ||
         a.nome_prato.localeCompare(b.nome_prato, "pt-BR")
-    );
+  );
 
   return {
     insumos,

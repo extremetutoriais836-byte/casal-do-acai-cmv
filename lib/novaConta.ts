@@ -5,7 +5,7 @@
 
 import type { RegraCmv, ResultadoCopo } from "./calculo";
 import { emCadaCanal, type Canal, type PrecoNoCanal } from "./canais";
-import type { FichaRow, InsumoRow } from "./cardapio";
+import { temConteudo, type FichaRow, type InsumoRow } from "./cardapio";
 import { faltaNoCadastro, type ItemCardapio } from "./cardapioVisual";
 import { perguntarLucro } from "./lucro";
 
@@ -41,7 +41,7 @@ export function compararContas(p: {
   calcular: (f: FichaRow, regra: RegraCmv, canal: Canal) => ResultadoCopo;
 }): Comparacao {
   const copos = p.fichas
-    .filter((f) => f.itens.length > 0)
+    .filter(temConteudo)
     .map((ficha): CopoComparado => {
       const motivo = faltaNoCadastro(ficha, p.insumoPorId);
       const lado = (regra: RegraCmv): LadoDaConta => {

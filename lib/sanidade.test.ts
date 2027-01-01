@@ -230,7 +230,7 @@ describe("conferirProduto", () => {
   it("açaiteria sem açaí, cupuaçu ou sorvete pergunta", () => {
     const a = conferirProduto({ tamanhoMl: null, itens: [{ nomeInsumo: "Creme de ninho", unidadeInsumo: "kg", quantidade: 0.2 }] });
     expect(codigos(a)).toEqual(["sem_base_gelada"]);
-    expect(conferirProduto({ tamanhoMl: null, itens: [{ nomeInsumo: "Creme de ninho", unidadeInsumo: "kg", quantidade: 0.2 }] }, "marmitaria")).toEqual([]);
+    expect(conferirProduto({ tamanhoMl: null, itens: [{ nomeInsumo: "Creme de ninho", unidadeInsumo: "kg", quantidade: 0.2 }] }, "outro")).toEqual([]);
   });
 });
 

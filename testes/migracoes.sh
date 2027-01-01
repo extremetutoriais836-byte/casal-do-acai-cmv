@@ -29,15 +29,15 @@ for f in schema.sql schema_rls.sql schema_mapeamentos.sql schema_pedidos.sql sch
 done
 "${SQL[@]}" -f "$RAIZ/testes/insumos_compra_antes.sql"
 # Cada migração roda duas vezes: tem de ser idempotente.
-for m in insumos_compra itens_cardapio etapas_em_ordem revisao canais lembretes regra_cmv desconto_canal ajuda; do
+for m in insumos_compra itens_cardapio etapas_em_ordem revisao canais lembretes regra_cmv desconto_canal ajuda combo; do
   [ -f "$RAIZ/testes/${m}_antes.sql" ] && [ "$m" != insumos_compra ] && "${SQL[@]}" -f "$RAIZ/testes/${m}_antes.sql"
   "${SQL[@]}" -f "$RAIZ/schema_$m.sql" 2>&1 | grep -v NOTICE || true
   "${SQL[@]}" -f "$RAIZ/schema_$m.sql" >/dev/null 2>&1
   { cat "$RAIZ/testes/_ajuda.sql" "$RAIZ/testes/${m}_depois.sql"; } | "${SQL[@]}" -v migracao="$RAIZ/schema_$m.sql" -f -
 done
-# Cardápios modelo: a de hambúrguer não pode encostar na de açaí nem nas receitas antigas.
-for s in schema_templates_nicho.sql seed_cardapio_acaiteria.sql testes/seed_hamburgueria_antes.sql seed_cardapio_hamburgueria.sql seed_cardapio_hamburgueria.sql; do
+# Cardápios modelo: os novos não podem encostar no de açaí nem nas receitas antigas.
+for s in schema_templates_nicho.sql seed_cardapio_acaiteria.sql testes/seed_cardapios_antes.sql seed_cardapio_hamburgueria.sql seed_cardapio_hamburgueria.sql seed_cardapio_marmita_pizza.sql seed_cardapio_marmita_pizza.sql; do
   "${SQL[@]}" -f "$RAIZ/$s" 2>&1 | grep -v NOTICE || true
 done
-{ cat "$RAIZ/testes/_ajuda.sql" "$RAIZ/testes/seed_hamburgueria_depois.sql"; } | "${SQL[@]}" -f -
+{ cat "$RAIZ/testes/_ajuda.sql" "$RAIZ/testes/seed_cardapios_depois.sql"; } | "${SQL[@]}" -f -
 echo "migracoes: ok"

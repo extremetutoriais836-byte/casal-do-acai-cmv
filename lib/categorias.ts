@@ -26,6 +26,7 @@ export type Categoria =
   | "carne"
   | "pao"
   | "verdura"
+  | "grao"
   | "molho";
 
 /** O que a loja vende (`restaurantes.nicho`; vazio = açaiteria). */
@@ -48,13 +49,14 @@ export const NOME_CATEGORIA: Record<Categoria, string> = {
   carne: "Carne",
   pao: "Pão e massa",
   verdura: "Verdura e legume",
+  grao: "Arroz, feijão e macarrão",
   molho: "Molho",
 };
 
 /** Os tipos que aparecem na lista do cadastro. O gelado e afins são de açaiteria. */
 export function categoriasDoNicho(nicho: Nicho): Categoria[] {
   const todas = Object.keys(NOME_CATEGORIA) as Categoria[];
-  const novas: Categoria[] = ["carne", "pao", "verdura", "molho"];
+  const novas: Categoria[] = ["carne", "pao", "verdura", "grao", "molho"];
   if (nicho === "acaiteria") return todas.filter((c) => !novas.includes(c));
   return nicho === "outro" ? todas : ["embalagem", ...novas, "queijo", "seco", "liquido", "fruta", "creme"];
 }
@@ -87,7 +89,7 @@ const REGRAS: Regra[] = [
   },
   // Marmita é embalagem na açaiteria; nas outras (Etapa 5) é o próprio produto.
   { categoria: "embalagem", termos: ["marmita"], nichos: ["acaiteria"] },
-  { categoria: "embalagem", termos: ["marmitex", "talher", "caixa de", "caixa para", "papel"], nichos: FORA_DO_ACAI },
+  { categoria: "embalagem", termos: ["marmitex", "talher", "caixa de", "caixa para", "papel", "saquinho"], nichos: FORA_DO_ACAI },
   { categoria: "molho", termos: ["molho", "maionese", "ketchup", "catchup", "mostarda", "barbecue"], nichos: FORA_DO_ACAI },
   { categoria: "pao", termos: ["pao", "paes", "massa"], nichos: FORA_DO_ACAI },
   {
@@ -98,12 +100,14 @@ const REGRAS: Regra[] = [
     ],
     nichos: FORA_DO_ACAI,
   },
+  { categoria: "grao", termos: ["arroz", "feijao", "macarrao", "espaguete", "lentilha"], nichos: FORA_DO_ACAI },
+  { categoria: "seco", termos: ["oregano", "farofa", "tempero"], nichos: FORA_DO_ACAI },
   { categoria: "queijo", termos: ["requeijao", "cheddar", "catupiry"], nichos: FORA_DO_ACAI },
   {
     categoria: "verdura",
     termos: [
       "alface", "tomate", "cebola", "rucula", "picles", "batata", "cenoura", "repolho",
-      "pimentao", "milho", "couve", "beterraba", "pepino", "abobrinha",
+      "pimentao", "milho", "couve", "beterraba", "pepino", "abobrinha", "salada",
     ],
     nichos: FORA_DO_ACAI,
   },
@@ -176,6 +180,7 @@ const SUGESTAO: Record<Categoria, UnidadesSugeridas> = {
   carne: { custo: "kg", ficha: "g" },
   pao: { custo: "un", ficha: "un" },
   verdura: { custo: "kg", ficha: "g" },
+  grao: { custo: "kg", ficha: "g" },
   molho: { custo: "kg", ficha: "g" },
 };
 

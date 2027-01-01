@@ -19,6 +19,11 @@ export function fichaDuplicada(f: FichaRow, restauranteId: string, nome: string,
   };
 }
 
+/** O combo leva os mesmos itens junto. */
+export function combosDuplicados(f: FichaRow, fichaId: string) {
+  return (f.produtos ?? []).map((p) => ({ ficha_tecnica_id: fichaId, produto_id: p.produto_id, quantidade: p.quantidade }));
+}
+
 export function itensDuplicados(f: FichaRow, fichaId: string) {
   return f.itens.map((i) => ({
     ficha_tecnica_id: fichaId,

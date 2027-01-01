@@ -14,6 +14,7 @@ import { AvisoNumero } from "@/components/AvisoNumero";
 type FalhaNumero = Extract<LeituraNumero, { ok: false }>;
 import { calcularCopo, textoAdicionais, type LinhaItem, type ResultadoCopo } from "@/lib/calculo";
 import {
+  temConteudo,
   carregarCardapio,
   carregarGastoFixo,
   paraFichaCalc,
@@ -38,6 +39,7 @@ import {
 } from "@/components/ui";
 import { comMudanca, PreferenciasAdicionais, type MudancaAdicionais } from "@/components/PreferenciasAdicionais";
 import { Ajuda } from "@/components/Ajuda";
+import { ItensDoCombo } from "@/components/ItensDoCombo";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { ContadorItens } from "@/components/ContadorItens";
 import { CopiarItem, type ItemCopiado } from "@/components/CopiarItem";
@@ -46,7 +48,7 @@ import { PrecoDeHoje } from "@/components/PrecoDeHoje";
 import { perguntarLucro } from "@/lib/lucro";
 import { QuadroCardapio } from "@/components/QuadroCardapio";
 import { carregarPlanejados } from "@/lib/planejados";
-import { fichaDuplicada, itensDuplicados } from "@/lib/duplicar";
+import { combosDuplicados, fichaDuplicada, itensDuplicados } from "@/lib/duplicar";
 import { calcularProgresso, copoDoPlanejado, limitarItens, type ItemPlanejado } from "@/lib/progresso";
 import { carregarTemplates, precosDeExemplo } from "@/lib/templates";
 
@@ -343,7 +345,9 @@ function Fichas() {
       if (r.error) return r;
       const id = (r.data as { id: string }).id;
       const itens = itensDuplicados(f, id);
-      const i = itens.length > 0 ? await supabase.from("ingredientes_ficha").insert(itens) : { error: null };
+      const combos = combosDuplicados(f, id);
+      let i = itens.length > 0 ? await supabase.from("ingredientes_ficha").insert(itens) : { error: null };
+      if (!i.error && combos.length > 0) i = await supabase.from("itens_combo").insert(combos);
       // Sem os ingredientes, a cópia seria um item vazio que ninguém pediu.
       if (i.error) await supabase.from("fichas_tecnicas").delete().eq("id", id);
       else novoId = id;
@@ -377,12 +381,37 @@ function Fichas() {
     if (!excluir) return;
     const alvo = excluir;
     setExcluir(null);
-    // Ingredientes primeiro: a FK não deixa apagar a ficha com itens.
-    await supabase.from("ingredientes_ficha").delete().eq("ficha_tecnica_id", alvo.id);
-    const ok = await comErro(t("excluir {o|a} {copo}"), () =>
-      supabase.from("fichas_tecnicas").delete().eq("id", alvo.id).then((r) => r)
+    const ok = await comErro(t("excluir {o|a} {copo}"), async () => {
+      // O item em destaque em "Seus preços" não sai do banco enquanto for o destaque.
+      const r = await supabase.from("restaurantes").update({ copo_principal: null }).eq("id", restaurante!.id).eq("copo_principal", alvo.id);
+      // Os ingredientes saem junto, no mesmo passo: se o banco recusar, nada se perde.
+      return r.error ? r : supabase.from("fichas_tecnicas").delete().eq("id", alvo.id);
+    });
+    if (!ok) return;
+    if (restaurante?.copo_principal === alvo.id) await recarregarRestaurante();
+    await recarregarContadores();
+  }
+
+  /** Está num combo? Diz qual, em vez de deixar o banco recusar. */
+  function pedirExclusao(alvo: FichaRow) {
+    const combos = dados?.fichas.filter((f) => f.produtos?.some((p) => p.produto_id === alvo.id)) ?? [];
+    if (combos.length === 0) return setExcluir(alvo);
+    setErro(`${alvo.nome_prato} está em: ${combos.map((f) => f.nome_prato).join(", ")}. Tire de lá antes de excluir.`);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  async function juntarItem(ficha: FichaRow, produtoId: string, quantidade: number) {
+    return comErro("juntar o item", () =>
+      supabase.from("itens_combo").insert({ ficha_tecnica_id: ficha.id, produto_id: produtoId, quantidade })
     );
-    if (ok) await recarregarContadores();
+  }
+
+  async function mudarQuantidadeDoCombo(linhaId: string, quantidade: number) {
+    return comErro("salvar a quantidade", () => supabase.from("itens_combo").update({ quantidade }).eq("id", linhaId));
+  }
+
+  async function tirarDoCombo(linhaId: string) {
+    return comErro("tirar o item", () => supabase.from("itens_combo").delete().eq("id", linhaId));
   }
 
   /* ---------------------------- render ------------------------------ */
@@ -406,7 +435,16 @@ function Fichas() {
     await carregar();
     await recarregarContadores();
   };
-  const outrosComItens = dados.fichas.filter((f) => f.id !== selecionada?.id && f.itens.length > 0);
+  // Combo não serve de modelo: copiar só os ingredientes dele deixaria faltando os outros itens.
+  const outrosComItens = dados.fichas.filter((f) => f.id !== selecionada?.id && f.itens.length > 0 && !f.produtos?.length);
+  // Combo não entra em combo: nem o que já é um, nem o que já está em outro.
+  const jaEmCombo = dados.fichas.some((f) => f.produtos?.some((p) => p.produto_id === selecionada?.id));
+  const paraJuntar =
+    !selecionada || jaEmCombo
+      ? []
+      : dados.fichas.filter(
+          (f) => f.id !== selecionada.id && f.itens.length > 0 && !f.produtos?.length && !selecionada.produtos?.some((p) => p.produto_id === f.id)
+        );
 
   return (
     <>
@@ -494,7 +532,7 @@ function Fichas() {
                   onDuplicar={(nome) => duplicarCopo(selecionada, nome)}
                 />
 
-                {selecionada.itens.length === 0 && outrosComItens.length > 0 && (
+                {!temConteudo(selecionada) && outrosComItens.length > 0 && (
                   <CopiarItem
                     key={`copiar-${selecionada.id}`}
                     outros={outrosComItens}
@@ -515,12 +553,12 @@ function Fichas() {
                   </div>
 
                   <ListaItens
-                    linhas={resultado.itensBase}
+                    linhas={resultado.itensBase.filter((l) => !l.combo)}
                     insumoPorId={dados.insumoPorId}
                     itens={selecionada.itens}
                     onQuantidade={mudarQuantidade}
                     onRemover={removerItem}
-                    vazio={t("Nada aqui ainda. Comece {comece}.")}
+                    vazio={selecionada.produtos?.length ? "" : t("Nada aqui ainda. Comece {comece}.")}
                   />
 
                   <SeletorInsumo
@@ -532,6 +570,14 @@ function Fichas() {
                       .map((i) => i.insumo_id)}
                     rotulo="Adicionar ingrediente"
                     onAdicionar={(id, q) => adicionarItem(selecionada, id, q, "base")}
+                  />
+                  <ItensDoCombo
+                    key={`combo-${selecionada.id}`}
+                    linhas={resultado.itensBase.filter((l) => l.combo)}
+                    opcoes={paraJuntar}
+                    onJuntar={(id, q) => juntarItem(selecionada, id, q)}
+                    onQuantidade={mudarQuantidadeDoCombo}
+                    onRemover={tirarDoCombo}
                   />
                 </Card>
 
@@ -662,7 +708,7 @@ function Fichas() {
                 </Card>
 
                 {/* ---------- Quanto cobra hoje ---------- */}
-                {selecionada.itens.length > 0 && (
+                {temConteudo(selecionada) && (
                   <PrecoDeHoje
                     key={`preco-${selecionada.id}-${selecionada.preco_venda}`}
                     r={resultado}
@@ -708,7 +754,7 @@ function Fichas() {
 
                 <div className="pt-1 text-right">
                   <button
-                    onClick={() => setExcluir(selecionada)}
+                    onClick={() => pedirExclusao(selecionada)}
                     className="text-xs font-medium text-muted underline hover:text-loss"
                   >
                     {t("Excluir {o|a}")} {selecionada.nome_prato.toLowerCase()}

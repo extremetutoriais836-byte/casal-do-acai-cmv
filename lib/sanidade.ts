@@ -82,6 +82,7 @@ export const FAIXAS_INSUMO_PADRAO: FaixaInsumo[] = [
   { categoria: "pao", por: "un", min: 0.2, max: 8 },
   { categoria: "pao", por: "kg", min: 3, max: 50 },
   { categoria: "verdura", por: "kg", min: 1.5, max: 60 },
+  { categoria: "grao", por: "kg", min: 1, max: 40 },
   { categoria: "molho", por: "kg", min: 5, max: 90 },
   { categoria: "molho", por: "L", min: 5, max: 90 },
 ];
@@ -89,7 +90,7 @@ export const FAIXAS_INSUMO_PADRAO: FaixaInsumo[] = [
 const CATEGORIAS: Categoria[] = [
   "embalagem", "fruta", "gelado", "po", "leite_condensado",
   "creme", "cobertura", "seco", "queijo", "liquido",
-  "carne", "pao", "verdura", "molho",
+  "carne", "pao", "verdura", "grao", "molho",
 ];
 
 const TEXTO_POR: Record<Base, string> = { kg: "o quilo", L: "o litro", un: "a unidade" };
@@ -350,13 +351,16 @@ export function conferirInsumo(c: CadastroInsumo, opcoes: OpcoesConferencia = {}
     return alertas;
   }
 
+  const categoria = c.categoria === undefined ? categoriaPeloNome(c.nome, nicho) : c.categoria;
+
   // Rendeu mais do que comprou (só quando as duas são da mesma medida).
   if (c.rendimento) {
     const dCompra = dimensao(c.compra.unidade);
     if (dCompra === dimensao(c.rendimento.unidade) && (dCompra === "massa" || dCompra === "volume")) {
       const comprado = naMenorUnidade(qtd as number, c.compra.unidade as UnidadeMedida);
       const rendeu = naMenorUnidade(c.rendimento.quantidade as number, c.rendimento.unidade);
-      if (rendeu > comprado * 1.0001) {
+      // Arroz, feijão e macarrão crescem na panela: até 4 vezes é o normal.
+      if (rendeu > comprado * (categoria === "grao" ? 4 : 1.0001)) {
         add({
           codigo: "rendeu_mais",
           nivel: "pergunta",
@@ -369,7 +373,6 @@ export function conferirInsumo(c: CadastroInsumo, opcoes: OpcoesConferencia = {}
 
   // Custo fora da faixa da categoria (só alerta).
   const custo = custoPorBase(c.preco, aproveitavel.valor, c.unidadeUso);
-  const categoria = c.categoria === undefined ? categoriaPeloNome(c.nome, nicho) : c.categoria;
   if (custo) {
     const faixa = faixaPara(c.nome, categoria, custo.por, faixas);
     if (faixa && (custo.valor < faixa.min || custo.valor > faixa.max)) {
@@ -467,6 +470,13 @@ export function conferirItem(i: ItemParaConferir, opcoes: OpcoesItem = {}): Aler
   return [alerta];
 }
 
+/** O que não pode faltar, por tipo de loja. Só pergunta: pode ser vegetariano ou doce. */
+const PRINCIPAL: Partial<Record<Nicho, { categoria: Categoria; mensagem: string }>> = {
+  hamburgueria: { categoria: "carne", mensagem: "Este lanche não tem carne. Está certo?" },
+  marmitaria: { categoria: "carne", mensagem: "Esta marmita não tem carne. Está certo?" },
+  pizzaria: { categoria: "queijo", mensagem: "Esta pizza não tem queijo. Está certo?" },
+};
+
 export interface ProdutoParaConferir {
   /** Tamanho do copo em ml (null = não informado). */
   tamanhoMl: number | null;
@@ -515,13 +525,14 @@ export function conferirProduto(p: ProdutoParaConferir, nicho: Nicho = "acaiteri
       });
     }
   }
-  if (nicho === "hamburgueria" && p.itens.length > 0 && !p.itens.some((i) => categoriaDoItem(i, nicho) === "carne")) {
+  const principal = PRINCIPAL[nicho];
+  if (principal && p.itens.length > 0 && !p.itens.some((i) => categoriaDoItem(i, nicho) === principal.categoria)) {
     alertas.push({
       codigo: "sem_principal",
       nivel: "pergunta",
       campo: "produto",
       chave: "sem_principal",
-      mensagem: "Este lanche não tem carne. Está certo?",
+      mensagem: principal.mensagem,
     });
   }
   return alertas;

@@ -1,17 +1,18 @@
 -- =====================================================================
---  Seed: cardápio modelo de hamburgueria em `templates_ficha` (2 lanches).
+--  Seed: cardápio modelo de hamburgueria em `templates_ficha` (3 lanches).
 --
---  Mesmo formato do de açaiteria: `catalogo` (9 ingredientes, preços de
+--  Mesmo formato do de açaiteria: `catalogo` (12 ingredientes, preços de
 --  EXEMPLO) + `itens`. `categoria` diz se é comida ou embalagem.
 --
 --  GRAMATURAS: proposta aprovada em 30/12/2026 (peso cru):
 --    carne 150 g, queijo 30 g, alface 15 g, tomate 25 g, molho 20 g,
---    bacon 30 g no segundo. O combo com batata entra na Etapa 5B.
+--    bacon 30 g no segundo; combo = hambúrguer simples + batata 150 g e óleo
+--    15 ml (Etapa 5B). `produtos` diz que outro modelo vai junto.
 --
 --  As receitas antigas (X-Burger, X-Salada, X-Bacon) continuam na tabela,
 --  no formato antigo, que o app ignora.
 --
---  Idempotente: ON CONFLICT atualiza só estes dois. Nenhum DROP, nenhum DELETE.
+--  Idempotente: ON CONFLICT atualiza só estes três. Nenhum DROP, nenhum DELETE.
 -- =====================================================================
 
 with catalogo(c) as (
@@ -24,7 +25,10 @@ with catalogo(c) as (
     {"nome":"Molho da casa",       "preco":25.00, "quantidade":1,   "unidade":"kg","como_compra":"kg",            "categoria":"molho"},
     {"nome":"Bacon",               "preco":45.00, "quantidade":1,   "unidade":"kg","como_compra":"kg",            "categoria":"carne"},
     {"nome":"Caixa de hambúrguer", "preco":90.00, "quantidade":100, "unidade":"un","como_compra":"pacote 100 un", "categoria":"embalagem"},
-    {"nome":"Sacola kraft",        "preco":50.00, "quantidade":100, "unidade":"un","como_compra":"pacote 100 un", "categoria":"embalagem"}
+    {"nome":"Sacola kraft",        "preco":50.00, "quantidade":100, "unidade":"un","como_compra":"pacote 100 un", "categoria":"embalagem"},
+    {"nome":"Batata congelada",    "preco":16.00, "quantidade":1,   "unidade":"kg","como_compra":"kg",            "categoria":"verdura"},
+    {"nome":"Óleo de fritura",     "preco":8.00,  "quantidade":900, "unidade":"ml","como_compra":"garrafa 900 ml","categoria":"liquido"},
+    {"nome":"Saquinho de batata",  "preco":35.00, "quantidade":100, "unidade":"un","como_compra":"pacote 100 un", "categoria":"embalagem"}
   ]'::jsonb)
 ),
 comum(i) as (
@@ -39,10 +43,12 @@ comum(i) as (
     {"nome":"Sacola kraft",        "quantidade":1,   "tipo":"base"}
   ]'::jsonb)
 ),
-lanches(nome, ordem, extra) as (
+lanches(nome, ordem, itens, produtos) as (
   values
-    ('Hambúrguer simples',   1, '[]'::jsonb),
-    ('Hambúrguer com bacon', 2, '[{"nome":"Bacon","quantidade":30,"tipo":"base"}]'::jsonb)
+    ('Hambúrguer simples',   1, (select i from comum), '[]'::jsonb),
+    ('Hambúrguer com bacon', 2, (select i from comum) || '[{"nome":"Bacon","quantidade":30,"tipo":"base"}]'::jsonb, '[]'::jsonb),
+    ('Combo com batata',     3, '[{"nome":"Batata congelada","quantidade":150,"tipo":"base"},{"nome":"Óleo de fritura","quantidade":15,"tipo":"base"},{"nome":"Saquinho de batata","quantidade":1,"tipo":"base"}]'::jsonb,
+                                '[{"modelo":"Hambúrguer simples","quantidade":1}]'::jsonb)
 )
 insert into public.templates_ficha (nicho, nome_prato_modelo, insumos)
 select
@@ -54,7 +60,8 @@ select
     'ordem',                 l.ordem,
     'meta_lucro_sugerida',   null,
     'catalogo',              (select c from catalogo),
-    'itens',                 (select i from comum) || l.extra
+    'itens',                 l.itens,
+    'produtos',              l.produtos
   )
 from lanches l
 on conflict (nicho, nome_prato_modelo) do update

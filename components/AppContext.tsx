@@ -123,7 +123,7 @@ async function carregarContadores(
     return {
       insumos: insumos.length,
       fichas: fichas.length,
-      fichasMontadas: fichas.filter((f) => f.itens.some((i) => i.tipo === "base")).length,
+      fichasMontadas: fichas.filter((f) => f.itens.some((i) => i.tipo === "base") || (f.produtos?.length ?? 0) > 0).length,
       custos,
       cardapio,
       precosDeExemplo: insumos.filter((i) => precoPorConferir(i, exemplos)).length,

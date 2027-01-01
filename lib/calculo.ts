@@ -133,6 +133,8 @@ export interface FichaCalc {
   adicionaisMediaQtd?: number | null;
   /** O cliente pode repetir o mesmo adicional? (regra 2, pior caso) */
   adicionalRepete?: boolean;
+  /** Combo: outros itens do cardápio que vão junto. `ficha` null = o item não existe mais. */
+  produtos?: { id: string; quantidade: number; ficha: FichaCalc | null }[];
   /** Override da meta de lucro da loja, em R$, só para este copo. */
   metaLucro?: number | null;
   /** Preço que o lojista cobra HOJE (para comparar com o sugerido). */
@@ -198,6 +200,8 @@ export interface LinhaItem {
   contado: boolean;
   /** Insumo apagado — não deveria acontecer, mas a tela não pode quebrar. */
   orfao: boolean;
+  /** Linha de combo: é outro item do cardápio, com a folga dele já dentro. */
+  combo?: boolean;
 }
 
 export interface ResultadoCopo {
@@ -312,6 +316,35 @@ function linha(
   };
 }
 
+/**
+ * Combo: cada item junto entra pelo custo DELE, calculado pelo mesmo motor
+ * (adicionais, folga e tudo). Combo dentro de combo não existe; se aparecer,
+ * a conta fica incompleta em vez de sair baixa.
+ */
+function linhasDoCombo(
+  produtos: NonNullable<FichaCalc["produtos"]>,
+  calcular: (f: FichaCalc) => ResultadoCopo
+): { linhas: LinhaItem[]; custo: number; pior: number } {
+  const prontos = produtos.map(({ id, quantidade, ficha }) => {
+    const r = ficha && !ficha.produtos?.length ? calcular(ficha) : null;
+    const custoUnitario = r?.custoCopo ?? 0;
+    const linha: LinhaItem = {
+      insumoId: id,
+      nome: ficha?.nome ?? "Item removido",
+      quantidade,
+      unidadeBase: "un",
+      custoUnitario,
+      custo: quantidade * custoUnitario,
+      pctDoCusto: 0,
+      contado: true,
+      orfao: r === null || r.incompleto,
+      combo: true,
+    };
+    return { linha, pior: quantidade * (r?.piorCaso?.custoCopo ?? custoUnitario) };
+  });
+  return { linhas: prontos.map((p) => p.linha), custo: somar(prontos.map((p) => p.linha.custo)), pior: somar(prontos.map((p) => p.pior)) };
+}
+
 interface CustoDoCopo {
   /** Sem folga. */
   custoAdicionais: number;
@@ -410,10 +443,13 @@ export function calcularCopo(
     insumos instanceof Map ? insumos : new Map(insumos.map((i) => [i.id, i]));
 
   // 1) Itens base: todos entram.
-  const itensBase = ficha.itens
+  const proprios = ficha.itens
     .filter((i) => i.tipo === "base")
     .map((i) => linha(i, porId.get(i.insumoId), true));
-  const custoBase = itensBase.reduce((acc, l) => acc + l.custo, 0);
+  const custoProprio = proprios.reduce((acc, l) => acc + l.custo, 0);
+  const combo = linhasDoCombo(ficha.produtos ?? [], (f) => calcularCopo(f, porId, loja));
+  const itensBase = [...proprios, ...combo.linhas];
+  const custoBase = custoProprio + combo.custo;
 
   // 2) Adicionais grátis, do mais caro para o mais barato.
   const max = Math.max(0, Math.trunc(ficha.adicionaisGratisMax ?? 0));
@@ -427,9 +463,12 @@ export function calcularCopo(
   const regraCmv: RegraCmv = loja.regraCmv === 2 ? 2 : 1;
   const conta =
     regraCmv === 2
-      ? custoPeloConsumo(ficha, max, itensBase, adicionais, porId, folgaPct)
-      : custoPelosMaisCaros(max, custoBase, adicionais, folgaPct);
-  const { custoAdicionais, custoCopo, adicionaisContados } = conta;
+      ? custoPeloConsumo(ficha, max, proprios, adicionais, porId, folgaPct)
+      : custoPelosMaisCaros(max, custoProprio, adicionais, folgaPct);
+  const { custoAdicionais, adicionaisContados } = conta;
+  // A folga do item junto já está dentro do custo dele: não soma de novo.
+  const custoCopo = conta.custoCopo + combo.custo;
+  const custoPior = conta.custoPior === null ? null : conta.custoPior + combo.pior;
   const custoIngredientes = custoBase + custoAdicionais;
   const folga = custoCopo - custoIngredientes;
 
@@ -483,11 +522,11 @@ export function calcularCopo(
     fixoPorCopo,
     custoTotal,
     piorCaso:
-      conta.custoPior === null
+      custoPior === null
         ? null
         : {
-            custoCopo: conta.custoPior,
-            sobra: precoSugerido * fator - conta.custoPior - fixoPorCopo - entrega,
+            custoCopo: custoPior,
+            sobra: precoSugerido * fator - custoPior - fixoPorCopo - entrega,
           },
     metaLucro,
     metaPropria,

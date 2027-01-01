@@ -125,6 +125,12 @@ export function perguntaRendimento(
   const fruta = categoria === "fruta";
 
   if (conv.ok) {
+    if (uso === "g" && categoria === "grao") {
+      return { texto: "Quanto rende depois de cozido?", ajuda: "Pese pronto. Se você mede cru, deixe em branco.", obrigatoria: false, unidades: ["kg", "g"] };
+    }
+    if (uso === "g" && categoria === "carne") {
+      return { texto: "Quanto sobra depois de pronta?", ajuda: "Pese depois de cozinhar. Se você mede crua, deixe em branco.", obrigatoria: false, unidades: ["g", "kg"] };
+    }
     if (!fruta || uso !== "g") return null;
     return {
       texto: "Quanto rendeu, já sem casca?",
@@ -285,7 +291,7 @@ export function resumoCompra(l: LinhaInsumo, categoria: Categoria | null): Resum
   return {
     comprou: textoCompra(l.nome, l.compra_quantidade, l.compra_unidade, categoria),
     rendeu: l.rendimento_origem
-      ? textoMedida(legivel.quantidade, legivel.unidade) + (categoria === "fruta" ? " sem casca" : "")
+      ? textoMedida(legivel.quantidade, legivel.unidade) + (categoria === "fruta" ? " sem casca" : categoria === "grao" || categoria === "carne" ? " já no ponto" : "")
       : null,
     estimado: l.rendimento_origem === "estimado",
     preco: brl(l.preco_pago),
