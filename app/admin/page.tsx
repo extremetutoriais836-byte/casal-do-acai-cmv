@@ -10,6 +10,8 @@ import { AdminAjuda } from "@/components/AdminAjuda";
 import { AJUDAS, idDoVideo, lerConvite, type ConviteGestao } from "@/lib/ajuda";
 import { numeroWhatsApp } from "@/lib/lembrete";
 import { AdminParados, type LojaParadaAdmin } from "@/components/AdminParados";
+import { AdminRecusas } from "@/components/AdminRecusas";
+import type { LojaComRecusa } from "@/lib/recusas";
 import { AdminPesos } from "@/components/AdminPesos";
 import { mesclarPesos, PESOS_MEDIOS_PADRAO, type PesoMedio } from "@/lib/compra";
 import { FAIXAS_INSUMO_PADRAO, mesclarFaixas, type FaixaInsumo } from "@/lib/sanidade";
@@ -103,6 +105,7 @@ export default function AdminPage() {
   const [diasTeste, setDiasTeste] = useState("7");
   const [precoRenovacao, setPrecoRenovacao] = useState("");
   const [parados, setParados] = useState<LojaParadaAdmin[] | null>(null);
+  const [recusas, setRecusas] = useState<LojaComRecusa[] | null>(null);
   const [lembretes, setLembretes] = useState(false);
   const [ajuda, setAjuda] = useState<{ numero: string | null; convite: ConviteGestao | null }>({ numero: null, convite: null });
   const [msgCobranca, setMsgCobranca] = useState<string | null>(null);
@@ -119,6 +122,7 @@ export default function AdminPage() {
     setContadores(data.contadores ?? null);
     setStatusCobranca(data.cobranca ?? null);
     setParados(data.parados ?? null);
+    setRecusas(data.recusas ?? null);
 
     const cfgRes = await fetch("/api/admin/config");
     if (cfgRes.ok) {
@@ -327,6 +331,8 @@ export default function AdminPage() {
           <Kpi rotulo="Vendas pagas" valor={contadores.vendas ?? 0} destaque />
         </div>
       )}
+
+      <AdminRecusas lojas={recusas} />
 
       <AdminParados
         key={`${lembretes}-${versaoFaixas}`}

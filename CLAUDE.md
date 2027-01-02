@@ -209,6 +209,8 @@ Os `.sql` na raiz são migrações idempotentes:
 40. `seed_cardapio_marmita_pizza.sql` — **só aditiva**. Marmita P, M e G; pizza broto e grande em três sabores.
 41. `schema_receita.sql` — **só aditiva**. `insumos.receita`, `fichas_tecnicas.regra_combo`, tabela `itens_receita` e RPC
     `salvar_receita`. Rodar ANTES do app.
+42. `schema_recusas_cartao.sql` — **só aditiva**, rodar ANTES do app. Tabela `recusas_cartao`: motivo que o Asaas deu quando
+    o checkout falhou (`lib/recusas.ts`), sem dado do cartão. Só o servidor lê e grava; aparece em "Cartão que não passou" no /admin.
 
 > **Dois formatos em `templates_ficha`.** Os 5 modelos da v1 têm `insumos` como
 > **array**; os 4 da v2, como **objeto** com `catalogo` e `itens`. Os antigos ficam
